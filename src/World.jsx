@@ -1,6 +1,8 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { RigidBody, CuboidCollider, CylinderCollider } from '@react-three/rapier'
+import { useGLTF } from '@react-three/drei'
+import { InstancedModel, getModelSize } from './InstancedModel'
 import { BLOCK, ROAD, GRID, CELL, HALF_WORLD } from './store'
 
 const SLAB_H = 0.3
@@ -14,11 +16,15 @@ const LAMP_HEIGHT = 6
 const LAMP_OFFSET = ROAD / 2 + 2
 const DASH_STEP = 8.5
 
-// Muted concrete / brick / glass tones for the towers
-const BUILDING_PALETTE = [
-  '#8d9094', '#9b8e7e', '#79828c', '#717c74', '#a08e7b',
-  '#84817c', '#5f6a76', '#95897d', '#7f7d86', '#6e7a72',
-]
+// Kenney building kits served from /public/models/city
+const REGULAR_SUFFIXES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n']
+const SKYSCRAPER_SUFFIXES = ['a', 'b', 'c', 'd', 'e']
+
+const REGULAR_URLS = REGULAR_SUFFIXES.map((s) => `/models/city/building-${s}.glb`)
+const SKYSCRAPER_URLS = SKYSCRAPER_SUFFIXES.map((s) => `/models/city/building-skyscraper-${s}.glb`)
+const MODEL_URLS = [...REGULAR_URLS, ...SKYSCRAPER_URLS]
+
+MODEL_URLS.forEach((url) => useGLTF.preload(url))
 
 // Seeded PRNG so the city is identical on every load
 function mulberry32(seed) {
@@ -35,7 +41,8 @@ function mulberry32(seed) {
 const blockCenter = (i) => -HALF_WORLD + CELL / 2 + i * CELL
 const isParkBlock = (i, j) => PARK_BLOCKS.includes(i) && PARK_BLOCKS.includes(j)
 
-function buildLayout() {
+// sizes: Map<url, THREE.Vector3> measured from the loaded GLB scenes
+function buildLayout(sizes) {
   const rand = mulberry32(0xc0ffee)
   const slabs = []
   const buildings = []
@@ -107,19 +114,40 @@ function buildLayout() {
 
       const count = 1 + Math.floor(rand() * 4)
       for (let s = 0; s < count; s++) {
-        const w = 10 + rand() * 8
-        const d = 10 + rand() * 8
-        const h = 15 + rand() * 75
+        const skyscraper = rand() < 0.35
+        const pool = skyscraper ? SKYSCRAPER_URLS : REGULAR_URLS
+        const url = pool[Math.floor(rand() * pool.length)]
+
+        const size = sizes.get(url)
+        const sizeX = size ? size.x : 1.6
+        const sizeY = size ? size.y : 2
+        const sizeZ = size ? size.z : 1.6
+
+        // Fit the model's footprint into a target width, then stretch vertically
+        const footprint = 12 + rand() * 6
+        const s = footprint / Math.max(sizeX, sizeZ)
+        const sy = s * (skyscraper ? 1.4 + rand() * 1.4 : 1 + rand() * 0.5)
+        const quarter = Math.floor(rand() * 4)
+        const rotationY = (quarter * Math.PI) / 2
+
         const [sx, sz] = slots[s]
-        const color = new THREE.Color(BUILDING_PALETTE[Math.floor(rand() * BUILDING_PALETTE.length)])
-        color.offsetHSL((rand() - 0.5) * 0.015, (rand() - 0.5) * 0.06, (rand() - 0.5) * 0.09)
+        const height = sizeY * sy
+        const swapped = quarter % 2 === 1
+        const halfX = ((swapped ? sizeZ : sizeX) * s) / 2
+        const halfZ = ((swapped ? sizeX : sizeZ) * s) / 2
+
         buildings.push({
-          x: cx + sx + (rand() * 2 - 1) * (10 - w / 2),
-          z: cz + sz + (rand() * 2 - 1) * (10 - d / 2),
-          w,
-          d,
-          h,
-          color,
+          url,
+          x: cx + sx,
+          z: cz + sz,
+          halfX,
+          halfZ,
+          height,
+          transform: {
+            position: [cx + sx, SLAB_H, cz + sz],
+            rotationY,
+            scale: [s, sy, s],
+          },
         })
       }
     }
@@ -177,11 +205,35 @@ function fillInstances(mesh, items, apply) {
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
 }
 
-export default function World() {
-  const layout = useMemo(buildLayout, [])
+// Loads every building GLB, then builds the seeded layout around their real sizes.
+function City() {
+  const gltfs = useGLTF(MODEL_URLS)
+
+  const sizes = useMemo(() => {
+    const map = new Map()
+    MODEL_URLS.forEach((url, i) => {
+      map.set(url, getModelSize(gltfs[i].scene))
+    })
+    return map
+  }, [gltfs])
+
+  const layout = useMemo(() => buildLayout(sizes), [sizes])
+
+  // One transform batch per model URL so each GLB costs a single draw call per mesh
+  const buildingBatches = useMemo(() => {
+    const batches = new Map()
+    for (const b of layout.buildings) {
+      let list = batches.get(b.url)
+      if (!list) {
+        list = []
+        batches.set(b.url, list)
+      }
+      list.push(b.transform)
+    }
+    return [...batches.entries()]
+  }, [layout])
 
   const slabsRef = useRef(null)
-  const buildingsRef = useRef(null)
   const lanesRef = useRef(null)
   const trunksRef = useRef(null)
   const foliageRef = useRef(null)
@@ -193,12 +245,6 @@ export default function World() {
       o.position.set(s.x, SLAB_H / 2, s.z)
       o.scale.set(BLOCK, SLAB_H, BLOCK)
       return s.color
-    })
-
-    fillInstances(buildingsRef.current, layout.buildings, (b, o) => {
-      o.position.set(b.x, SLAB_H + b.h / 2, b.z)
-      o.scale.set(b.w, b.h, b.d)
-      return b.color
     })
 
     fillInstances(lanesRef.current, layout.lanes, (l, o) => {
@@ -233,18 +279,6 @@ export default function World() {
 
   return (
     <>
-      {/* Asphalt ground with a solid collider whose top is at y = 0 */}
-      <RigidBody type="fixed" colliders={false}>
-        <CuboidCollider
-          args={[GROUND_HALF, 5, GROUND_HALF]}
-          position={[0, -5, 0]}
-        />
-        <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-          <planeGeometry args={[GROUND_SIZE, GROUND_SIZE]} />
-          <meshStandardMaterial color="#20242a" roughness={0.96} metalness={0} />
-        </mesh>
-      </RigidBody>
-
       {/* All city colliders live in this single fixed body */}
       <RigidBody type="fixed" colliders={false}>
         {layout.slabs.map((s, i) => (
@@ -258,8 +292,8 @@ export default function World() {
         {layout.buildings.map((b, i) => (
           <CuboidCollider
             key={`building-${i}`}
-            args={[b.w / 2, b.h / 2, b.d / 2]}
-            position={[b.x, SLAB_H + b.h / 2, b.z]}
+            args={[b.halfX, b.height / 2, b.halfZ]}
+            position={[b.x, SLAB_H + b.height / 2, b.z]}
           />
         ))}
 
@@ -301,17 +335,10 @@ export default function World() {
         <meshStandardMaterial color="#ffffff" roughness={0.9} metalness={0} />
       </instancedMesh>
 
-      {/* Every building in one instanced draw call */}
-      <instancedMesh
-        ref={buildingsRef}
-        args={[null, null, layout.buildings.length]}
-        castShadow
-        receiveShadow
-        frustumCulled={false}
-      >
-        <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial color="#ffffff" roughness={0.78} metalness={0.06} />
-      </instancedMesh>
+      {/* Kenney buildings, one instanced draw call per mesh per model */}
+      {buildingBatches.map(([url, transforms]) => (
+        <InstancedModel key={url} url={url} transforms={transforms} />
+      ))}
 
       {/* Dashed lane markings */}
       <instancedMesh
@@ -371,6 +398,26 @@ export default function World() {
           metalness={0}
         />
       </instancedMesh>
+    </>
+  )
+}
+
+export default function World() {
+  return (
+    <>
+      {/* Asphalt ground with a solid collider whose top is at y = 0 */}
+      <RigidBody type="fixed" colliders={false}>
+        <CuboidCollider
+          args={[GROUND_HALF, 5, GROUND_HALF]}
+          position={[0, -5, 0]}
+        />
+        <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+          <planeGeometry args={[GROUND_SIZE, GROUND_SIZE]} />
+          <meshStandardMaterial color="#20242a" roughness={0.96} metalness={0} />
+        </mesh>
+      </RigidBody>
+
+      <City />
     </>
   )
 }
