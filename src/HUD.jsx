@@ -362,7 +362,7 @@ function BossBar({ boss }) {
     <div
       style={{
         position: 'absolute',
-        top: 22,
+        top: 62,
         left: '50%',
         transform: 'translateX(-50%)',
         width: 'min(520px, 66vw)',

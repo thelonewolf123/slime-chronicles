@@ -5,6 +5,14 @@ import { RigidBody, CuboidCollider, CylinderCollider, BallCollider } from '@reac
 import * as THREE from 'three'
 import { WORLD_HALF, WATER_LEVEL, LANDMARKS, getHeight, getBiome, seededRandom } from './worldgen'
 
+// Spatial instancing / culling
+const CELL = 140            // cell edge, world units
+const DRAW_DIST = 420        // trees & rocks (fog hides the cut-off)
+const DRAW_DIST_SMALL = 130  // flowers, mushrooms, pebbles
+const SHADOW_DIST = 110      // only nearby cells cast sun shadows
+const THIN_NEAR = 150        // full density inside this distance
+const THIN_FAR = 280         // 55% density until here, 30% beyond
+
 // ---------------------------------------------------------------------------
 // Nature: Quaternius stylised glTF nature (instanced), the Emberfall village,
 // the Skyreach Shrine and the Glimmer Pond decorations.
@@ -170,41 +178,95 @@ function InstancedGLTF({ url, items }) {
     return out
   }, [scene])
 
-  const meshRefs = useRef([])
+  // Split instances into spatial cells. Each cell becomes its own instancedMesh
+  // with a real bounding sphere, so three.js frustum-culls off-screen cells and
+  // we can distance-cull / shadow-cull per cell every frame.
+  const cells = useMemo(() => {
+    const map = new Map()
+    for (const item of items) {
+      const cx = Math.floor(item.position[0] / CELL)
+      const cz = Math.floor(item.position[2] / CELL)
+      const key = cx + ',' + cz
+      let c = map.get(key)
+      if (!c) map.set(key, (c = { key, x: (cx + 0.5) * CELL, z: (cz + 0.5) * CELL, items: [] }))
+      c.items.push(item)
+    }
+    return [...map.values()]
+  }, [items])
+
+  // Small props (flowers, mushrooms, pebbles) vanish sooner than trees.
+  const small = useMemo(() => {
+    let r = 0
+    for (const p of parts) {
+      if (!p.geometry.boundingSphere) p.geometry.computeBoundingSphere()
+      r = Math.max(r, p.geometry.boundingSphere.radius)
+    }
+    return r < 1.6
+  }, [parts])
+
+  const groupRefs = useRef([])
 
   useLayoutEffect(() => {
     const dummy = new THREE.Object3D()
-    for (let p = 0; p < parts.length; p++) {
-      const mesh = meshRefs.current[p]
-      if (!mesh) continue
-      for (let i = 0; i < items.length; i++) {
-        const item = items[i]
-        dummy.position.set(item.position[0], item.position[1], item.position[2])
-        dummy.rotation.set(0, item.rotationY || 0, 0)
-        dummy.scale.setScalar(item.scale ?? 1)
-        dummy.updateMatrix()
-        mesh.setMatrixAt(i, dummy.matrix)
+    cells.forEach((cell, ci) => {
+      const group = groupRefs.current[ci]
+      if (!group) return
+      group.children.forEach((mesh) => {
+        for (let i = 0; i < cell.items.length; i++) {
+          const item = cell.items[i]
+          dummy.position.set(item.position[0], item.position[1], item.position[2])
+          dummy.rotation.set(0, item.rotationY || 0, 0)
+          dummy.scale.setScalar(item.scale ?? 1)
+          dummy.updateMatrix()
+          mesh.setMatrixAt(i, dummy.matrix)
+        }
+        mesh.count = cell.items.length
+        mesh.instanceMatrix.needsUpdate = true
+        mesh.computeBoundingSphere()
+      })
+    })
+  }, [cells, parts])
+
+  const drawDist = small ? DRAW_DIST_SMALL : DRAW_DIST
+  const shadowDist = small ? 0 : SHADOW_DIST
+  const tick = useRef(0)
+  useFrame(({ camera }) => {
+    // Re-evaluate a few times a second; cells are big so this is plenty.
+    if ((tick.current = (tick.current + 1) % 6) !== 0) return
+    const px = camera.position.x
+    const pz = camera.position.z
+    cells.forEach((cell, ci) => {
+      const group = groupRefs.current[ci]
+      if (!group) return
+      const d = Math.hypot(cell.x - px, cell.z - pz) - CELL * 0.71
+      group.visible = d < drawDist
+      const cast = d < shadowDist
+      // Distance thinning: instances are in random order, so drawing only the
+      // first N of a far cell keeps an even spread. Fog hides the sparser rows.
+      const n = cell.items.length
+      const keep = d < THIN_NEAR ? n : Math.ceil(n * (d < THIN_FAR ? 0.55 : 0.3))
+      for (const mesh of group.children) {
+        mesh.castShadow = cast
+        mesh.count = keep
       }
-      mesh.count = items.length
-      mesh.instanceMatrix.needsUpdate = true
-    }
-  }, [parts, items])
+    })
+  })
 
   if (!items.length) return null
 
   return (
     <group>
-      {parts.map((part, i) => (
-        <instancedMesh
-          key={i}
-          ref={(el) => {
-            meshRefs.current[i] = el
-          }}
-          args={[part.geometry, part.material, items.length]}
-          castShadow
-          receiveShadow
-          frustumCulled={false}
-        />
+      {cells.map((cell, ci) => (
+        <group key={cell.key} ref={(el) => { groupRefs.current[ci] = el }} userData={{ noReflect: small }}>
+          {parts.map((part, i) => (
+            <instancedMesh
+              key={i}
+              args={[part.geometry, part.material, cell.items.length]}
+              castShadow={!small}
+              receiveShadow
+            />
+          ))}
+        </group>
       ))}
     </group>
   )

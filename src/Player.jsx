@@ -24,6 +24,13 @@ const DASH_COOLDOWN = 1.2
 const DASH_MANA = 12
 const GROUND_RAY_LEN = 0.85
 
+// Horizontal movement smoothing (higher rate = snappier).
+const ACCEL = 14
+const DECEL = 9
+const AIR_CONTROL = 0.45
+const FACING_RATE = 10
+const SQUASH_RATE = 18
+
 // module-scope temps, reused every frame
 const moveDir = new THREE.Vector3()
 const forward = new THREE.Vector3()
@@ -48,6 +55,9 @@ export default function Player() {
     checkpointTimer: 0,
     dashHeld: false,
     jumpHeld: false,
+    vx: 0,
+    vz: 0,
+    visualSy: 1,
   })
 
   // Keep the shared frame data roughly in sync before the physics engine wakes up.
@@ -75,6 +85,8 @@ export default function Player() {
       shared.respawnRequested = false
       shared.playerPos.copy(respawnPoint)
       shared.playerVel.set(0, 0, 0)
+      s.vx = 0
+      s.vz = 0
       return
     }
 
@@ -155,19 +167,34 @@ export default function Player() {
     // --- horizontal velocity ----------------------------------------------
     // The dash window is checked here, after this frame's timer decrement.
     const dashing = s.dashTime > 0
-    let vx = 0
-    let vz = 0
+    let desiredX = 0
+    let desiredZ = 0
     let vy = vel.y
     if (playing) {
       if (dashing) {
-        vx = s.dashDir.x * DASH_SPEED
-        vz = s.dashDir.z * DASH_SPEED
+        desiredX = s.dashDir.x * DASH_SPEED
+        desiredZ = s.dashDir.z * DASH_SPEED
       } else if (hasInput) {
         const gliding = game.skills.galeDash && keys.jump && vy < 0
         const speed = gliding ? GLIDE_SPEED : SPEED
-        vx = moveDir.x * speed
-        vz = moveDir.z * speed
+        desiredX = moveDir.x * speed
+        desiredZ = moveDir.z * speed
       }
+    }
+
+    if (dashing) {
+      // Dash stays snappy: snap the stored velocity to the dash velocity.
+      s.vx = desiredX
+      s.vz = desiredZ
+    } else {
+      // Frame-rate independent exponential smoothing toward the desired velocity.
+      const currentSpeed = Math.hypot(s.vx, s.vz)
+      const desiredSpeed = Math.hypot(desiredX, desiredZ)
+      let rate = desiredSpeed > currentSpeed ? ACCEL : DECEL
+      if (!grounded) rate *= AIR_CONTROL
+      const k = 1 - Math.exp(-rate * dt)
+      s.vx += (desiredX - s.vx) * k
+      s.vz += (desiredZ - s.vz) * k
     }
 
     // --- jump --------------------------------------------------------------
@@ -183,23 +210,25 @@ export default function Player() {
     // --- water buoyancy ----------------------------------------------------
     if (pos.y < WATER_LEVEL - 0.5) {
       vy += (1.8 - vy) * Math.min(1, dt * 3)
-      vx *= 0.9
-      vz *= 0.9
+      s.vx *= 0.9
+      s.vz *= 0.9
     }
 
-    body.setLinvel({ x: vx, y: vy, z: vz }, true)
+    body.setLinvel({ x: s.vx, y: vy, z: s.vz }, true)
 
     // --- facing ------------------------------------------------------------
-    if (hasInput && !dashing) {
-      const target = Math.atan2(moveDir.x, moveDir.z)
-      let diff = target - shared.playerFacing
-      diff = Math.atan2(Math.sin(diff), Math.cos(diff))
-      shared.playerFacing += diff * (1 - Math.exp(-14 * dt))
-    } else if (dashing) {
+    // Dash keeps its snappy turn; otherwise we turn toward the direction we're
+    // actually moving, which lags the stick just enough to feel less twitchy.
+    if (dashing) {
       const target = Math.atan2(s.dashDir.x, s.dashDir.z)
       let diff = target - shared.playerFacing
       diff = Math.atan2(Math.sin(diff), Math.cos(diff))
       shared.playerFacing += diff * (1 - Math.exp(-20 * dt))
+    } else if (Math.hypot(s.vx, s.vz) > 0.5) {
+      const target = Math.atan2(s.vx, s.vz)
+      let diff = target - shared.playerFacing
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff))
+      shared.playerFacing += diff * (1 - Math.exp(-FACING_RATE * dt))
     }
 
     // --- squash & stretch --------------------------------------------------
@@ -209,7 +238,7 @@ export default function Player() {
     s.landPulse = Math.max(0, s.landPulse - dt * 2.6)
     s.wasGrounded = grounded
 
-    const horizontalSpeed = Math.hypot(vx, vz)
+    const horizontalSpeed = Math.hypot(s.vx, s.vz)
     let sy = 1
     if (!grounded) {
       // Stretch with vertical speed, both rising and falling.
@@ -220,9 +249,12 @@ export default function Player() {
       sy -= s.landPulse
     }
 
+    // Smooth the visual squash so pose changes don't pop.
+    s.visualSy += (sy - s.visualSy) * (1 - Math.exp(-SQUASH_RATE * dt))
+
     if (visual.current) {
-      const bulge = 1 + (1 - sy) * 0.45
-      visual.current.scale.set(bulge, sy, bulge)
+      const bulge = 1 + (1 - s.visualSy) * 0.45
+      visual.current.scale.set(bulge, s.visualSy, bulge)
       visual.current.rotation.y = shared.playerFacing
     }
 
@@ -240,7 +272,7 @@ export default function Player() {
     // --- publish shared frame data ---------------------------------------
     shared.playerGrounded = grounded
     shared.playerPos.set(pos.x, pos.y, pos.z)
-    shared.playerVel.set(vx, vy, vz)
+    shared.playerVel.set(s.vx, vy, s.vz)
   })
 
   return (

@@ -60,6 +60,30 @@ function biomeColor(biome, h, rnd, out) {
   return out
 }
 
+// Coarse grid of cells that contain any water, for reflection culling.
+const WATER_CELL = 40
+const REFLECT_RANGE = 260
+function buildWaterCells() {
+  const cells = []
+  for (let cx = -SIZE / 2; cx < SIZE / 2; cx += WATER_CELL) {
+    for (let cz = -SIZE / 2; cz < SIZE / 2; cz += WATER_CELL) {
+      let wet = false
+      for (let i = 0; i < 5 && !wet; i++) {
+        for (let j = 0; j < 5 && !wet; j++) {
+          if (getHeight(cx + (i + 0.5) * WATER_CELL / 5, cz + (j + 0.5) * WATER_CELL / 5) < WATER_LEVEL) wet = true
+        }
+      }
+      if (wet) cells.push([cx + WATER_CELL / 2, cz + WATER_CELL / 2])
+    }
+  }
+  return cells
+}
+function nearWater(cells, x, z) {
+  const r2 = REFLECT_RANGE * REFLECT_RANGE
+  for (const c of cells) if ((c[0] - x) ** 2 + (c[1] - z) ** 2 < r2) return true
+  return false
+}
+
 export default function Terrain() {
   const waterTime = useRef(0)
   const waterNormals = useMemo(() => {
@@ -90,6 +114,29 @@ export default function Terrain() {
     uniforms.waterColor.value.set('#2aa7c9')
     uniforms.alpha.value = 0.92
     mesh.material.transparent = true
+
+    // The reflection is a second full scene render, so keep it cheap:
+    //  - skip it entirely when no water lies within REFLECT_RANGE of the camera
+    //  - refresh it every other frame (ripple distortion hides the lag)
+    //  - leave grass and small props (userData.noReflect) out of the mirror
+    const waterCells = buildWaterCells()
+    const renderReflection = mesh.onBeforeRender.bind(mesh)
+    let frame = 0
+    let hidden = null
+    mesh.onBeforeRender = (renderer, scene, camera, ...rest) => {
+      if (!nearWater(waterCells, camera.position.x, camera.position.z)) return
+      if ((frame = (frame + 1) % 2) !== 0) return
+      if (!hidden) {
+        hidden = []
+        scene.traverse((o) => {
+          if (o.userData.noReflect || o.material?.uniforms?.uHeightMap) hidden.push(o)
+        })
+      }
+      const was = hidden.map((o) => o.visible)
+      hidden.forEach((o) => { o.visible = false })
+      renderReflection(renderer, scene, camera, ...rest)
+      hidden.forEach((o, i) => { o.visible = was[i] })
+    }
 
     return mesh
   }, [waterNormals])
