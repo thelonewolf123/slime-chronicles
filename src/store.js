@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { Vector3 } from 'three'
-import { CHAPTER } from './story'
+import { CHAPTER } from './storyData'
 
 // ---------------------------------------------------------------------------
 // Reactive game state (UI, story, stats). Read in frame loops with
