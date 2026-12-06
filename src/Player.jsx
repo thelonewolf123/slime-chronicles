@@ -1,1 +1,281 @@
-export default function Player() { return null }
+import { useEffect, useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import { RigidBody, BallCollider, useRapier } from '@react-three/rapier'
+import { useKeyboardControls } from '@react-three/drei'
+import * as THREE from 'three'
+import { shared, useGame } from './store'
+import { getHeight, WATER_LEVEL } from './worldgen'
+
+// ---------------------------------------------------------------------------
+// The player: a cute translucent slime.
+//   - ball collider (feet origin at the rigid body centre, ball sits +0.7)
+//   - camera-relative WASD, Space jump / glide, Shift gale dash
+//   - squash & stretch driven by vertical speed and landings
+// Frame data is published through `shared`.
+// ---------------------------------------------------------------------------
+
+const SPAWN_Y = getHeight(0, 0) + 3
+const SPEED = 7
+const GLIDE_SPEED = 11
+const JUMP_VELOCITY = 10
+const DASH_SPEED = 26
+const DASH_TIME = 0.18
+const DASH_COOLDOWN = 1.2
+const DASH_MANA = 12
+const GROUND_RAY_LEN = 0.85
+
+// module-scope temps, reused every frame
+const moveDir = new THREE.Vector3()
+const forward = new THREE.Vector3()
+const facingDir = new THREE.Vector3()
+const respawnPoint = new THREE.Vector3(0, getHeight(0, 0) + 1.5, 0)
+
+export default function Player() {
+  const bodyRef = useRef(null)
+  const visual = useRef(null)
+  const { world, rapier } = useRapier()
+  const [, getKeys] = useKeyboardControls()
+
+  const ray = useMemo(
+    () => new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }),
+    [rapier],
+  )
+
+  const state = useRef({
+    dashTime: 0,
+    dashCooldown: 0,
+    dashDir: new THREE.Vector3(0, 0, 1),
+    wasGrounded: true,
+    landPulse: 0,
+    checkpointTimer: 0,
+    dashHeld: false,
+  })
+
+  // Keep the shared frame data roughly in sync before the physics engine wakes up.
+  useEffect(() => {
+    shared.playerPos.set(0, SPAWN_Y, 0)
+  }, [])
+
+  useFrame((frame, delta) => {
+    const body = bodyRef.current
+    if (!body || !world) return
+
+    const dt = Math.min(delta, 0.05)
+    const game = useGame.getState()
+    const playing = game.phase === 'playing'
+    const keys = getKeys()
+    const s = state.current
+
+    const pos = body.translation()
+    const vel = body.linvel()
+
+    // --- respawn -----------------------------------------------------------
+    if (shared.respawnRequested || pos.y < -30) {
+      body.setTranslation(respawnPoint, true)
+      body.setLinvel({ x: 0, y: 0, z: 0 }, true)
+      shared.respawnRequested = false
+      shared.playerPos.copy(respawnPoint)
+      shared.playerVel.set(0, 0, 0)
+      return
+    }
+
+    // --- ground probe ------------------------------------------------------
+    let grounded = false
+    if (rapier && bodyRef.current) {
+      ray.origin.x = pos.x
+      ray.origin.y = pos.y + 0.55
+      ray.origin.z = pos.z
+      ray.dir.x = 0
+      ray.dir.y = -1
+      ray.dir.z = 0
+      const hit = world.castRay(
+        ray,
+        GROUND_RAY_LEN,
+        true,
+        undefined,
+        undefined,
+        undefined,
+        bodyRef.current,
+      )
+      grounded = hit !== null
+    }
+
+    // --- input -------------------------------------------------------------
+    const yaw = shared.camYaw
+    forward.set(Math.sin(yaw), 0, Math.cos(yaw))
+    // Screen-right for a camera looking along `forward`.
+    const rightX = -Math.cos(yaw)
+    const rightZ = Math.sin(yaw)
+
+    let inputX = 0
+    let inputZ = 0
+    if (playing) {
+      const fwd = (keys.forward ? 1 : 0) - (keys.backward ? 1 : 0)
+      const side = (keys.right ? 1 : 0) - (keys.left ? 1 : 0)
+      inputX = rightX * side + forward.x * fwd
+      inputZ = rightZ * side + forward.z * fwd
+      const len = Math.hypot(inputX, inputZ)
+      if (len > 1e-4) {
+        inputX /= len
+        inputZ /= len
+      }
+    }
+    moveDir.set(inputX, 0, inputZ)
+
+    const hasInput = moveDir.lengthSq() > 1e-4
+
+    // --- dash --------------------------------------------------------------
+    if (s.dashCooldown > 0) s.dashCooldown = Math.max(0, s.dashCooldown - dt)
+    const dashPressed = !!keys.dash && !s.dashHeld
+    s.dashHeld = !!keys.dash
+    if (playing && dashPressed && game.skills.galeDash && s.dashCooldown <= 0 && s.dashTime <= 0) {
+      if (useGame.getState().spendMana(DASH_MANA)) {
+        s.dashTime = DASH_TIME
+        s.dashCooldown = DASH_COOLDOWN
+        if (hasInput) {
+          s.dashDir.copy(moveDir)
+        } else {
+          facingDir.set(Math.sin(shared.playerFacing), 0, Math.cos(shared.playerFacing))
+          s.dashDir.copy(facingDir)
+        }
+      }
+    }
+    if (s.dashTime > 0) s.dashTime = Math.max(0, s.dashTime - dt)
+
+    // --- horizontal velocity ----------------------------------------------
+    let vx = 0
+    let vz = 0
+    let vy = vel.y
+    if (playing) {
+      if (s.dashTime > 0) {
+        vx = s.dashDir.x * DASH_SPEED
+        vz = s.dashDir.z * DASH_SPEED
+      } else if (hasInput) {
+        const gliding = game.skills.galeDash && keys.jump && vy < 0
+        const speed = gliding ? GLIDE_SPEED : SPEED
+        vx = moveDir.x * speed
+        vz = moveDir.z * speed
+      }
+    }
+
+    // --- jump / glide ------------------------------------------------------
+    if (playing) {
+      if (grounded && keys.jump) vy = JUMP_VELOCITY
+      if (game.skills.galeDash && keys.jump && vy < 0 && s.dashTime <= 0) {
+        vy = Math.max(vy, -2.5)
+      }
+    }
+
+    // --- water buoyancy ----------------------------------------------------
+    if (pos.y < WATER_LEVEL - 0.5) {
+      vy += (1.8 - vy) * Math.min(1, dt * 3)
+      vx *= 0.9
+      vz *= 0.9
+    }
+
+    body.setLinvel({ x: vx, y: vy, z: vz }, true)
+
+    // --- facing ------------------------------------------------------------
+    if (hasInput && s.dashTime <= 0) {
+      const target = Math.atan2(moveDir.x, moveDir.z)
+      let diff = target - shared.playerFacing
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff))
+      shared.playerFacing += diff * (1 - Math.exp(-14 * dt))
+    } else if (s.dashTime > 0) {
+      const target = Math.atan2(s.dashDir.x, s.dashDir.z)
+      let diff = target - shared.playerFacing
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff))
+      shared.playerFacing += diff * (1 - Math.exp(-20 * dt))
+    }
+
+    // --- squash & stretch --------------------------------------------------
+    const horizontalSpeed = Math.hypot(vx, vz)
+    let sy = 1
+    if (!grounded) {
+      sy = 1 + THREE.MathUtils.clamp(vy * 0.018, -0.2, 0.28)
+    } else {
+      const wobble = Math.sin(frame.clock.elapsedTime * 14) * 0.035
+      sy = 1 + wobble * Math.min(1, horizontalSpeed / SPEED)
+      sy -= s.landPulse
+    }
+    if (!s.wasGrounded && grounded) {
+      s.landPulse = Math.min(0.28, Math.abs(vel.y) * 0.022)
+    }
+    s.landPulse = Math.max(0, s.landPulse - dt * 2.6)
+    s.wasGrounded = grounded
+
+    if (visual.current) {
+      const bulge = 1 + (1 - sy) * 0.45
+      visual.current.scale.set(bulge, sy, bulge)
+      visual.current.rotation.y = shared.playerFacing
+    }
+
+    // --- checkpoint bookkeeping -------------------------------------------
+    if (grounded && game.hp > 0) {
+      s.checkpointTimer += dt
+      if (s.checkpointTimer >= 3) {
+        s.checkpointTimer = 0
+        respawnPoint.set(pos.x, pos.y + 1, pos.z)
+      }
+    } else {
+      s.checkpointTimer = 0
+    }
+
+    // --- publish shared frame data ---------------------------------------
+    shared.playerGrounded = grounded
+    shared.playerPos.set(pos.x, pos.y, pos.z)
+    shared.playerVel.set(vel.x, vel.y, vel.z)
+  })
+
+  return (
+    <RigidBody
+      ref={bodyRef}
+      colliders={false}
+      position={[0, SPAWN_Y, 0]}
+      enabledRotations={[false, false, false]}
+      linearDamping={0.2}
+      ccd
+    >
+      <BallCollider args={[0.7]} position={[0, 0.7, 0]} friction={0.2} />
+
+      <group ref={visual} position={[0, 0.66, 0]}>
+        {/* Glossy translucent dome */}
+        <mesh castShadow scale={[1, 0.8, 1]}>
+          <sphereGeometry args={[0.75, 40, 28]} />
+          <meshPhysicalMaterial
+            color="#5fd0ff"
+            transmission={0.6}
+            thickness={1}
+            roughness={0.15}
+            clearcoat={1}
+            clearcoatRoughness={0.08}
+            metalness={0}
+            ior={1.35}
+            emissive="#1a6a9a"
+            emissiveIntensity={0.25}
+          />
+        </mesh>
+
+        {/* Inner glow / highlight */}
+        <mesh position={[-0.16, 0.18, 0.12]} scale={[0.7, 0.55, 0.7]}>
+          <sphereGeometry args={[0.5, 20, 16]} />
+          <meshBasicMaterial color="#d8f6ff" transparent opacity={0.16} depthWrite={false} />
+        </mesh>
+
+        {/* Eyes on the front (+z) of the dome */}
+        {[1, -1].map((side) => (
+          <group key={side} position={[side * 0.21, 0.14, 0.7]}>
+            <mesh scale={[1, 1.3, 0.4]} castShadow>
+              <sphereGeometry args={[0.1, 18, 14]} />
+              <meshStandardMaterial color="#0b1620" roughness={0.25} metalness={0} />
+            </mesh>
+            <mesh position={[side * -0.02, 0.035, 0.05]}>
+              <sphereGeometry args={[0.026, 10, 8]} />
+              <meshBasicMaterial color="#ffffff" />
+            </mesh>
+          </group>
+        ))}
+      </group>
+    </RigidBody>
+  )
+}
