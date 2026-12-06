@@ -1,9 +1,12 @@
-import { useLayoutEffect, useMemo, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
-import { RigidBody, CuboidCollider, CylinderCollider, BallCollider } from '@react-three/rapier'
+import { RigidBody, CylinderCollider, BallCollider } from '@react-three/rapier'
 import * as THREE from 'three'
 import { WORLD_HALF, WATER_LEVEL, LANDMARKS, getHeight, getBiome, seededRandom } from './worldgen'
+import { CLEARINGS } from './world/places'
+import { addCylinder, addSphere, removeShapes } from './world/occluders'
+import { addCameraFade } from './world/cameraFade'
 
 // Spatial instancing / culling
 const CELL = 140            // cell edge, world units
@@ -14,8 +17,8 @@ const THIN_NEAR = 150        // full density inside this distance
 const THIN_FAR = 280         // 55% density until here, 30% beyond
 
 // ---------------------------------------------------------------------------
-// Nature: Quaternius stylised glTF nature (instanced), the Emberfall village,
-// the Skyreach Shrine and the Glimmer Pond decorations.
+// Nature: Quaternius stylised glTF nature (instanced), the Skyreach Shrine
+// (villages are in world/SettlementRenderer.jsx) and the Glimmer Pond decorations.
 // Everything is laid out once with seededRandom(777) and getHeight().
 // ---------------------------------------------------------------------------
 
@@ -70,16 +73,7 @@ const NATURE_URLS = [
   ...PEBBLES,
 ].map(modelUrl)
 
-const C_WALL = new THREE.Color('#efe2c4')
-const C_ROOF = new THREE.Color('#b5523b')
 const C_STONE = new THREE.Color('#b9b3a6')
-
-const CLEARINGS = [
-  [LANDMARKS.spawn, 25],
-  [LANDMARKS.village, 50],
-  [LANDMARKS.shrine, 40],
-  [LANDMARKS.pond, 18],
-]
 
 function isClear(x, z) {
   for (let i = 0; i < CLEARINGS.length; i++) {
@@ -170,6 +164,7 @@ function InstancedGLTF({ url, items }) {
         material.emissiveIntensity = 0.42
         material.roughness = 0.9
       }
+      addCameraFade(material)
       material.needsUpdate = true
 
       out.push({ geometry, material })
@@ -509,41 +504,6 @@ function buildNature(rnd) {
 // ---------------------------------------------------------------------------
 // Hand-built landmarks (village, shrine, pond)
 // ---------------------------------------------------------------------------
-function makeVillageLayout(rnd) {
-  const [vx, vz] = LANDMARKS.village
-  const houses = []
-  const count = 8
-  const radius = 22
-
-  for (let i = 0; i < count; i++) {
-    const angle = (i / count) * Math.PI * 2
-    const x = vx + Math.cos(angle) * radius
-    const z = vz + Math.sin(angle) * radius
-    houses.push({
-      x,
-      z,
-      y: getHeight(x, z),
-      angle,
-      facing: -Math.PI / 2 - angle, // local +z points back toward the campfire
-      lean: (rnd() - 0.5) * 0.02,
-    })
-  }
-
-  const [cx, cz] = LANDMARKS.village
-  const campfireY = getHeight(cx, cz)
-
-  const fence = []
-  const posts = 40
-  for (let i = 0; i < posts; i++) {
-    const a = (i / posts) * Math.PI * 2
-    const x = vx + Math.cos(a) * 35
-    const z = vz + Math.sin(a) * 35
-    fence.push({ x, z, y: getHeight(x, z), rot: -a })
-  }
-
-  return { houses, campfire: { x: cx, z: cz, y: campfireY }, fence }
-}
-
 function makeShrineLayout(rnd) {
   const [sx, sz] = LANDMARKS.shrine
   const summitY = getHeight(sx, sz)
@@ -594,34 +554,26 @@ export default function Nature() {
 
   const layouts = useMemo(() => {
     const nature = buildNature(rnd)
-    const village = makeVillageLayout(rnd)
     const shrine = makeShrineLayout(rnd)
     const lilies = makePondLayout(rnd)
-    return { ...nature, village, shrine, lilies }
+    return { ...nature, shrine, lilies }
   }, [rnd])
 
   const { groups, treeColliders, rockColliders } = layouts
-  const { houses, campfire, fence } = layouts.village
+
+  // Trunks and rocks block the camera (CameraRig pulls in front of them).
+  useEffect(() => {
+    const shapes = [
+      ...treeColliders.map((t) => addCylinder(t.x, t.z, t.radius, t.y - 1, t.y + 8)),
+      ...rockColliders.map((r) => addSphere(r.x, r.y, r.z, r.radius)),
+    ]
+    return () => removeShapes(shapes)
+  }, [treeColliders, rockColliders])
   const { summitY, pillars } = layouts.shrine
   const lilies = layouts.lilies
 
-  const fenceRef = useRef(null)
   const crystalRef = useRef(null)
   const dummy = useMemo(() => new THREE.Object3D(), [])
-
-  useLayoutEffect(() => {
-    const mesh = fenceRef.current
-    if (!mesh) return
-    for (let i = 0; i < fence.length; i++) {
-      const f = fence[i]
-      dummy.position.set(f.x, f.y + 0.8, f.z)
-      dummy.rotation.set(0, f.rot, 0)
-      dummy.scale.setScalar(1)
-      dummy.updateMatrix()
-      mesh.setMatrixAt(i, dummy.matrix)
-    }
-    mesh.instanceMatrix.needsUpdate = true
-  }, [fence, dummy])
 
   // -------------------------------------------------------------------------
   // Animation
@@ -659,95 +611,6 @@ export default function Nature() {
           <BallCollider key={`rock-col-${i}`} args={[r.radius]} position={[r.x, r.y, r.z]} />
         ))}
       </RigidBody>
-
-      {/* ---------------------------------------------------------------- */}
-      {/* Emberfall village                                                  */}
-      {/* ---------------------------------------------------------------- */}
-      <group>
-        {houses.map((h, i) => (
-          <group key={`house-${i}`} position={[h.x, h.y, h.z]} rotation={[h.lean, h.facing, 0]}>
-            {/* Walls */}
-            <mesh castShadow receiveShadow position={[0, 2, 0]}>
-              <boxGeometry args={[6, 4, 6]} />
-              <meshStandardMaterial color={C_WALL} roughness={0.85} metalness={0} />
-            </mesh>
-            {/* Roof */}
-            <mesh castShadow receiveShadow position={[0, 5.75, 0]} rotation={[0, Math.PI / 4, 0]}>
-              <coneGeometry args={[5, 3.5, 4]} />
-              <meshStandardMaterial color={C_ROOF} roughness={0.8} metalness={0} flatShading />
-            </mesh>
-            {/* Door on the campfire-facing wall */}
-            <mesh castShadow position={[0, 1.1, 3.04]}>
-              <boxGeometry args={[1.2, 2.2, 0.25]} />
-              <meshStandardMaterial color="#6b4a2f" roughness={0.9} metalness={0} />
-            </mesh>
-            {/* Warm window */}
-            <mesh position={[2.2, 2.5, 3.02]}>
-              <boxGeometry args={[1, 1, 0.12]} />
-              <meshStandardMaterial
-                color="#ffcf7a"
-                emissive="#ff9a3c"
-                emissiveIntensity={0.8}
-                roughness={0.6}
-              />
-            </mesh>
-          </group>
-        ))}
-      </group>
-
-      <RigidBody type="fixed" colliders={false} friction={1}>
-        {houses.map((h, i) => (
-          <CuboidCollider
-            key={`house-col-${i}`}
-            args={[3, 2.6, 3]}
-            position={[h.x, h.y + 2.6, h.z]}
-          />
-        ))}
-      </RigidBody>
-
-      {/* Campfire */}
-      <group position={[campfire.x, campfire.y, campfire.z]}>
-        {[0, 1, 2, 3].map((i) => {
-          const a = (i / 4) * Math.PI
-          return (
-            <mesh
-              key={`log-${i}`}
-              castShadow
-              position={[Math.cos(a) * 0.55, 0.28, Math.sin(a) * 0.55]}
-              rotation={[Math.PI / 2, 0, a]}
-            >
-              <cylinderGeometry args={[0.18, 0.2, 2, 6]} />
-              <meshStandardMaterial color="#5c3d24" roughness={0.95} metalness={0} flatShading />
-            </mesh>
-          )
-        })}
-        <mesh castShadow position={[0, 0.85, 0]}>
-          <coneGeometry args={[0.65, 1.7, 6]} />
-          <meshStandardMaterial
-            color="#ffb457"
-            emissive="#ff6a1c"
-            emissiveIntensity={2.4}
-            roughness={0.5}
-            flatShading
-          />
-        </mesh>
-        <mesh position={[0, 0.35, 0]}>
-          <sphereGeometry args={[0.3, 6, 4]} />
-          <meshStandardMaterial color="#ffd9a0" emissive="#ff9a3c" emissiveIntensity={3} />
-        </mesh>
-        <pointLight color="#ff9a3c" intensity={30} distance={25} position={[0, 1.6, 0]} />
-      </group>
-
-      {/* Fence posts around the village */}
-      <instancedMesh
-        ref={fenceRef}
-        args={[undefined, undefined, fence.length]}
-        castShadow
-        frustumCulled={false}
-      >
-        <cylinderGeometry args={[0.16, 0.2, 1.6, 5]} />
-        <meshStandardMaterial color="#7a5230" roughness={0.95} metalness={0} flatShading />
-      </instancedMesh>
 
       {/* ---------------------------------------------------------------- */}
       {/* Skyreach Shrine                                                    */}

@@ -12,50 +12,20 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { speak } from '../../livehint.ai/social/src/tts.js'
-import { CHAPTER } from '../src/storyData.js'
+import { CAST } from '../src/story/cast.js'
+import { CHAPTERS, NPCS } from '../src/story/index.js'
 
 const run = promisify(execFile)
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const outDir = path.join(root, 'public', 'voices')
 const cacheDir = path.join(root, '.voice-cache')
 
-// One voice and delivery per character (Gemini TTS voice names).
-const CAST = {
-  '???': {
-    voice: 'Iapetus',
-    instructions: 'A storybook narrator: calm, warm and slightly wry, low and intimate, like the opening line of an anime episode. Unhurried, with a small dramatic pause before the punchline.',
-  },
-  Echo: {
-    voice: 'Kore',
-    instructions: 'An inner guidance system inside a fantasy hero\'s mind: composed, precise, softly synthetic and emotionless but gentle. Even pacing, crisp consonants, a faint hint of dry humour.',
-  },
-  Haru: {
-    voice: 'Puck',
-    instructions: 'A young Japanese office worker reborn as a slime: expressive anime protagonist energy, flustered and incredulous, quick reactions, comedic exasperation, then sincere when it matters.',
-  },
-  Lyra: {
-    voice: 'Leda',
-    instructions: 'A spirited young fox-girl ranger: bright, confident and playful, quick and teasing, warm underneath. Anime heroine energy.',
-  },
-  Bram: {
-    voice: 'Charon',
-    instructions: 'An old village elder and wizard: deep, slow, gravelly and kind, with the weight of many years. Speaks with gentle authority and a touch of mystery.',
-  },
-  'Elder Bram': null, // same as Bram
-  Warden: {
-    voice: 'Algenib',
-    instructions: 'An ancient stone guardian awakening: enormous, booming, slow and menacing, every word heavy like grinding rock. Low and resonant.',
-  },
-}
-CAST['Elder Bram'] = CAST.Bram
-
-// Every line in the chapter, plus the NPC idle lines from Story.jsx.
+// Every line in every chapter, plus each NPC's idle line.
 const lines = []
-for (const q of CHAPTER.quests) {
-  for (const part of [q.intro, q.outro]) for (const l of part || []) lines.push(l)
+for (const chapter of CHAPTERS) {
+  for (const q of chapter.quests) for (const part of [q.intro, q.outro]) for (const l of part || []) lines.push(l)
 }
-lines.push({ speaker: 'Lyra', text: 'Emberfall is just east of here!' })
-lines.push({ speaker: 'Elder Bram', text: 'The winds of Skyreach must return...' })
+for (const npc of Object.values(NPCS)) if (npc.line) lines.push(npc.line)
 
 const unique = [...new Map(lines.map((l) => [`${l.speaker}|${l.text}`, l])).values()]
 await rm(outDir, { recursive: true, force: true })

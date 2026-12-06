@@ -1,36 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Billboard, Html } from '@react-three/drei'
+import { Billboard, Html, useGLTF } from '@react-three/drei'
 import * as THREE from 'three'
 import { useGame, shared } from './store'
 import { sfx } from './audio'
-import { CHAPTER, ENEMIES } from './storyData'
-import { LANDMARKS, getBiome, getHeight, seededRandom } from './worldgen'
-import CreatureModel, { CHARACTER_URLS } from './CreatureModel'
+import { ENEMIES, QUESTS } from './story/index'
+import { CLEARINGS, PLACES } from './world/places'
+import { getBiome, getHeight, seededRandom } from './worldgen'
+import CreatureModel from './CreatureModel'
 
 // ---------------------------------------------------------------------------
 // Enemy roster.  All movement is kinematic: positions are integrated in
 // useFrame and the feet are snapped to getHeight(x, z).  No rapier bodies.
 // ---------------------------------------------------------------------------
 
-const RADIUS = { mossback: 1.2, thornwolf: 1.1, warden: 3 }
-const ATTACK_RANGE = { mossback: 2, thornwolf: 2, warden: 4.5 }
-const AGGRO_RANGE = { mossback: 18, thornwolf: 18, warden: 40 }
 const LEASH = 45
-const HP_BAR_Y = { mossback: 2.35, thornwolf: 2.15, warden: 8.6 }
 const BAR_W = 1.2
 const HIT_FLASH = 0.15
 const RESPAWN_MS = 40000
 const SLAM_RADIUS = 6
 const SLAM_DAMAGE = 30
 
-// Rigged character models per enemy kind.  Keep this module-level: CreatureModel
-// memoizes on the identity of `tint`.
-const MODEL = {
-  mossback: { height: 2.1, tint: { Dino_Main: '#6f9a4a', Dino_Secondary: '#d1bf86' } },
-  thornwolf: { height: 1.55, tint: { Main: '#4b5068', Main_Light: '#a7b0c4' } },
-  warden: { height: 8.2, tint: { 'Atlas.001': '=#9fa4a6' } },
-}
+// Load every monster model up front so a quest spawn never suspends the scene.
+new Set(Object.values(ENEMIES).map((e) => e.model.url)).forEach((u) => useGLTF.preload(u))
 
 let numberSeq = 0
 
@@ -45,9 +37,7 @@ const AMBIENT_HOMES = (() => {
     const r = 80 + rng() * 220
     const x = Math.cos(a) * r
     const z = Math.sin(a) * r
-    if (Math.hypot(x - LANDMARKS.village[0], z - LANDMARKS.village[1]) < 60) continue
-    if (Math.hypot(x - LANDMARKS.spawn[0], z - LANDMARKS.spawn[1]) < 40) continue
-    if (Math.hypot(x - LANDMARKS.pond[0], z - LANDMARKS.pond[1]) < 32) continue
+    if (CLEARINGS.some(([at, radius]) => Math.hypot(x - at[0], z - at[1]) < radius + 10)) continue
     if (getBiome(x, z) !== 'grass') continue
     out.push({ x, z })
   }
@@ -55,16 +45,16 @@ const AMBIENT_HOMES = (() => {
 })()
 
 function questSpawnList(questIndex) {
-  const quest = CHAPTER.quests[questIndex]
+  const quest = QUESTS[questIndex]
   if (!quest || !quest.spawns) return []
   const rng = seededRandom(0x0b0a55 + questIndex * 977)
   const list = []
   for (const spawn of quest.spawns) {
-    const at = LANDMARKS[spawn.at] ?? LANDMARKS.spawn
+    const at = PLACES[spawn.at]?.at ?? PLACES.spawn.at
     for (let i = 0; i < spawn.count; i++) {
       let x = at[0]
       let z = at[1]
-      if (spawn.type !== 'warden') {
+      if (!ENEMIES[spawn.type]?.boss) {
         const a = rng() * Math.PI * 2
         const r = Math.sqrt(rng()) * 12
         x += Math.cos(a) * r
@@ -127,9 +117,9 @@ export default function Enemies() {
 function Enemy({ id, kind, home, ambient = false }) {
   const cfg = ENEMIES[kind]
   const maxHp = cfg.hp
-  const radius = RADIUS[kind]
-  const attackRange = ATTACK_RANGE[kind]
-  const aggroRange = AGGRO_RANGE[kind]
+  const radius = cfg.radius
+  const attackRange = cfg.attackRange
+  const aggroRange = cfg.aggroRange
 
   const group = useRef()
   const visual = useRef()
@@ -185,7 +175,7 @@ function Enemy({ id, kind, home, ambient = false }) {
     if (hpBar.current) hpBar.current.visible = false
     if (telegraph.current) telegraph.current.visible = false
     telegraphT.current = 0
-    if (kind === 'warden') useGame.getState().setBoss(null)
+    if (cfg.boss) useGame.getState().setBoss(null)
     const game = useGame.getState()
     game.progress('kill', kind)
     game.regenMana(15)
@@ -205,7 +195,7 @@ function Enemy({ id, kind, home, ambient = false }) {
     let dx = pos.current.x - px
     let dz = pos.current.z - pz
     const len = Math.hypot(dx, dz) || 1
-    const force = kind === 'warden' ? 0.6 : 4.5
+    const force = cfg.boss ? 0.6 : 4.5
     kb.current.x += (dx / len) * force
     kb.current.z += (dz / len) * force
 
@@ -232,7 +222,7 @@ function Enemy({ id, kind, home, ambient = false }) {
     shared.enemies.set(id, entry)
     return () => {
       shared.enemies.delete(id)
-      if (kind === 'warden') useGame.getState().setBoss(null)
+      if (cfg.boss) useGame.getState().setBoss(null)
     }
   }, [id, kind, radius])
 
@@ -353,7 +343,7 @@ function Enemy({ id, kind, home, ambient = false }) {
     }
 
     // Warden slam: telegraph under the player, resolve 1 s later.
-    if (kind === 'warden' && playing) {
+    if (cfg.slam && playing) {
       if (telegraphT.current > 0) {
         telegraphT.current -= dt
         if (telegraph.current) {
@@ -386,8 +376,8 @@ function Enemy({ id, kind, home, ambient = false }) {
 
     // Pick the animation clip now that movement and telegraphs are decided.
     if (windup.current > 0) {
-      clip.current = kind === 'mossback' ? ['Punch', 'Attack'] : ['Attack']
-    } else if (kind === 'warden' && telegraphT.current > 0) {
+      clip.current = ['Punch', 'Attack', 'Bite']
+    } else if (cfg.slam && telegraphT.current > 0) {
       clip.current = ['Attack']
     } else if (moving && moveSpeed >= cfg.speed * 0.6) {
       clip.current =
@@ -421,13 +411,13 @@ function Enemy({ id, kind, home, ambient = false }) {
     }
 
     // --- animation --------------------------------------------------------
-    if (moving) walkPhase.current += dt * (kind === 'warden' ? 2.6 : 9)
+    if (moving) walkPhase.current += dt * (cfg.boss ? 2.6 : 9)
 
     const windK = windup.current > 0 ? 1 - windup.current / 0.5 : 0
     if (visual.current) {
-      const scale = 1 + windK * (kind === 'warden' ? 0.07 : 0.17)
+      const scale = 1 + windK * (cfg.boss ? 0.07 : 0.17)
       visual.current.scale.setScalar(scale)
-      if (kind === 'warden') {
+      if (cfg.boss) {
         visual.current.position.y = 0.06 + Math.sin(t * 1.2) * 0.08
       } else if (kind === 'thornwolf') {
         visual.current.position.y = moving ? Math.abs(Math.sin(walkPhase.current * 1.6)) * 0.06 : 0
@@ -437,7 +427,7 @@ function Enemy({ id, kind, home, ambient = false }) {
     // Hit flash now lives inside CreatureModel (flashRef 0..1).
 
     // HP bar.
-    if (kind !== 'warden' && hpFill.current) {
+    if (!cfg.boss && hpFill.current) {
       const ratio = Math.max(0, hp.current / maxHp)
       if (hpBar.current) hpBar.current.visible = ratio < 0.999
       hpFill.current.scale.x = Math.max(0.001, ratio)
@@ -446,7 +436,7 @@ function Enemy({ id, kind, home, ambient = false }) {
     }
 
     // Boss HUD (throttled ~10 Hz, the only per-frame React state write).
-    if (kind === 'warden') {
+    if (cfg.boss) {
       bossClock.current += dt
       if (bossClock.current >= 0.1) {
         bossClock.current = 0
@@ -455,22 +445,22 @@ function Enemy({ id, kind, home, ambient = false }) {
     }
   })
 
-  const barY = HP_BAR_Y[kind]
+  const barY = cfg.hpBarY
 
   return (
     <>
       <group ref={group} position={[home[0], getHeight(home[0], home[1]), home[1]]}>
         <group ref={visual}>
           <CreatureModel
-            url={CHARACTER_URLS[kind]}
-            height={MODEL[kind].height}
-            tint={MODEL[kind].tint}
+            url={cfg.model.url}
+            height={cfg.model.height}
+            tint={cfg.model.tint}
             clipRef={clip}
             flashRef={flash01}
           />
         </group>
 
-        {kind !== 'warden' && (
+        {!cfg.boss && (
           <Billboard ref={hpBar} position={[0, barY, 0]} visible={false}>
             <mesh>
               <planeGeometry args={[BAR_W + 0.1, 0.15]} />
@@ -502,7 +492,7 @@ function Enemy({ id, kind, home, ambient = false }) {
         ))}
       </group>
 
-      {kind === 'warden' && (
+      {cfg.slam && (
         <group ref={telegraph} visible={false}>
           <mesh rotation={[-Math.PI / 2, 0, 0]}>
             <circleGeometry args={[SLAM_RADIUS, 48]} />

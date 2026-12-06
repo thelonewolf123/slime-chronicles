@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useGame } from './store'
-import { CHAPTER, SKILLS } from './storyData'
+import { QUESTS, SKILLS, chapterAt } from './story/index'
 
 // ---------------------------------------------------------------------------
 // Genshin-inspired DOM overlay. All panels are inline-styled; the <style> tag
@@ -71,6 +71,7 @@ function barFillStyle(ratio) {
 }
 
 function TitleScreen() {
+  const chapter = chapterAt(useGame((s) => s.questIndex))
   return (
     <div
       style={{
@@ -87,7 +88,7 @@ function TitleScreen() {
     >
       <div style={{ width: 'min(680px, 90vw)', textAlign: 'center', fontFamily: 'system-ui, sans-serif' }}>
         <div style={{ color: GOLD, letterSpacing: 5, fontSize: 12, textTransform: 'uppercase', opacity: 0.9 }}>
-          Chapter {CHAPTER.number}
+          Chapter {chapter.number}
         </div>
         <h1
           style={{
@@ -103,7 +104,7 @@ function TitleScreen() {
           Slime Chronicles
         </h1>
         <div style={{ fontFamily: 'Georgia, serif', fontStyle: 'italic', color: GOLD, fontSize: 19, opacity: 0.95 }}>
-          {CHAPTER.title}
+          {chapter.title}
         </div>
 
         <button
@@ -521,6 +522,8 @@ function DeadScreen({ onRespawn }) {
 
 function ChapterEndScreen({ skills }) {
   const learned = SKILL_ORDER.filter((k) => skills?.[k])
+  const ended = useGame((s) => s.endedChapter) ?? chapterAt(QUESTS.length - 1)
+  const next = QUESTS[useGame((s) => s.questIndex)]?.chapter
   return (
     <div
       style={{
@@ -546,7 +549,7 @@ function ChapterEndScreen({ skills }) {
         }}
       >
         <div style={{ color: GOLD, letterSpacing: 5, fontSize: 11, textTransform: 'uppercase' }}>
-          Chapter 1 Complete
+          Chapter {ended.number} Complete
         </div>
         <div
           style={{
@@ -558,12 +561,32 @@ function ChapterEndScreen({ skills }) {
             textShadow: '0 0 26px rgba(232,196,106,0.35)',
           }}
         >
-          {CHAPTER.title}
+          {ended.title}
         </div>
         <div style={{ width: 76, height: 1, background: 'rgba(232,196,106,0.5)', margin: '18px auto 20px' }} />
         <div style={{ fontFamily: 'Georgia, serif', fontStyle: 'italic', color: GOLD, fontSize: 15, opacity: 0.95 }}>
-          To be continued in Chapter 2: The Fox-Folk Accord
+          {next ? `Next: Chapter ${next.number}, ${next.title}` : 'To be continued...'}
         </div>
+        {next && (
+          <button
+            onClick={() => useGame.getState().continueStory()}
+            style={{
+              marginTop: 22,
+              padding: '11px 44px',
+              fontFamily: 'Georgia, serif',
+              fontSize: 17,
+              letterSpacing: 2.5,
+              color: '#1b1a14',
+              background: 'linear-gradient(180deg, #f4dda2, #e8c46a)',
+              border: '1px solid rgba(255,244,214,0.8)',
+              borderRadius: 999,
+              cursor: 'pointer',
+              animation: 'hudGlow 2.8s ease-in-out infinite',
+            }}
+          >
+            Continue
+          </button>
+        )}
 
         <div style={{ marginTop: 30, textAlign: 'left' }}>
           <div style={{ fontSize: 10.5, letterSpacing: 2.5, textTransform: 'uppercase', color: 'rgba(245,236,215,0.55)', marginBottom: 10 }}>
@@ -710,7 +733,7 @@ export default function HUD() {
         {phase === 'title' && <TitleScreen />}
 
         {inGame && (
-          <QuestTracker questIndex={questIndex} questProgress={questProgress} quests={CHAPTER.quests} />
+          <QuestTracker questIndex={questIndex} questProgress={questProgress} quests={QUESTS} />
         )}
 
         {inGame && boss && <BossBar boss={boss} />}

@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { shared, useGame } from './store'
 import { getHeight } from './worldgen'
+import { firstHit } from './world/occluders'
 
 // ---------------------------------------------------------------------------
 // Genshin-style orbit camera driven by pointer lock.
@@ -122,12 +123,19 @@ export default function CameraRig() {
     const desiredFloor = getHeight(desired.x, desired.z) + CAM_CLEARANCE
     if (desired.y < desiredFloor) desired.y = desiredFloor
 
+    // Don't let it end up inside a trunk, rock or building: pull in front.
+    const hit = firstHit(target.x, target.y, target.z, desired.x, desired.y, desired.z)
+    const blocked = hit < 1
+    if (blocked) desired.lerpVectors(target, desired, Math.max(0.12, hit - 0.04))
+
     if (!initialized.current) {
       smoothed.current.copy(desired)
       initialized.current = true
     } else {
       // Frame-rate independent exponential smoothing.
-      smoothed.current.lerp(desired, 1 - Math.exp(-12 * dt))
+      // Pull in fast when blocked (never glide through the obstacle), ease out slowly.
+      const closer = desired.distanceToSquared(target) < smoothed.current.distanceToSquared(target)
+      smoothed.current.lerp(desired, blocked && closer ? 1 - Math.exp(-40 * dt) : 1 - Math.exp(-12 * dt))
       const floor = getHeight(smoothed.current.x, smoothed.current.z) + CAM_CLEARANCE
       if (smoothed.current.y < floor) smoothed.current.y = floor
     }

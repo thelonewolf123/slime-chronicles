@@ -8,23 +8,9 @@ import { createNoise2D } from 'simplex-noise'
 export const WORLD_HALF = 600
 export const WATER_LEVEL = -1.2
 
-// Named places used by the story, enemies and props: [x, z]
-export const LANDMARKS = {
-  spawn: [0, 0],               // Mossy hollow where the slime awakens
-  pond: [38, -34],             // Glimmer Pond (glowmoss grows around it)
-  meadow: [-40, 55],           // Mossback boar meadow
-  forestEdge: [150, -110],     // Whisperwood edge, where Lyra is ambushed
-  village: [260, 40],          // Emberfall village (flat)
-  trailhead: [40, -230],       // Start of the mountain trail
-  shrine: [-230, -330],        // Skyreach Shrine on the summit (boss arena)
-}
-
-// Wind crystals along the trail to the summit: [x, z]
-export const WIND_CRYSTALS = [
-  [10, -270],
-  [-90, -300],
-  [-170, -345],
-]
+// Places (landmarks) live in world/places.js; re-exported for older imports.
+import { PLACES, LANDMARKS } from './world/places.js'
+export { PLACES, LANDMARKS }
 
 function mulberry32(seed) {
   let a = seed >>> 0
@@ -74,8 +60,8 @@ function flatten(h, x, z, at, r, target) {
   return h + (target - h) * k
 }
 
-/** Terrain height at world (x, z). Deterministic. */
-export function getHeight(x, z) {
+// Natural terrain before any place shaping.
+function baseHeight(x, z) {
   const r = Math.hypot(x, z)
 
   // Rolling grassy hills
@@ -85,24 +71,33 @@ export function getHeight(x, z) {
   const ring = smoothstep(380, 560, r)
   h += ring * (40 + ridged(x * 0.006, z * 0.006) * 150)
 
-  // Skyreach peak with a flat summit plateau for the boss arena
-  const ds = dist(x, z, LANDMARKS.shrine)
+  // Skyreach peak (the shrine plateau is flattened from PLACES)
+  const ds = dist(x, z, PLACES.shrine.at)
   const peak = Math.cos(Math.min(1, ds / 230) * Math.PI) * 0.5 + 0.5
   h += peak * 95 + ridged(x * 0.01, z * 0.01) * 12 * peak
-  h = flatten(h, x, z, LANDMARKS.shrine, 38, 102)
-
-  // Gentle starting hollow and village plateau
-  h = flatten(h, x, z, LANDMARKS.spawn, 45, 3)
-  h = flatten(h, x, z, LANDMARKS.village, 55, 6)
-
-  // Glimmer Pond depression (dips below WATER_LEVEL)
-  // Flatten the banks first so the glowmoss ring (radius 14-20) stays dry
-  h = flatten(h, x, z, LANDMARKS.pond, 45, 2)
-  const dp = dist(x, z, LANDMARKS.pond)
-  h -= (1 - smoothstep(0, 13, dp)) * 5
-
   return h
 }
+
+// Pre-resolve place shaping once: flatten targets ('auto' = natural centre height).
+const SHAPERS = Object.values(PLACES)
+  .filter((p) => p.flatten || p.carve)
+  .map((p) => ({
+    at: p.at,
+    flatten: p.flatten && { r: p.flatten.r, h: p.flatten.h === 'auto' ? baseHeight(p.at[0], p.at[1]) : p.flatten.h },
+    carve: p.carve,
+  }))
+
+/** Terrain height at world (x, z). Deterministic. */
+export function getHeight(x, z) {
+  let h = baseHeight(x, z)
+  for (const s of SHAPERS) if (s.flatten) h = flatten(h, x, z, s.at, s.flatten.r, s.flatten.h)
+  // Basins are dug after all levelling so their banks stay dry.
+  for (const s of SHAPERS) if (s.carve) h -= (1 - smoothstep(0, s.carve.r, dist(x, z, s.at))) * s.carve.depth
+  return h
+}
+
+const FOREST_PLACES = Object.values(PLACES).filter((p) => p.forest)
+const inForestPlace = (x, z) => FOREST_PLACES.some((p) => dist(x, z, p.at) < p.forest)
 
 /** Biome helper for colouring and prop placement: 'water'|'sand'|'grass'|'forest'|'rock'|'snow' */
 export function getBiome(x, z, h = getHeight(x, z)) {
@@ -114,7 +109,7 @@ export function getBiome(x, z, h = getHeight(x, z)) {
   const slope = Math.hypot(getHeight(x + e, z) - getHeight(x - e, z), getHeight(x, z + e) - getHeight(x, z - e)) / (2 * e)
   if (slope > 0.9 || h > 70) return 'rock'
   const forestNoise = noise(x * 0.008 + 100, z * 0.008 - 50)
-  if (forestNoise > 0.25 || dist(x, z, LANDMARKS.forestEdge) < 90) return 'forest'
+  if (forestNoise > 0.25 || inForestPlace(x, z)) return 'forest'
   return 'grass'
 }
 

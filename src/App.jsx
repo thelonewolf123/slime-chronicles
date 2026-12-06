@@ -16,6 +16,8 @@ import Atmosphere from './Atmosphere'
 import GamepadInput from './GamepadInput'
 import Effects from './Effects'
 import Grass from './Grass'
+import Settlements from './world/SettlementRenderer'
+import ShaderWarmup from './ShaderWarmup'
 
 // Dev-only: expose the three.js scene for debugging in the browser console
 function DevHandle() {
@@ -36,6 +38,7 @@ export default function App() {
           <Physics gravity={[0, -25, 0]}>
             <Terrain />
             <Nature />
+            <Settlements />
             <Player />
             <Enemies />
             <Story />
@@ -43,6 +46,7 @@ export default function App() {
           <Grass />
           <Magic />
           <Effects />
+          <ShaderWarmup />
         </Suspense>
         <GamepadInput />
         <CameraRig />

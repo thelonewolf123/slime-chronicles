@@ -1,81 +1,47 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Html, useKeyboardControls } from '@react-three/drei'
+import { Html, useGLTF, useKeyboardControls } from '@react-three/drei'
 import * as THREE from 'three'
 import { shared, useGame } from './store'
-import { CHAPTER } from './storyData'
-import { LANDMARKS, WIND_CRYSTALS, getHeight } from './worldgen'
-import CreatureModel, { CHARACTER_URLS } from './CreatureModel'
+import { COLLECTIBLES, NPCS, QUESTS, questIndexOf } from './story/index'
+import { PLACES, placePos } from './world/places'
+import { getHeight } from './worldgen'
+import CreatureModel from './CreatureModel'
 
 // ---------------------------------------------------------------------------
-// Story layer: quest NPCs, devourable collectibles, the objective light beam
-// and the F-key interaction router. All per-frame work reads the store with
-// getState() so it never re-renders React.
+// Story layer: quest NPCs, devourable pickups, the objective light beam and
+// the F-key interaction router. Everything is driven by the registries in
+// src/story (NPCS, COLLECTIBLES, QUESTS); nothing here names a character,
+// item or quest. All per-frame work reads the store with getState() so it
+// never re-renders React.
 // ---------------------------------------------------------------------------
 
-const TAU = Math.PI * 2
+Object.values(NPCS).forEach((n) => useGLTF.preload(n.model.url))
 
-// 7 glowmoss clumps in a ring 15..20 units around Glimmer Pond.
-const GLOWMOSS = Array.from({ length: 7 }, (_, i) => {
-  const a = (i / 7) * TAU + 0.55
-  const r = 15 + ((i * 0.6180339887) % 1) * 5
-  const x = LANDMARKS.pond[0] + Math.cos(a) * r
-  const z = LANDMARKS.pond[1] + Math.sin(a) * r
-  return {
-    id: `glowmoss-${i}`,
-    kind: 'glowmoss',
-    x,
-    z,
-    y: getHeight(x, z),
-    rot: i * 1.37,
-    phase: i * 0.9,
-    lit: i === 0 || i === 4,
-  }
+// Every pickup in the world, flattened: { id, kind, x, y, z, rot, phase }
+const PICKUPS = Object.entries(COLLECTIBLES).flatMap(([kind, def]) =>
+  def.spots.map(([x, z], i) => ({ id: `${kind}-${i}`, kind, x, z, y: getHeight(x, z), rot: i * 1.37, phase: i * 0.9 })),
+)
+
+// Last quest index that devours each kind: pickups vanish once it is over.
+const LAST_DEVOUR = {}
+QUESTS.forEach((q, i) => {
+  if (q.type === 'devour') LAST_DEVOUR[q.target] = i
 })
 
-const CRYSTALS = WIND_CRYSTALS.map(([x, z], i) => ({
-  id: `windcrystal-${i}`,
-  kind: 'windcrystal',
-  x,
-  z,
-  y: getHeight(x, z),
-  phase: i * 1.9,
+// NPC appearance schedule resolved to quest indices once (throws on typos).
+const NPC_SCHEDULE = Object.entries(NPCS).map(([id, def]) => ({
+  id,
+  def: { ...def, id },
+  steps: def.appears.map((a) => ({ from: questIndexOf(a.from), pos: placePos(a.at, a.offset) })),
 }))
 
-const TALK_LINES = {
-  lyra: { speaker: 'Lyra', text: 'Emberfall is just east of here!' },
-  bram: { speaker: 'Elder Bram', text: 'The winds of Skyreach must return...' },
-}
-
-const NPC_DEFS = {
-  lyra: {
-    id: 'lyra',
-    name: 'Lyra',
-    label: '#ffc98a',
-  },
-  bram: {
-    id: 'bram',
-    name: 'Elder Bram',
-    label: '#e3d2ff',
-  },
-}
-
-// Model heights per NPC. Module-level so CreatureModel's tint/height memo stays
-// stable across renders (never inline these objects).
-const NPC_MODEL = {
-  lyra: { height: 1.75 },
-  bram: { height: 1.85 },
-}
-
-// Lyra appears for the ambush (index 3) and stays at the forest edge through
-// the talk quest, then relocates to Emberfall. Bram is always in the village.
-function npcSpot(id, questIndex) {
-  if (id === 'lyra') {
-    if (questIndex >= 6) return [LANDMARKS.village[0] - 6, LANDMARKS.village[1] + 8]
-    if (questIndex >= 3) return [LANDMARKS.forestEdge[0] + 6, LANDMARKS.forestEdge[1] + 4]
-    return null
-  }
-  return [LANDMARKS.village[0], LANDMARKS.village[1] - 10]
+/** Where NPC `id` stands at quest index `qi`, or null if not in the world yet. */
+function npcSpot(id, qi) {
+  const entry = NPC_SCHEDULE.find((n) => n.id === id)
+  let spot = null
+  for (const s of entry?.steps ?? []) if (qi >= s.from) spot = s.pos
+  return spot
 }
 
 // --- quest NPCs (animated Quaternius characters) ---------------------------
@@ -83,23 +49,24 @@ function npcSpot(id, questIndex) {
 function NpcCharacter({ def, x, z }) {
   const group = useRef()
   const clip = useRef('Idle')
+  const label = useRef()
   const baseY = useMemo(() => getHeight(x, z), [x, z])
-  const yawOffset = def.id === 'bram' ? 0.5 : -0.4
 
-  useFrame((_, dt) => {
+  useFrame((state, dt) => {
     const g = group.current
     if (!g) return
     g.position.y = baseY
+    // Hide the name tag while the camera is passing through the character.
+    if (label.current) {
+      const cd = state.camera.position.distanceTo(g.position)
+      label.current.style.opacity = String(Math.min(1, Math.max(0, (cd - 3) / 2)))
+    }
 
     const dx = shared.playerPos.x - x
     const dz = shared.playerPos.z - z
     const d = Math.hypot(dx, dz)
 
-    if (def.id === 'lyra') {
-      clip.current = d < 6 ? ['Wave', 'Idle'] : ['Idle']
-    } else if (def.id === 'bram') {
-      clip.current = d < 6 ? ['Spell1', 'Idle'] : ['Idle']
-    }
+    clip.current = d < 6 ? def.greet ?? ['Idle'] : ['Idle']
 
     const target = d < 10 ? Math.atan2(dx, dz) : g.rotation.y
     let diff = target - g.rotation.y
@@ -108,18 +75,19 @@ function NpcCharacter({ def, x, z }) {
   })
 
   return (
-    <group ref={group} position={[x, baseY, z]} rotation={[0, yawOffset, 0]}>
-      <CreatureModel url={CHARACTER_URLS[def.id]} height={NPC_MODEL[def.id].height} clipRef={clip} />
+    <group ref={group} position={[x, baseY, z]} rotation={[0, def.yaw ?? 0, 0]}>
+      <CreatureModel url={def.model.url} height={def.model.height} tint={def.model.tint} clipRef={clip} />
 
       {/* name label */}
       <Html
-        position={[0, NPC_MODEL[def.id].height + 0.45, 0]}
+        position={[0, def.model.height + 0.45, 0]}
         center
         distanceFactor={24}
         zIndexRange={[20, 0]}
         style={{ pointerEvents: 'none', userSelect: 'none' }}
       >
         <div
+          ref={label}
           style={{
             fontFamily: 'system-ui, sans-serif',
             fontSize: 13,
@@ -139,7 +107,9 @@ function NpcCharacter({ def, x, z }) {
 
 // --- devourables ----------------------------------------------------------
 
-function Glowmoss({ data, suckRef, onGone }) {
+const LOOKS = { moss: Glowmoss, crystal: Crystal }
+
+function Glowmoss({ data, color, suckRef, onGone }) {
   const group = useRef()
   const shrooms = [
     [-0.17, 0.04, 0.2, 0.17],
@@ -174,7 +144,7 @@ function Glowmoss({ data, suckRef, onGone }) {
         <icosahedronGeometry args={[0.34, 0]} />
         <meshStandardMaterial
           color="#2f7a4a"
-          emissive="#7dffb0"
+          emissive={color}
           emissiveIntensity={0.9}
           roughness={0.8}
           flatShading
@@ -189,8 +159,8 @@ function Glowmoss({ data, suckRef, onGone }) {
           <mesh castShadow position={[0, h, 0]} scale={[1, 0.55, 1]}>
             <sphereGeometry args={[r, 8, 6]} />
             <meshStandardMaterial
-              color="#7dffb0"
-              emissive="#7dffb0"
+              color={color}
+              emissive={color}
               emissiveIntensity={1.5}
               roughness={0.45}
               flatShading
@@ -198,12 +168,11 @@ function Glowmoss({ data, suckRef, onGone }) {
           </mesh>
         </group>
       ))}
-      {data.lit && <pointLight position={[0, 0.5, 0]} color="#7dffb0" intensity={7} distance={7} decay={2} />}
     </group>
   )
 }
 
-function WindCrystal({ data, suckRef, onGone }) {
+function Crystal({ data, color, suckRef, onGone }) {
   const group = useRef()
 
   useFrame((state, dt) => {
@@ -232,8 +201,8 @@ function WindCrystal({ data, suckRef, onGone }) {
       <mesh castShadow>
         <octahedronGeometry args={[0.5, 0]} />
         <meshStandardMaterial
-          color="#9fffe0"
-          emissive="#9fffe0"
+          color={color}
+          emissive={color}
           emissiveIntensity={1.7}
           roughness={0.15}
           metalness={0.1}
@@ -246,56 +215,54 @@ function WindCrystal({ data, suckRef, onGone }) {
         <octahedronGeometry args={[0.5, 0]} />
         <meshBasicMaterial color="#e8fff6" transparent opacity={0.55} />
       </mesh>
-      <pointLight color="#9fffe0" intensity={9} distance={12} decay={2} />
     </group>
   )
 }
 
 // --- quest marker ---------------------------------------------------------
 
-function markerSpot(quest, playerPos, eaten) {
+function markerSpot(quest, qi, playerPos, eaten) {
   if (!quest) return null
-  if (quest.type === 'reach') {
-    const spot = LANDMARKS[quest.target]
-    return spot ? [spot[0], spot[1]] : null
-  }
-  if (quest.type === 'devour') {
-    if (quest.target === 'glowmoss') return LANDMARKS.pond
-    let best = null
-    let bestD = Infinity
-    for (const c of CRYSTALS) {
-      if (eaten.has(c.id)) continue
-      const d = Math.hypot(playerPos.x - c.x, playerPos.z - c.z)
-      if (d < bestD) {
-        bestD = d
-        best = c
+  switch (quest.type) {
+    case 'reach':
+      return PLACES[quest.target]?.at ?? null
+    case 'devour': {
+      // Nearest pickup still uneaten, else the area hint.
+      let best = null
+      let bestD = Infinity
+      for (const p of PICKUPS) {
+        if (p.kind !== quest.target || eaten.has(p.id)) continue
+        const d = Math.hypot(playerPos.x - p.x, playerPos.z - p.z)
+        if (d < bestD) {
+          bestD = d
+          best = [p.x, p.z]
+        }
       }
+      const hint = COLLECTIBLES[quest.target]?.hint
+      // Glowmoss-style clusters point at their area until you're close.
+      if (best && hint && bestD > 40) return PLACES[hint].at
+      return best ?? (hint ? PLACES[hint].at : null)
     }
-    return best ? [best.x, best.z] : LANDMARKS.trailhead
+    case 'talk':
+      return npcSpot(quest.target, qi)
+    case 'kill':
+      return PLACES[quest.spawns?.[0]?.at]?.at ?? null
+    default:
+      return null
   }
-  if (quest.type === 'talk') {
-    const spot = npcSpot(quest.target, CHAPTER.quests.indexOf(quest))
-    return spot
-  }
-  if (quest.type === 'kill') {
-    const spot = LANDMARKS[quest.spawns?.[0]?.at] ?? LANDMARKS.meadow
-    return spot
-  }
-  return null
 }
 
 // --- main story component -------------------------------------------------
 
 export default function Story() {
   const questIndex = useGame((s) => s.questIndex)
-  const quest = CHAPTER.quests[questIndex] ?? null
+  const quest = QUESTS[questIndex] ?? null
 
   const [gone, setGone] = useState(() => new Set())
   const eatenRef = useRef(new Set())
   const suckRef = useRef({})
 
-  const [subscribeControls, getControls] = useKeyboardControls()
-  void subscribeControls
+  const [, getControls] = useKeyboardControls()
   const prevInteract = useRef(false)
   const reachFired = useRef(-1)
 
@@ -313,56 +280,59 @@ export default function Story() {
     })
   }, [])
 
-  const npcs = useMemo(() => {
-    const list = []
-    for (const id of ['lyra', 'bram']) {
-      const spot = npcSpot(id, questIndex)
-      if (!spot) continue
-      list.push({ ...NPC_DEFS[id], x: spot[0], z: spot[1], y: getHeight(spot[0], spot[1]) })
-    }
-    return list
-  }, [questIndex])
+  const npcs = useMemo(
+    () =>
+      NPC_SCHEDULE.flatMap(({ id, def }) => {
+        const spot = npcSpot(id, questIndex)
+        return spot ? [{ ...def, x: spot[0], z: spot[1] }] : []
+      }),
+    [questIndex],
+  )
 
-  useFrame((state, dt) => {
+  // Pickups whose devour quests are not over yet.
+  const pickups = useMemo(
+    () => PICKUPS.filter((p) => (LAST_DEVOUR[p.kind] ?? -1) >= questIndex),
+    [questIndex],
+  )
+
+  useFrame((state) => {
     const t = state.clock.elapsedTime
     const g = useGame.getState()
     const phase = g.phase
+    const q = QUESTS[g.questIndex] ?? null
 
     // --- objective beam --------------------------------------------------
     if (beam.current) {
-      const spot = markerSpot(CHAPTER.quests[g.questIndex] ?? null, shared.playerPos, eatenRef.current)
+      const spot = markerSpot(q, g.questIndex, shared.playerPos, eatenRef.current)
       shared.questTarget = spot
       if (spot) {
         beam.current.visible = true
         beam.current.position.set(spot[0], getHeight(spot[0], spot[1]), spot[1])
-        if (beamMat.current) beamMat.current.opacity = 0.12 + 0.07 * (0.5 + 0.5 * Math.sin(t * 2.4))
+        // Fade the pillar out as the camera nears it: up close the additive
+        // cylinder would wash the whole screen gold.
+        const camD = Math.hypot(state.camera.position.x - spot[0], state.camera.position.z - spot[1])
+        const near = Math.min(1, Math.max(0, (camD - 3) / 9))
+        if (beamMat.current) beamMat.current.opacity = (0.12 + 0.07 * (0.5 + 0.5 * Math.sin(t * 2.4))) * near
         if (ringMat.current) ringMat.current.opacity = 0.22 + 0.16 * (0.5 + 0.5 * Math.sin(t * 2.4 + 1))
-        if (ring.current) {
-          const s = 1 + 0.12 * Math.sin(t * 2.4)
-          ring.current.scale.setScalar(s)
-        }
+        if (ring.current) ring.current.scale.setScalar(1 + 0.12 * Math.sin(t * 2.4))
       } else {
         beam.current.visible = false
       }
+    } else {
+      shared.questTarget = null
     }
 
     // --- reach quests ----------------------------------------------------
-    const q = CHAPTER.quests[g.questIndex] ?? null
     if (phase === 'playing' && q && q.type === 'reach' && reachFired.current !== g.questIndex) {
-      const spot = LANDMARKS[q.target]
-      if (spot) {
-        const d = Math.hypot(shared.playerPos.x - spot[0], shared.playerPos.z - spot[1])
-        if (d < q.radius) {
-          reachFired.current = g.questIndex
-          g.progress('reach', q.target)
-        }
+      const spot = PLACES[q.target]?.at
+      if (spot && Math.hypot(shared.playerPos.x - spot[0], shared.playerPos.z - spot[1]) < q.radius) {
+        reachFired.current = g.questIndex
+        g.progress('reach', q.target)
       }
     }
 
     // --- interaction -----------------------------------------------------
-    const controls = getControls ? getControls() : null
-    const fDown = !!controls?.interact
-
+    const fDown = !!getControls?.()?.interact
     if (phase !== 'playing') {
       g.setInteractHint('')
       prevInteract.current = fDown
@@ -371,27 +341,14 @@ export default function Story() {
 
     let best = null
     let bestD = Infinity
-
-    if (g.questIndex <= 1) {
-      for (const m of GLOWMOSS) {
-        if (eatenRef.current.has(m.id)) continue
-        const d = Math.hypot(shared.playerPos.x - m.x, shared.playerPos.z - m.z)
-        if (d < 3.5 && d < bestD) {
-          bestD = d
-          best = { type: 'devour', kind: 'glowmoss', id: m.id, hint: '[F] Devour Glowmoss' }
-        }
-      }
-    }
-
-    for (const c of CRYSTALS) {
-      if (eatenRef.current.has(c.id)) continue
-      const d = Math.hypot(shared.playerPos.x - c.x, shared.playerPos.z - c.z)
+    for (const p of pickups) {
+      if (eatenRef.current.has(p.id)) continue
+      const d = Math.hypot(shared.playerPos.x - p.x, shared.playerPos.z - p.z)
       if (d < 3.5 && d < bestD) {
         bestD = d
-        best = { type: 'devour', kind: 'windcrystal', id: c.id, hint: '[F] Devour Wind Crystal' }
+        best = { type: 'devour', kind: p.kind, id: p.id, hint: `[F] Devour ${COLLECTIBLES[p.kind].name}` }
       }
     }
-
     for (const n of npcs) {
       const d = Math.hypot(shared.playerPos.x - n.x, shared.playerPos.z - n.z)
       if (d < 4 && d < bestD) {
@@ -399,30 +356,25 @@ export default function Story() {
         best = { type: 'talk', id: n.id, hint: `[F] Talk to ${n.name}` }
       }
     }
-
     g.setInteractHint(best ? best.hint : '')
 
     const pressed = fDown && !prevInteract.current
     prevInteract.current = fDown
+    if (!pressed || !best) return
 
-    if (pressed && best) {
-      if (best.type === 'devour') {
-        const allowed = q && q.type === 'devour' && q.target === best.kind
-        if (!allowed) {
-          g.showToast('Echo: Not now.')
-        } else {
-          eatenRef.current.add(best.id)
-          suckRef.current[best.id] = { t: 0 }
-          g.progress('devour', best.kind)
-        }
-      } else if (best.type === 'talk') {
-        if (q && q.type === 'talk' && q.target === best.id) {
-          g.progress('talk', best.id)
-        } else {
-          const line = TALK_LINES[best.id]
-          if (line) g.openDialogue([line])
-        }
+    if (best.type === 'devour') {
+      if (!(q && q.type === 'devour' && q.target === best.kind)) {
+        g.showToast('Echo: Not now.')
+        return
       }
+      eatenRef.current.add(best.id)
+      suckRef.current[best.id] = { t: 0 }
+      g.progress('devour', best.kind)
+    } else if (q && q.type === 'talk' && q.target === best.id) {
+      g.progress('talk', best.id)
+    } else {
+      const line = NPCS[best.id]?.line
+      if (line) g.openDialogue([line])
     }
   })
 
@@ -463,16 +415,13 @@ export default function Story() {
         <NpcCharacter key={n.id} def={n} x={n.x} z={n.z} />
       ))}
 
-      {/* glowmoss: only early in the chapter */}
-      {questIndex <= 1 &&
-        GLOWMOSS.map(
-          (m) => !gone.has(m.id) && <Glowmoss key={m.id} data={m} suckRef={suckRef} onGone={handleGone} />
-        )}
-
-      {/* wind crystals */}
-      {CRYSTALS.map(
-        (c) => !gone.has(c.id) && <WindCrystal key={c.id} data={c} suckRef={suckRef} onGone={handleGone} />
-      )}
+      {/* devourable pickups */}
+      {pickups.map((p) => {
+        if (gone.has(p.id)) return null
+        const def = COLLECTIBLES[p.kind]
+        const Look = LOOKS[def.look]
+        return <Look key={p.id} data={p} color={def.color} suckRef={suckRef} onGone={handleGone} />
+      })}
     </>
   )
 }

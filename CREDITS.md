@@ -11,3 +11,9 @@
 
 ## Textures
 - Water normals: three.js examples (MIT).
+
+## Village buildings and props (public/models/village)
+
+All by **Quaternius**, licensed **CC0 1.0**, downloaded from Poly Pizza (poly.pizza):
+Fantasy House (x3: house_a, house_b, house_stone), Fantasy Inn, Blacksmith, Fantasy Stable,
+Bell Tower, Fantasy Sawmill, Market Stalls, Market Stand, Cart, Fence, Bonfire, Barrel, Crate, Torch.

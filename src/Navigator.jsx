@@ -1,6 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { shared, useGame } from './store'
-import { LANDMARKS, WORLD_HALF, WATER_LEVEL, getHeight, getBiome } from './worldgen'
+import { WORLD_HALF, WATER_LEVEL, getHeight, getBiome } from './worldgen'
+import { PLACES } from './world/places'
+
+const MAP_ICONS = Object.values(PLACES).filter((p) => p.icon)
 
 // ---------------------------------------------------------------------------
 // Navigator: Genshin-style minimap (top-right) + compass strip (top-centre).
@@ -126,16 +129,23 @@ function drawMinimap(ctx, dpr, t) {
   }
   const inside = (sx, sy, pad = 0) => (sx - R) ** 2 + (sy - R) ** 2 < (R - pad) ** 2
 
-  // Landmarks.
-  const [vx, vy] = toMap(LANDMARKS.village[0], LANDMARKS.village[1])
-  if (inside(vx, vy, 6)) {
-    ctx.fillStyle = '#9a5b34'
-    ctx.fillRect(vx - 5, vy - 3, 10, 8)
-    ctx.beginPath(); ctx.moveTo(vx - 7, vy - 3); ctx.lineTo(vx, vy - 9); ctx.lineTo(vx + 7, vy - 3); ctx.closePath()
-    ctx.fillStyle = '#c0392b'; ctx.fill()
+  // Landmarks (any place with an `icon` in world/places.js).
+  ctx.font = '600 9px system-ui, sans-serif'
+  ctx.textAlign = 'center'
+  for (const p of MAP_ICONS) {
+    const [px, py] = toMap(p.at[0], p.at[1])
+    if (!inside(px, py, 6)) continue
+    if (p.icon === 'house') {
+      ctx.fillStyle = '#9a5b34'
+      ctx.fillRect(px - 5, py - 3, 10, 8)
+      ctx.beginPath(); ctx.moveTo(px - 7, py - 3); ctx.lineTo(px, py - 9); ctx.lineTo(px + 7, py - 3); ctx.closePath()
+      ctx.fillStyle = '#c0392b'; ctx.fill()
+    } else {
+      diamond(ctx, px, py, 5, '#c9a8ff')
+    }
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(20,18,12,0.75)'
+    ctx.strokeText(p.name, px, py + 16); ctx.fillStyle = '#f5ecd7'; ctx.fillText(p.name, px, py + 16)
   }
-  const [sx0, sy0] = toMap(LANDMARKS.shrine[0], LANDMARKS.shrine[1])
-  if (inside(sx0, sy0, 6)) diamond(ctx, sx0, sy0, 5, '#c9a8ff')
 
   // Enemies.
   ctx.fillStyle = '#ff4d4d'

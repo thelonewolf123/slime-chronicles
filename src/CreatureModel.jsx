@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
 import * as THREE from 'three'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
+import { addCameraFade } from './world/cameraFade'
 
 // ---------------------------------------------------------------------------
 // CreatureModel: one animated, rigged GLB character (Quaternius, CC0/CC-BY).
@@ -19,14 +20,6 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 
 const ONCE_DEFAULT = ['Death']
 
-export const CHARACTER_URLS = {
-  mossback: '/models/characters/mossback.glb',
-  thornwolf: '/models/characters/thornwolf.glb',
-  warden: '/models/characters/warden.glb',
-  lyra: '/models/characters/lyra.glb',
-  bram: '/models/characters/bram.glb',
-}
-Object.values(CHARACTER_URLS).forEach((u) => useGLTF.preload(u))
 
 const shortName = (n) => n.split('|').pop()
 
@@ -51,6 +44,7 @@ export default function CreatureModel({ url, height = 1.8, clipRef, once = ONCE_
         if (hex?.startsWith('=')) { c.map = null; c.color = new THREE.Color(hex.slice(1)) }
         else if (hex) c.color = new THREE.Color(hex)
         if (c.emissive) c.userData.baseEmissive = c.emissive.clone()
+        addCameraFade(c, { start: 2.3, end: 3.1 }) // vanish cleanly when the camera passes through
         materials.push(c)
         return c
       })

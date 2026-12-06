@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { Vector3 } from 'three'
-import { CHAPTER } from './storyData'
+import { QUESTS } from './story/index'
 
 // ---------------------------------------------------------------------------
 // Reactive game state (UI, story, stats). Read in frame loops with
@@ -12,7 +12,8 @@ export const useGame = create((set, get) => ({
   mana: 60, maxMana: 60,
   skills: { waterBolt: false, flameBurst: false, galeDash: false, earthSpike: false },
   cooldowns: { waterBolt: 0, flameBurst: 0, galeDash: 0, earthSpike: 0 }, // 0..1 remaining fraction, for HUD
-  questIndex: 0,
+  questIndex: 0,           // global index into QUESTS (all chapters, in order)
+  endedChapter: null,      // chapter object shown on the chapter-complete screen
   questProgress: 0,
   dialogue: null,          // { lines: [{speaker,text}], index, onDone }
   toast: '',               // short message at screen centre
@@ -22,8 +23,7 @@ export const useGame = create((set, get) => ({
   // --- lifecycle ---------------------------------------------------------
   startGame: () => {
     set({ phase: 'playing' })
-    const q = CHAPTER.quests[0]
-    get().openDialogue(q.intro)
+    get().openDialogue(QUESTS[0].intro)
   },
 
   // --- dialogue ----------------------------------------------------------
@@ -43,7 +43,7 @@ export const useGame = create((set, get) => ({
   },
 
   // --- quests ------------------------------------------------------------
-  currentQuest: () => CHAPTER.quests[get().questIndex] ?? null,
+  currentQuest: () => QUESTS[get().questIndex] ?? null,
 
   /** Report a story event. Advances the active quest when it matches. */
   progress: (type, target, amount = 1) => {
@@ -60,16 +60,35 @@ export const useGame = create((set, get) => ({
     if (!q) return
     if (q.reward) set((s) => ({ skills: { ...s.skills, [q.reward]: true } }))
     if (q.type === 'kill') set((s) => ({ maxMana: s.maxMana + 20, maxHp: s.maxHp + 20, hp: s.maxHp + 20 }))
+    if (q.bonus) {
+      set((s) => ({
+        maxHp: s.maxHp + (q.bonus.maxHp ?? 0),
+        hp: s.maxHp + (q.bonus.maxHp ?? 0),
+        maxMana: s.maxMana + (q.bonus.maxMana ?? 0),
+        mana: s.maxMana + (q.bonus.maxMana ?? 0),
+      }))
+    }
     get().openDialogue(q.outro, () => {
       const next = get().questIndex + 1
-      if (next >= CHAPTER.quests.length) {
-        set({ phase: 'chapterEnd', questIndex: next })
+      const nextQuest = QUESTS[next]
+      // End of a chapter (or of the whole story): show the chapter screen.
+      if (!nextQuest || nextQuest.chapter !== q.chapter) {
+        set({ phase: 'chapterEnd', endedChapter: q.chapter, questIndex: next, questProgress: 0 })
         return
       }
       set({ questIndex: next, questProgress: 0 })
-      get().showToast(`New quest: ${CHAPTER.quests[next].title}`)
-      get().openDialogue(CHAPTER.quests[next].intro)
+      get().showToast(`New quest: ${nextQuest.title}`)
+      get().openDialogue(nextQuest.intro)
     })
+  },
+
+  /** Leave the chapter-complete screen and start the next chapter. */
+  continueStory: () => {
+    const q = QUESTS[get().questIndex]
+    if (!q) return
+    set({ phase: 'playing', endedChapter: null })
+    get().showToast(`Chapter ${q.chapter.number}: ${q.chapter.title}`)
+    get().openDialogue(q.intro)
   },
 
   // --- stats -------------------------------------------------------------

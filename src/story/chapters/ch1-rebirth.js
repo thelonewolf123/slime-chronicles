@@ -1,32 +1,9 @@
 // ---------------------------------------------------------------------------
-// Chapter 1 script. Original story.
-//
-// Quest types (progress is reported through useGame.getState().progress(type, target)):
-//   reach   - player within `radius` of LANDMARKS[target]     (checked by Story.jsx)
-//   devour  - press F on a devourable of kind `target`         (glowmoss, windcrystal)
-//   kill    - enemy of kind `target` dies                      (mossback, thornwolf, warden)
-//   talk    - press F next to NPC `target`                     (lyra, bram)
-//
-// `spawns` lists enemies that Enemies.jsx creates while this quest is active.
-// `reward` unlocks a skill key in useGame.skills when the quest completes.
-// Dialogue lines: { speaker, text }. Speaker 'Echo' is the slime's inner system voice.
+// Chapter 1: A Single Drop of Rebirth. Original story.
+// Quest format: see story/index.js.
 // ---------------------------------------------------------------------------
 
-export const SKILLS = {
-  waterBolt: { name: 'Aqua Bolt', element: 'water', key: 'LMB', mana: 6, cooldown: 0.35, damage: 18, desc: 'Fire a pressurised water orb.' },
-  flameBurst: { name: 'Foxfire Burst', element: 'fire', key: 'E', mana: 25, cooldown: 6, damage: 45, desc: 'Explode in a ring of fire around you.' },
-  galeDash: { name: 'Gale Step', element: 'wind', key: 'Shift', mana: 12, cooldown: 1.2, damage: 0, desc: 'Dash on a gust of wind. Hold Space mid-air to glide.' },
-  earthSpike: { name: 'Earthshatter', element: 'earth', key: 'Q', mana: 60, cooldown: 14, damage: 120, desc: 'Ultimate: stone spikes erupt in a wide area.' },
-}
-
-// Enemy element weaknesses take 2x damage
-export const ENEMIES = {
-  mossback: { name: 'Mossback Boar', hp: 50, damage: 8, speed: 5, weakness: 'fire', color: '#6f8f3a' },
-  thornwolf: { name: 'Thornwolf', hp: 70, damage: 12, speed: 8, weakness: 'fire', color: '#4b3b5c' },
-  warden: { name: 'Hollow Stone Warden', hp: 1800, damage: 30, speed: 3.5, weakness: 'water', color: '#7a7f8c', boss: true },
-}
-
-export const CHAPTER = {
+export default {
   number: 1,
   title: 'A Single Drop of Rebirth',
   quests: [
@@ -95,7 +72,7 @@ export const CHAPTER = {
     {
       id: 'wolves',
       title: 'Thorns and Fangs',
-      objective: 'Defeat the Thornwolves attacking the fox-folk scout',
+      objective: 'Defeat the Thornwolves attacking the scout',
       type: 'kill', target: 'thornwolf', count: 3,
       spawns: [{ type: 'thornwolf', count: 3, at: 'forestEdge' }],
       intro: [],

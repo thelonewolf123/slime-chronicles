@@ -4,7 +4,7 @@ import { useKeyboardControls } from '@react-three/drei'
 import { sfx } from './audio'
 import * as THREE from 'three'
 import { shared, useGame } from './store'
-import { SKILLS } from './storyData'
+import { SKILLS } from './story/index'
 import { getHeight } from './worldgen'
 
 // ---------------------------------------------------------------------------

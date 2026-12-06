@@ -192,6 +192,7 @@ export default function GamepadInput() {
       const state = useGame.getState()
       if (state.phase === 'title') state.startGame()
       else if (state.phase === 'dead') state.respawn()
+      else if (state.phase === 'chapterEnd') state.continueStory()
     }
     actionPrev.current = action
   })
