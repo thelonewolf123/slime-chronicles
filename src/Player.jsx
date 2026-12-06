@@ -1,6 +1,6 @@
-import { useEffect, useRef } from 'react'
+import { Suspense, useEffect, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { useKeyboardControls } from '@react-three/drei'
+import { useAnimations, useGLTF, useKeyboardControls } from '@react-three/drei'
 import { RigidBody, CapsuleCollider } from '@react-three/rapier'
 import { shared, useGame } from './store'
 
@@ -12,19 +12,45 @@ const JUMP_VELOCITY = 8
 const GROUNDED_EPSILON = 0.05
 const FALL_LIMIT = -20
 
-// Keep the limbs from snapping when starting/stopping
-function dampAngle(object, target, dt) {
-  if (!object) return
-  object.rotation.x += (target - object.rotation.x) * Math.min(1, dt * 14)
+// Kenney Mini Characters model (CC0) with built-in animation clips
+const CHARACTER_URL = '/models/characters/character-male-a.glb'
+const CHARACTER_SCALE = 2.6
+useGLTF.preload(CHARACTER_URL)
+
+function Character({ animRef }) {
+  const group = useRef(null)
+  const { scene, animations } = useGLTF(CHARACTER_URL)
+  const { actions } = useAnimations(animations, group)
+
+  useEffect(() => {
+    scene.traverse((o) => {
+      if (o.isMesh) o.castShadow = true
+    })
+  }, [scene])
+
+  // Cross-fade to whichever clip the controller asks for
+  useEffect(() => {
+    let current = null
+    animRef.current = (name) => {
+      if (name === current || !actions[name]) return
+      actions[name].reset().fadeIn(0.15).play()
+      if (current && actions[current]) actions[current].fadeOut(0.15)
+      current = name
+    }
+    animRef.current('idle')
+  }, [actions, animRef])
+
+  return (
+    <group ref={group} scale={CHARACTER_SCALE}>
+      <primitive object={scene} />
+    </group>
+  )
 }
 
 export default function Player() {
   const body = useRef(null)
   const model = useRef(null)
-  const legL = useRef(null)
-  const legR = useRef(null)
-  const armL = useRef(null)
-  const armR = useRef(null)
+  const animRef = useRef(null)
 
   const yaw = useRef(0)
   const [, get] = useKeyboardControls()
@@ -51,7 +77,7 @@ export default function Player() {
     if (model.current) model.current.visible = true
   }, [mode])
 
-  useFrame((state, delta) => {
+  useFrame((_, delta) => {
     const rb = body.current
     if (!rb || useGame.getState().mode !== 'foot') return
 
@@ -101,23 +127,10 @@ export default function Player() {
     // Face the direction of travel
     if (model.current) model.current.rotation.y = yawNow
 
-    // Swing limbs while moving, settle back to rest otherwise
-    const moving = speed !== 0
-    const freq = speed < 0 ? 7 : input.sprint ? 13 : 9
-    const amp = moving ? (speed < 0 ? 0.45 : 0.7) : 0
-    const swing = Math.sin(state.clock.elapsedTime * freq) * amp
-
-    if (moving) {
-      if (legL.current) legL.current.rotation.x = swing
-      if (legR.current) legR.current.rotation.x = -swing
-      if (armL.current) armL.current.rotation.x = -swing * 0.8
-      if (armR.current) armR.current.rotation.x = swing * 0.8
-    } else {
-      dampAngle(legL.current, 0, dt)
-      dampAngle(legR.current, 0, dt)
-      dampAngle(armL.current, 0, dt)
-      dampAngle(armR.current, 0, dt)
-    }
+    // Pick the animation clip for the current movement state
+    const airborne = Math.abs(linvel.y) > 1.5
+    const clip = airborne ? 'jump' : speed === 0 ? 'idle' : speed > WALK_SPEED ? 'sprint' : 'walk'
+    animRef.current?.(clip)
   })
 
   return (
@@ -132,49 +145,9 @@ export default function Player() {
       <CapsuleCollider args={[0.5, 0.4]} />
 
       <group ref={model} position={[0, -0.9, 0]}>
-        {/* Torso */}
-        <mesh castShadow position={[0, 0.9, 0]}>
-          <boxGeometry args={[0.6, 0.6, 0.3]} />
-          <meshStandardMaterial color="#3f5d8c" roughness={0.8} metalness={0.05} />
-        </mesh>
-
-        {/* Head */}
-        <mesh castShadow position={[0, 1.38, 0]}>
-          <boxGeometry args={[0.36, 0.36, 0.36]} />
-          <meshStandardMaterial color="#d9a679" roughness={0.85} metalness={0} />
-        </mesh>
-
-        {/* Left arm (pivot at shoulder) */}
-        <group ref={armL} position={[-0.38, 1.15, 0]}>
-          <mesh castShadow position={[0, -0.275, 0]}>
-            <boxGeometry args={[0.16, 0.55, 0.18]} />
-            <meshStandardMaterial color="#34507a" roughness={0.85} metalness={0.05} />
-          </mesh>
-        </group>
-
-        {/* Right arm (pivot at shoulder) */}
-        <group ref={armR} position={[0.38, 1.15, 0]}>
-          <mesh castShadow position={[0, -0.275, 0]}>
-            <boxGeometry args={[0.16, 0.55, 0.18]} />
-            <meshStandardMaterial color="#34507a" roughness={0.85} metalness={0.05} />
-          </mesh>
-        </group>
-
-        {/* Left leg (pivot at hip) */}
-        <group ref={legL} position={[-0.16, 0.6, 0]}>
-          <mesh castShadow position={[0, -0.3, 0]}>
-            <boxGeometry args={[0.18, 0.6, 0.2]} />
-            <meshStandardMaterial color="#232833" roughness={0.9} metalness={0} />
-          </mesh>
-        </group>
-
-        {/* Right leg (pivot at hip) */}
-        <group ref={legR} position={[0.16, 0.6, 0]}>
-          <mesh castShadow position={[0, -0.3, 0]}>
-            <boxGeometry args={[0.18, 0.6, 0.2]} />
-            <meshStandardMaterial color="#232833" roughness={0.9} metalness={0} />
-          </mesh>
-        </group>
+        <Suspense fallback={null}>
+          <Character animRef={animRef} />
+        </Suspense>
       </group>
     </RigidBody>
   )

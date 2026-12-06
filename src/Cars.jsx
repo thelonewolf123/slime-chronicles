@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { Suspense, useEffect, useMemo, useRef } from 'react'
 import { RigidBody, CuboidCollider } from '@react-three/rapier'
-import { useKeyboardControls } from '@react-three/drei'
+import { useGLTF, useKeyboardControls } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
-import { Color, Quaternion, Vector3 } from 'three'
+import { Box3, Color, Quaternion, Vector3 } from 'three'
 import { CELL, HALF_WORLD, ROAD, shared, useGame } from './store'
 
 // Module-scope temps (never allocate in the frame loop)
@@ -18,6 +18,14 @@ const PARK_OFFSET = ROAD / 2 - 1.3
 const LANE_OFFSET = ROAD / 4 - 0.5
 const EDGE = HALF_WORLD - 8
 const HINT = 'Press F to steal car'
+
+// Kenney Car Kit models (CC0), served from /public/models/cars
+const CAR_SCALE = 1.8
+const PARKED_MODELS = ['sedan', 'sedan-sports', 'hatchback-sports', 'suv', 'suv-luxury', 'taxi', 'van', 'police']
+const TRAFFIC_MODELS = ['sedan', 'suv', 'taxi', 'van', 'truck', 'delivery', 'ambulance', 'garbage-truck', 'firetruck', 'police']
+const carUrl = (model) => `/models/cars/${model}.glb`
+new Set([...PARKED_MODELS, ...TRAFFIC_MODELS]).forEach((m) => useGLTF.preload(carUrl(m)))
+const pick = (rand, list) => list[Math.floor(rand() * list.length)]
 
 function mulberry32(seed) {
   let a = seed >>> 0
@@ -70,6 +78,7 @@ function makeSpawns() {
       position: [x, 1, z],
       yaw,
       color: randomColor(rand),
+      model: pick(rand, PARKED_MODELS),
       traffic: false,
     })
   }
@@ -80,6 +89,7 @@ function makeSpawns() {
     position: [4.5, 1, 14],
     yaw: 0,
     color: randomColor(rand),
+    model: 'sedan-sports',
     traffic: false,
   }
   spawns[1] = {
@@ -87,6 +97,7 @@ function makeSpawns() {
     position: [-4.5, 1, -16],
     yaw: Math.PI,
     color: randomColor(rand),
+    model: 'police',
     traffic: false,
   }
 
@@ -115,6 +126,7 @@ function makeSpawns() {
       position: [x, 1, z],
       yaw,
       color: randomColor(rand),
+      model: pick(rand, TRAFFIC_MODELS),
       traffic: true,
     })
   }
@@ -122,8 +134,33 @@ function makeSpawns() {
   return spawns
 }
 
+// Visual GLB plus a collider fitted to the model's bounding box
+function CarBody({ model, wheelsRef }) {
+  const { scene } = useGLTF(carUrl(model))
+  const { clone, half } = useMemo(() => {
+    const c = scene.clone(true)
+    const wheels = []
+    c.traverse((o) => {
+      if (o.isMesh) o.castShadow = true
+      if (o.name.startsWith('wheel')) wheels.push(o)
+    })
+    wheelsRef.current = wheels
+    const size = new Box3().setFromObject(scene).getSize(new Vector3()).multiplyScalar(CAR_SCALE)
+    return { clone: c, half: [size.x / 2, (size.y / 2) * 0.8, size.z / 2] }
+  }, [scene, wheelsRef])
+
+  return (
+    <>
+      <CuboidCollider args={half} position={[0, half[1] + 0.15, 0]} density={30} />
+      <primitive object={clone} scale={CAR_SCALE} />
+    </>
+  )
+}
+
 function Car({ spawn, getKeys }) {
   const ref = useRef(null)
+  const wheelsRef = useRef([])
+  const wheelAngle = useRef(0)
   const speedRef = useRef(0)
   const timerRef = useRef(0)
   const trafficRef = useRef(spawn.traffic)
@@ -160,6 +197,11 @@ function Car({ spawn, getKeys }) {
     const rot = rb.rotation()
     _quat.set(rot.x, rot.y, rot.z, rot.w)
     _forward.set(0, 0, 1).applyQuaternion(_quat)
+
+    // Spin wheels with the measured forward speed
+    const fwd = linvel.x * _forward.x + linvel.z * _forward.z
+    wheelAngle.current += (fwd * dt) / (0.3 * CAR_SCALE)
+    for (const w of wheelsRef.current) w.rotation.x = wheelAngle.current
 
     // --- Player driving ---
     if (state.carId === spawn.id) {
@@ -240,52 +282,9 @@ function Car({ spawn, getKeys }) {
       ccd
       enabledRotations={[false, true, false]}
     >
-      <CuboidCollider args={[1.1, 0.6, 2.3]} position={[0, 0.7, 0]} density={30} />
-
-      {/* Body */}
-      <mesh castShadow position={[0, 0.7, 0]}>
-        <boxGeometry args={[2.2, 0.8, 4.6]} />
-        <meshStandardMaterial color={spawn.color} metalness={0.45} roughness={0.35} />
-      </mesh>
-
-      {/* Cabin */}
-      <mesh castShadow position={[0, 1.45, -0.3]}>
-        <boxGeometry args={[1.9, 0.7, 2.4]} />
-        <meshStandardMaterial color="#222a33" metalness={0.3} roughness={0.4} />
-      </mesh>
-
-      {/* Wheels */}
-      {[
-        [1.1, 0.4, 1.5],
-        [-1.1, 0.4, 1.5],
-        [1.1, 0.4, -1.5],
-        [-1.1, 0.4, -1.5],
-      ].map(([wx, wy, wz], i) => (
-        <mesh key={i} castShadow position={[wx, wy, wz]} rotation={[0, 0, Math.PI / 2]}>
-          <cylinderGeometry args={[0.4, 0.4, 0.3, 16]} />
-          <meshStandardMaterial color="#111111" roughness={0.8} />
-        </mesh>
-      ))}
-
-      {/* Headlights (+z) */}
-      <mesh position={[0.7, 0.8, 2.31]}>
-        <boxGeometry args={[0.45, 0.25, 0.1]} />
-        <meshStandardMaterial color="#fffbe6" emissive="#fff3b0" emissiveIntensity={2} />
-      </mesh>
-      <mesh position={[-0.7, 0.8, 2.31]}>
-        <boxGeometry args={[0.45, 0.25, 0.1]} />
-        <meshStandardMaterial color="#fffbe6" emissive="#fff3b0" emissiveIntensity={2} />
-      </mesh>
-
-      {/* Taillights (-z) */}
-      <mesh position={[0.7, 0.8, -2.31]}>
-        <boxGeometry args={[0.45, 0.22, 0.1]} />
-        <meshStandardMaterial color="#3a0000" emissive="#ff1a1a" emissiveIntensity={1.5} />
-      </mesh>
-      <mesh position={[-0.7, 0.8, -2.31]}>
-        <boxGeometry args={[0.45, 0.22, 0.1]} />
-        <meshStandardMaterial color="#3a0000" emissive="#ff1a1a" emissiveIntensity={1.5} />
-      </mesh>
+      <Suspense fallback={null}>
+        <CarBody model={spawn.model} wheelsRef={wheelsRef} />
+      </Suspense>
     </RigidBody>
   )
 }
