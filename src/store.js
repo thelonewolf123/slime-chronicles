@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { Vector3 } from 'three'
 
 // World constants shared by every module
-export const BLOCK = 40        // size of one city block (buildings area)
+export const BLOCK = 42        // size of one city block (3 road tiles long)
 export const ROAD = 14         // road width between blocks
 export const GRID = 16         // blocks per side  -> world ~ 864 units wide
 export const CELL = BLOCK + ROAD
