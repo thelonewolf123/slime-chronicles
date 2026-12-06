@@ -1,33 +1,120 @@
 import { create } from 'zustand'
 import { Vector3 } from 'three'
+import { CHAPTER } from './story'
 
-// World constants shared by every module
-export const BLOCK = 42        // size of one city block (3 road tiles long)
-export const ROAD = 14         // road width between blocks
-export const GRID = 16         // blocks per side  -> world ~ 864 units wide
-export const CELL = BLOCK + ROAD
-export const HALF_WORLD = (GRID * CELL) / 2
+// ---------------------------------------------------------------------------
+// Reactive game state (UI, story, stats). Read in frame loops with
+// useGame.getState() to avoid re-renders.
+// ---------------------------------------------------------------------------
+export const useGame = create((set, get) => ({
+  phase: 'title',          // 'title' | 'playing' | 'dialogue' | 'dead' | 'chapterEnd'
+  hp: 100, maxHp: 100,
+  mana: 60, maxMana: 60,
+  skills: { waterBolt: false, flameBurst: false, galeDash: false, earthSpike: false },
+  cooldowns: { waterBolt: 0, flameBurst: 0, galeDash: 0, earthSpike: 0 }, // 0..1 remaining fraction, for HUD
+  questIndex: 0,
+  questProgress: 0,
+  dialogue: null,          // { lines: [{speaker,text}], index, onDone }
+  toast: '',               // short message at screen centre
+  interactHint: '',        // e.g. "F  Devour Glowmoss"
+  boss: null,              // { name, hp, maxHp } while a boss is active
 
-// Reactive game state (drives UI + which entity the player controls)
-export const useGame = create((set) => ({
-  mode: 'foot',          // 'foot' | 'car'
-  carId: null,           // id of the car being driven
-  speed: 0,              // km/h for HUD
-  wanted: 0,             // 0..5 stars
-  message: '',           // transient HUD message
-  enterCar: (id) => set((s) => ({ mode: 'car', carId: id, wanted: Math.min(5, s.wanted + 1), message: 'Car stolen!' })),
-  exitCar: () => set({ mode: 'foot', carId: null, speed: 0 }),
-  setSpeed: (speed) => set({ speed }),
-  setMessage: (message) => set({ message }),
+  // --- lifecycle ---------------------------------------------------------
+  startGame: () => {
+    set({ phase: 'playing' })
+    const q = CHAPTER.quests[0]
+    get().openDialogue(q.intro)
+  },
+
+  // --- dialogue ----------------------------------------------------------
+  openDialogue: (lines, onDone) => {
+    if (!lines || lines.length === 0) { onDone?.(); return }
+    set({ phase: 'dialogue', dialogue: { lines, index: 0, onDone } })
+  },
+  advanceDialogue: () => {
+    const d = get().dialogue
+    if (!d) return
+    if (d.index + 1 < d.lines.length) {
+      set({ dialogue: { ...d, index: d.index + 1 } })
+    } else {
+      set({ dialogue: null, phase: get().phase === 'dialogue' ? 'playing' : get().phase })
+      d.onDone?.()
+    }
+  },
+
+  // --- quests ------------------------------------------------------------
+  currentQuest: () => CHAPTER.quests[get().questIndex] ?? null,
+
+  /** Report a story event. Advances the active quest when it matches. */
+  progress: (type, target, amount = 1) => {
+    const q = get().currentQuest()
+    if (!q || q.type !== type || q.target !== target) return
+    const p = get().questProgress + amount
+    if (p < q.count) { set({ questProgress: p }); return }
+    set({ questProgress: q.count })
+    get().completeQuest()
+  },
+
+  completeQuest: () => {
+    const q = get().currentQuest()
+    if (!q) return
+    if (q.reward) set((s) => ({ skills: { ...s.skills, [q.reward]: true } }))
+    if (q.type === 'kill') set((s) => ({ maxMana: s.maxMana + 20, maxHp: s.maxHp + 20, hp: s.maxHp + 20 }))
+    get().openDialogue(q.outro, () => {
+      const next = get().questIndex + 1
+      if (next >= CHAPTER.quests.length) {
+        set({ phase: 'chapterEnd', questIndex: next })
+        return
+      }
+      set({ questIndex: next, questProgress: 0 })
+      get().showToast(`New quest: ${CHAPTER.quests[next].title}`)
+      get().openDialogue(CHAPTER.quests[next].intro)
+    })
+  },
+
+  // --- stats -------------------------------------------------------------
+  damagePlayer: (amount) => {
+    if (get().phase !== 'playing') return
+    const hp = Math.max(0, get().hp - amount)
+    set({ hp })
+    if (hp <= 0) set({ phase: 'dead' })
+  },
+  heal: (amount) => set((s) => ({ hp: Math.min(s.maxHp, s.hp + amount) })),
+  spendMana: (amount) => {
+    if (get().mana < amount) return false
+    set({ mana: get().mana - amount })
+    return true
+  },
+  regenMana: (amount) => set((s) => ({ mana: Math.min(s.maxMana, s.mana + amount) })),
+  respawn: () => {
+    shared.respawnRequested = true
+    set((s) => ({ phase: 'playing', hp: s.maxHp, mana: s.maxMana }))
+  },
+
+  // --- UI helpers --------------------------------------------------------
+  showToast: (toast) => {
+    set({ toast })
+    clearTimeout(get()._toastTimer)
+    set({ _toastTimer: setTimeout(() => set({ toast: '' }), 2600) })
+  },
+  setInteractHint: (interactHint) => { if (get().interactHint !== interactHint) set({ interactHint }) },
+  setCooldowns: (cooldowns) => set({ cooldowns }),
+  setBoss: (boss) => set({ boss }),
 }))
 
-// Mutable, non-reactive shared data (read/written every frame)
+// ---------------------------------------------------------------------------
+// Mutable per-frame data shared between systems (never triggers renders).
+// ---------------------------------------------------------------------------
 export const shared = {
-  playerPos: new Vector3(0, 2, 0),   // on-foot player position
-  followPos: new Vector3(0, 2, 0),   // what the camera follows
-  followYaw: 0,                       // heading of followed entity (radians)
-  cars: new Map(),                    // id -> RapierRigidBody (registered by Cars)
+  playerPos: new Vector3(0, 5, 0),
+  playerVel: new Vector3(),
+  playerFacing: 0,            // radians, yaw the slime faces
+  playerGrounded: false,
+  respawnRequested: false,    // Player.jsx teleports to last checkpoint and clears it
+  camYaw: 0,                  // set by CameraRig from mouse; 0 looks toward +z
+  camPitch: 0.35,
+  // Enemies register here: id -> { kind, position: Vector3, radius, alive, takeDamage(amount, element) }
+  enemies: new Map(),
 }
 
-// Dev-only handle for debugging in the browser console
 if (import.meta.env.DEV) window.__game = { shared, useGame }
