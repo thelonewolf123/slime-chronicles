@@ -115,6 +115,8 @@ export const shared = {
   camPitch: 0.35,
   // Enemies register here: id -> { kind, position: Vector3, radius, alive, takeDamage(amount, element) }
   enemies: new Map(),
+  questTarget: null,          // [x, z] of the active objective, or null (set by Story.jsx)
+  pad: { connected: false, moveX: 0, moveY: 0 }, // analog left stick from gamepad.js (moveY +1 = forward)
 }
 
 if (import.meta.env.DEV) window.__game = { shared, useGame }

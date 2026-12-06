@@ -406,6 +406,7 @@ export default function Story() {
     // --- objective beam --------------------------------------------------
     if (beam.current) {
       const spot = markerSpot(CHAPTER.quests[g.questIndex] ?? null, shared.playerPos, eatenRef.current)
+      shared.questTarget = spot
       if (spot) {
         beam.current.visible = true
         beam.current.position.set(spot[0], getHeight(spot[0], spot[1]), spot[1])

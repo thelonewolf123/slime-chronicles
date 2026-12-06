@@ -123,6 +123,12 @@ export default function Player() {
         inputX /= len
         inputZ /= len
       }
+      // Controller left stick: analog direction and magnitude (gamepad.js).
+      const pad = shared.pad
+      if (pad.connected && (pad.moveX !== 0 || pad.moveY !== 0)) {
+        inputX = rightX * pad.moveX + forward.x * pad.moveY
+        inputZ = rightZ * pad.moveX + forward.z * pad.moveY
+      }
     }
     moveDir.set(inputX, 0, inputZ)
 
@@ -137,7 +143,7 @@ export default function Player() {
         s.dashTime = DASH_TIME
         s.dashCooldown = DASH_COOLDOWN
         if (hasInput) {
-          s.dashDir.copy(moveDir)
+          s.dashDir.copy(moveDir).normalize()
         } else {
           facingDir.set(Math.sin(shared.playerFacing), 0, Math.cos(shared.playerFacing))
           s.dashDir.copy(facingDir)

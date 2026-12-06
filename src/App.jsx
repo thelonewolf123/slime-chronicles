@@ -12,6 +12,8 @@ import Enemies from './Enemies'
 import Story from './Story'
 import HUD from './HUD'
 import Atmosphere from './Atmosphere'
+import QuestArrow from './QuestArrow'
+import GamepadInput from './GamepadInput'
 import Effects from './Effects'
 import Grass from './Grass'
 
@@ -41,6 +43,8 @@ export default function App() {
           <Magic />
           <Effects />
         </Suspense>
+        <QuestArrow />
+        <GamepadInput />
         <CameraRig />
       </Canvas>
       <HUD />
