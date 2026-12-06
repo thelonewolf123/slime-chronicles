@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { RigidBody, BallCollider, useRapier } from '@react-three/rapier'
 import { useKeyboardControls } from '@react-three/drei'
@@ -36,10 +36,8 @@ export default function Player() {
   const { world, rapier } = useRapier()
   const [, getKeys] = useKeyboardControls()
 
-  const ray = useMemo(
-    () => new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }),
-    [rapier],
-  )
+  // Ray is created once and moved each frame (origin/dir are plain vectors).
+  const rayRef = useRef(null)
 
   const state = useRef({
     dashTime: 0,
@@ -49,6 +47,7 @@ export default function Player() {
     landPulse: 0,
     checkpointTimer: 0,
     dashHeld: false,
+    jumpHeld: false,
   })
 
   // Keep the shared frame data roughly in sync before the physics engine wakes up.
@@ -81,9 +80,14 @@ export default function Player() {
 
     // --- ground probe ------------------------------------------------------
     let grounded = false
-    if (rapier && bodyRef.current) {
+    if (rapier) {
+      if (!rayRef.current) {
+        rayRef.current = new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 })
+      }
+      const ray = rayRef.current
+      // Start just below the ball's centre so the player's own collider is never hit.
       ray.origin.x = pos.x
-      ray.origin.y = pos.y + 0.55
+      ray.origin.y = pos.y + 0.12
       ray.origin.z = pos.z
       ray.dir.x = 0
       ray.dir.y = -1
@@ -95,9 +99,9 @@ export default function Player() {
         undefined,
         undefined,
         undefined,
-        bodyRef.current,
+        body,
       )
-      grounded = hit !== null
+      grounded = hit !== null && hit.timeOfImpact <= 0.4
     }
 
     // --- input -------------------------------------------------------------
@@ -143,11 +147,13 @@ export default function Player() {
     if (s.dashTime > 0) s.dashTime = Math.max(0, s.dashTime - dt)
 
     // --- horizontal velocity ----------------------------------------------
+    // The dash window is checked here, after this frame's timer decrement.
+    const dashing = s.dashTime > 0
     let vx = 0
     let vz = 0
     let vy = vel.y
     if (playing) {
-      if (s.dashTime > 0) {
+      if (dashing) {
         vx = s.dashDir.x * DASH_SPEED
         vz = s.dashDir.z * DASH_SPEED
       } else if (hasInput) {
@@ -158,12 +164,14 @@ export default function Player() {
       }
     }
 
-    // --- jump / glide ------------------------------------------------------
-    if (playing) {
-      if (grounded && keys.jump) vy = JUMP_VELOCITY
-      if (game.skills.galeDash && keys.jump && vy < 0 && s.dashTime <= 0) {
-        vy = Math.max(vy, -2.5)
-      }
+    // --- jump --------------------------------------------------------------
+    const jumpPressed = !!keys.jump && !s.jumpHeld
+    s.jumpHeld = !!keys.jump
+    if (playing && grounded && jumpPressed) vy = JUMP_VELOCITY
+
+    // --- glide -------------------------------------------------------------
+    if (playing && game.skills.galeDash && keys.jump && vy < 0 && !dashing) {
+      vy = Math.max(vy, -2.5)
     }
 
     // --- water buoyancy ----------------------------------------------------
@@ -176,12 +184,12 @@ export default function Player() {
     body.setLinvel({ x: vx, y: vy, z: vz }, true)
 
     // --- facing ------------------------------------------------------------
-    if (hasInput && s.dashTime <= 0) {
+    if (hasInput && !dashing) {
       const target = Math.atan2(moveDir.x, moveDir.z)
       let diff = target - shared.playerFacing
       diff = Math.atan2(Math.sin(diff), Math.cos(diff))
       shared.playerFacing += diff * (1 - Math.exp(-14 * dt))
-    } else if (s.dashTime > 0) {
+    } else if (dashing) {
       const target = Math.atan2(s.dashDir.x, s.dashDir.z)
       let diff = target - shared.playerFacing
       diff = Math.atan2(Math.sin(diff), Math.cos(diff))
@@ -189,20 +197,22 @@ export default function Player() {
     }
 
     // --- squash & stretch --------------------------------------------------
-    const horizontalSpeed = Math.hypot(vx, vz)
-    let sy = 1
-    if (!grounded) {
-      sy = 1 + THREE.MathUtils.clamp(vy * 0.018, -0.2, 0.28)
-    } else {
-      const wobble = Math.sin(frame.clock.elapsedTime * 14) * 0.035
-      sy = 1 + wobble * Math.min(1, horizontalSpeed / SPEED)
-      sy -= s.landPulse
-    }
     if (!s.wasGrounded && grounded) {
       s.landPulse = Math.min(0.28, Math.abs(vel.y) * 0.022)
     }
     s.landPulse = Math.max(0, s.landPulse - dt * 2.6)
     s.wasGrounded = grounded
+
+    const horizontalSpeed = Math.hypot(vx, vz)
+    let sy = 1
+    if (!grounded) {
+      // Stretch with vertical speed, both rising and falling.
+      sy = 1 + Math.min(0.3, Math.abs(vy) * 0.016)
+    } else {
+      const wobble = Math.sin(frame.clock.elapsedTime * 14) * 0.035
+      sy = 1 + wobble * Math.min(1, horizontalSpeed / SPEED)
+      sy -= s.landPulse
+    }
 
     if (visual.current) {
       const bulge = 1 + (1 - sy) * 0.45
@@ -224,7 +234,7 @@ export default function Player() {
     // --- publish shared frame data ---------------------------------------
     shared.playerGrounded = grounded
     shared.playerPos.set(pos.x, pos.y, pos.z)
-    shared.playerVel.set(vel.x, vel.y, vel.z)
+    shared.playerVel.set(vx, vy, vz)
   })
 
   return (
