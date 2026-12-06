@@ -96,8 +96,10 @@ export function getHeight(x, z) {
   h = flatten(h, x, z, LANDMARKS.village, 55, 6)
 
   // Glimmer Pond depression (dips below WATER_LEVEL)
+  // Flatten the banks first so the glowmoss ring (radius 14-20) stays dry
+  h = flatten(h, x, z, LANDMARKS.pond, 45, 2)
   const dp = dist(x, z, LANDMARKS.pond)
-  h -= (1 - smoothstep(0, 22, dp)) * 7
+  h -= (1 - smoothstep(0, 13, dp)) * 5
 
   return h
 }

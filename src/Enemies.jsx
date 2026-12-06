@@ -303,7 +303,7 @@ function Enemy({ id, kind, home, ambient = false }) {
         hp.current = maxHp
         alive.current = true
         if (entryRef.current) entryRef.current.alive = true
-        pos.current.set(homeV.current.x, getHeight(homeV.current.x, homeV.current.z), homeV.current.z)
+        pos.current.set(homeV.x, getHeight(homeV.x, homeV.z), homeV.z)
         kb.current.set(0, 0, 0)
         windup.current = 0
         attackCooldown.current = 0
@@ -334,7 +334,7 @@ function Enemy({ id, kind, home, ambient = false }) {
     let moving = false
     let moveSpeed = 0
 
-    const homeDist = Math.hypot(pos.current.x - homeV.current.x, pos.current.z - homeV.current.z)
+    const homeDist = Math.hypot(pos.current.x - homeV.x, pos.current.z - homeV.z)
     const leashing = playing && homeDist > LEASH
 
     if (playing) {
@@ -358,8 +358,8 @@ function Enemy({ id, kind, home, ambient = false }) {
       const attacking = windup.current > 0
       if (!attacking) {
         if (leashing) {
-          const hdx = homeV.current.x - pos.current.x
-          const hdz = homeV.current.z - pos.current.z
+          const hdx = homeV.x - pos.current.x
+          const hdz = homeV.z - pos.current.z
           const hd = Math.hypot(hdx, hdz) || 1
           moveX = hdx / hd
           moveZ = hdz / hd
@@ -378,7 +378,7 @@ function Enemy({ id, kind, home, ambient = false }) {
             wanderTimer.current = 2 + Math.random() * 4
             const a = Math.random() * Math.PI * 2
             const r = 2 + Math.random() * 8
-            wanderTarget.current.set(homeV.current.x + Math.cos(a) * r, 0, homeV.current.z + Math.sin(a) * r)
+            wanderTarget.current.set(homeV.x + Math.cos(a) * r, 0, homeV.z + Math.sin(a) * r)
           }
           const wdx = wanderTarget.current.x - pos.current.x
           const wdz = wanderTarget.current.z - pos.current.z
