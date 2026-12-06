@@ -1,16 +1,48 @@
-# React + Vite
+# Slime Chronicles
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+An anime-style open-world action RPG in the browser. You wake up reborn as a slime,
+devour things to learn magic, and work through a two-chapter story with voiced dialogue.
 
-Currently, two official plugins are available:
+Built with React 19, React Three Fiber, drei, Rapier physics, three.js and zustand.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Play locally
 
-## React Compiler
+```bash
+npm install
+npm run dev
+```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Controls
 
-## Expanding the Oxlint configuration
+| Action | Keyboard / mouse | Gamepad |
+|---|---|---|
+| Move | W A S D or arrow keys | Left stick / d-pad |
+| Look | Click to lock the mouse, or right-drag | Right stick |
+| Jump / glide | Space (hold in the air to glide) | A |
+| Aqua Bolt | Left mouse button or J | X |
+| Foxfire Burst | E | RB / RT |
+| Gale Step (dash) | Shift | B |
+| Earthshatter | Q | LB / LT |
+| Talk / devour | F | Y |
+| Mute | M | |
+| Start / continue | Enter | Start |
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+## Extending the game
+
+The world and story are data. Most additions don't touch the game code.
+
+| To add | Edit |
+|---|---|
+| A place on the map (terrain levelling, clearings, minimap icon) | `src/world/places.js` |
+| A building or prop model | `src/world/props.js` |
+| A village | `src/world/settlements.js` |
+| A chapter | `src/story/chapters/chN-*.js`, then list it in `src/story/index.js` |
+| Monsters, NPCs, pickups, skills | `src/story/enemies.js`, `npcs.js`, `collectibles.js`, `skills.js` |
+| A voice for a new speaker | `src/story/cast.js` |
+
+Voice lines are pre-generated MP3s in `public/voices/`. `scripts/gen-voices.mjs`
+regenerates them with an external text-to-speech helper that is not part of this repo.
+
+## Credits
+
+3D models by Quaternius (CC0) and others; see [CREDITS.md](CREDITS.md).
