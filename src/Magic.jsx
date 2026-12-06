@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useKeyboardControls } from '@react-three/drei'
+import { sfx } from './audio'
 import * as THREE from 'three'
 import { shared, useGame } from './store'
 import { SKILLS } from './storyData'
@@ -328,6 +329,7 @@ export default function Magic() {
       return
     }
     s.cd.waterBolt = sk.cooldown
+    sfx.waterBolt()
     spawnBolt()
   }
 
@@ -345,6 +347,7 @@ export default function Magic() {
       return
     }
     s.cd.flameBurst = sk.cooldown
+    sfx.flameBurst()
     if (!w) return
 
     // Expanding ring at the player's feet.
@@ -379,6 +382,7 @@ export default function Magic() {
       if (!enemy || !enemy.alive || !enemy.position) continue
       if (enemy.position.distanceTo(shared.playerPos) <= FIRE_DAMAGE_RADIUS) {
         enemy.takeDamage?.(SKILLS.flameBurst.damage, 'fire')
+        sfx.hit()
       }
     }
   }
@@ -397,6 +401,7 @@ export default function Magic() {
       return
     }
     s.cd.earthSpike = sk.cooldown
+    sfx.earthSpike()
     if (!w) return
 
     for (let i = 0; i < w.spikes.length; i++) {
@@ -419,6 +424,7 @@ export default function Magic() {
       if (!enemy || !enemy.alive || !enemy.position) continue
       if (enemy.position.distanceTo(shared.playerPos) <= SPIKE_DAMAGE_RADIUS) {
         enemy.takeDamage?.(SKILLS.earthSpike.damage, 'earth')
+        sfx.hit()
       }
     }
   }
@@ -505,6 +511,7 @@ export default function Magic() {
         const radius = enemy.radius ?? 1.2
         if (p.distanceTo(tmpEnemy) < radius + 0.4) {
           enemy.takeDamage?.(SKILLS.waterBolt.damage, 'water')
+          sfx.hit()
           splash(p)
           hit = true
           break

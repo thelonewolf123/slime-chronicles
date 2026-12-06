@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { shared, useGame } from './store'
 import { CHAPTER } from './storyData'
 import { LANDMARKS, WIND_CRYSTALS, getHeight } from './worldgen'
+import CreatureModel, { CHARACTER_URLS } from './CreatureModel'
 
 // ---------------------------------------------------------------------------
 // Story layer: quest NPCs, devourable collectibles, the objective light beam
@@ -50,21 +51,20 @@ const NPC_DEFS = {
   lyra: {
     id: 'lyra',
     name: 'Lyra',
-    fur: '#e07a2a',
-    ear: '#c85f18',
-    cloak: '#3f7a4a',
     label: '#ffc98a',
-    bow: true,
   },
   bram: {
     id: 'bram',
     name: 'Elder Bram',
-    fur: '#d8d4cb',
-    ear: '#b5afa4',
-    cloak: '#6b4c8a',
     label: '#e3d2ff',
-    staff: true,
   },
+}
+
+// Model heights per NPC. Module-level so CreatureModel's tint/height memo stays
+// stable across renders (never inline these objects).
+const NPC_MODEL = {
+  lyra: { height: 1.75 },
+  bram: { height: 1.85 },
 }
 
 // Lyra appears for the ambush (index 3) and stays at the forest edge through
@@ -78,22 +78,30 @@ function npcSpot(id, questIndex) {
   return [LANDMARKS.village[0], LANDMARKS.village[1] - 10]
 }
 
-// --- fox-folk built from primitives ---------------------------------------
+// --- quest NPCs (animated Quaternius characters) ---------------------------
 
-function FoxFolk({ def, x, z }) {
+function NpcCharacter({ def, x, z }) {
   const group = useRef()
+  const clip = useRef('Idle')
   const baseY = useMemo(() => getHeight(x, z), [x, z])
   const yawOffset = def.id === 'bram' ? 0.5 : -0.4
 
-  useFrame((state, dt) => {
+  useFrame((_, dt) => {
     const g = group.current
     if (!g) return
-    const t = state.clock.elapsedTime
-    g.position.y = baseY + Math.sin(t * 1.6 + (def.id === 'bram' ? 1.1 : 0)) * 0.045
+    g.position.y = baseY
 
     const dx = shared.playerPos.x - x
     const dz = shared.playerPos.z - z
-    const target = Math.hypot(dx, dz) < 10 ? Math.atan2(dx, dz) : g.rotation.y
+    const d = Math.hypot(dx, dz)
+
+    if (def.id === 'lyra') {
+      clip.current = d < 6 ? ['Wave', 'Idle'] : ['Idle']
+    } else if (def.id === 'bram') {
+      clip.current = d < 6 ? ['Spell1', 'Idle'] : ['Idle']
+    }
+
+    const target = d < 10 ? Math.atan2(dx, dz) : g.rotation.y
     let diff = target - g.rotation.y
     diff = Math.atan2(Math.sin(diff), Math.cos(diff))
     g.rotation.y += diff * Math.min(1, dt * 7)
@@ -101,94 +109,11 @@ function FoxFolk({ def, x, z }) {
 
   return (
     <group ref={group} position={[x, baseY, z]} rotation={[0, yawOffset, 0]}>
-      {/* robe */}
-      <mesh castShadow receiveShadow position={[0, 0.58, 0]}>
-        <coneGeometry args={[0.44, 1.16, 7]} />
-        <meshStandardMaterial color={def.cloak} roughness={0.92} flatShading />
-      </mesh>
-      {/* shoulders / chest fur */}
-      <mesh castShadow position={[0, 1.12, 0]}>
-        <sphereGeometry args={[0.3, 10, 8]} />
-        <meshStandardMaterial color={def.fur} roughness={0.9} flatShading />
-      </mesh>
-      {/* head */}
-      <mesh castShadow position={[0, 1.5, 0.02]}>
-        <icosahedronGeometry args={[0.3, 0]} />
-        <meshStandardMaterial color={def.fur} roughness={0.88} flatShading />
-      </mesh>
-      {/* snout */}
-      <mesh castShadow position={[0, 1.42, 0.27]} rotation={[Math.PI / 2, 0, 0]}>
-        <coneGeometry args={[0.13, 0.3, 6]} />
-        <meshStandardMaterial color="#f2e7d8" roughness={0.9} flatShading />
-      </mesh>
-      <mesh position={[0, 1.41, 0.43]}>
-        <sphereGeometry args={[0.045, 6, 6]} />
-        <meshStandardMaterial color="#241d1a" roughness={0.5} />
-      </mesh>
-      {/* eyes */}
-      <mesh position={[-0.12, 1.56, 0.25]}>
-        <sphereGeometry args={[0.038, 6, 6]} />
-        <meshStandardMaterial color="#191411" />
-      </mesh>
-      <mesh position={[0.12, 1.56, 0.25]}>
-        <sphereGeometry args={[0.038, 6, 6]} />
-        <meshStandardMaterial color="#191411" />
-      </mesh>
-      {/* ears */}
-      <mesh castShadow position={[-0.16, 1.8, -0.02]} rotation={[0, 0, 0.2]}>
-        <coneGeometry args={[0.095, 0.34, 4]} />
-        <meshStandardMaterial color={def.ear} roughness={0.85} flatShading />
-      </mesh>
-      <mesh castShadow position={[0.16, 1.8, -0.02]} rotation={[0, 0, -0.2]}>
-        <coneGeometry args={[0.095, 0.34, 4]} />
-        <meshStandardMaterial color={def.ear} roughness={0.85} flatShading />
-      </mesh>
-      {/* tail */}
-      <mesh castShadow position={[0.03, 0.76, -0.36]} rotation={[0.95, 0, 0.15]}>
-        <capsuleGeometry args={[0.12, 0.5, 4, 8]} />
-        <meshStandardMaterial color={def.ear} roughness={0.9} flatShading />
-      </mesh>
-      <mesh position={[0.03, 0.42, -0.54]}>
-        <sphereGeometry args={[0.13, 8, 6]} />
-        <meshStandardMaterial color="#f4ead9" roughness={0.9} flatShading />
-      </mesh>
-
-      {def.bow && (
-        <group position={[0, 1.02, -0.3]} rotation={[0, 0, 0.55]}>
-          <mesh castShadow>
-            <torusGeometry args={[0.44, 0.028, 5, 14, Math.PI]} />
-            <meshStandardMaterial color="#6b4a2a" roughness={0.7} />
-          </mesh>
-          <mesh rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[0.008, 0.008, 0.86, 4]} />
-            <meshStandardMaterial color="#e9e2cf" roughness={0.6} />
-          </mesh>
-        </group>
-      )}
-
-      {def.staff && (
-        <group position={[0.44, 0, 0.12]} rotation={[0.06, 0, -0.1]}>
-          <mesh castShadow position={[0, 0.92, 0]}>
-            <cylinderGeometry args={[0.035, 0.05, 1.75, 6]} />
-            <meshStandardMaterial color="#5b4026" roughness={0.85} flatShading />
-          </mesh>
-          <mesh position={[0, 1.84, 0]}>
-            <icosahedronGeometry args={[0.12, 0]} />
-            <meshStandardMaterial
-              color="#ffd27d"
-              emissive="#ffb347"
-              emissiveIntensity={1.6}
-              roughness={0.3}
-              flatShading
-            />
-          </mesh>
-          <pointLight position={[0, 1.84, 0]} color="#ffc46b" intensity={5} distance={7} decay={2} />
-        </group>
-      )}
+      <CreatureModel url={CHARACTER_URLS[def.id]} height={NPC_MODEL[def.id].height} clipRef={clip} />
 
       {/* name label */}
       <Html
-        position={[0, 2.28, 0]}
+        position={[0, NPC_MODEL[def.id].height + 0.45, 0]}
         center
         distanceFactor={24}
         zIndexRange={[20, 0]}
@@ -535,7 +460,7 @@ export default function Story() {
 
       {/* NPCs */}
       {npcs.map((n) => (
-        <FoxFolk key={n.id} def={n} x={n.x} z={n.z} />
+        <NpcCharacter key={n.id} def={n} x={n.x} z={n.z} />
       ))}
 
       {/* glowmoss: only early in the chapter */}

@@ -4,6 +4,7 @@ import { RigidBody, BallCollider, useRapier } from '@react-three/rapier'
 import { useKeyboardControls } from '@react-three/drei'
 import * as THREE from 'three'
 import { shared, useGame } from './store'
+import { sfx } from './audio'
 import { getHeight, WATER_LEVEL } from './worldgen'
 
 // ---------------------------------------------------------------------------
@@ -59,6 +60,15 @@ export default function Player() {
     vz: 0,
     visualSy: 1,
   })
+
+  // Dev-only: window.__teleport(x, z) for testing.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    window.__teleport = (x, z) => {
+      respawnPoint.set(x, getHeight(x, z) + 1.5, z)
+      shared.respawnRequested = true
+    }
+  }, [])
 
   // Keep the shared frame data roughly in sync before the physics engine wakes up.
   useEffect(() => {
@@ -154,6 +164,7 @@ export default function Player() {
       if (useGame.getState().spendMana(DASH_MANA)) {
         s.dashTime = DASH_TIME
         s.dashCooldown = DASH_COOLDOWN
+        sfx.dash()
         if (hasInput) {
           s.dashDir.copy(moveDir).normalize()
         } else {
@@ -200,7 +211,7 @@ export default function Player() {
     // --- jump --------------------------------------------------------------
     const jumpPressed = !!keys.jump && !s.jumpHeld
     s.jumpHeld = !!keys.jump
-    if (playing && grounded && jumpPressed) vy = JUMP_VELOCITY
+    if (playing && grounded && jumpPressed) { vy = JUMP_VELOCITY; sfx.jump() }
 
     // --- glide -------------------------------------------------------------
     if (playing && game.skills.galeDash && keys.jump && vy < 0 && !dashing) {
@@ -234,6 +245,7 @@ export default function Player() {
     // --- squash & stretch --------------------------------------------------
     if (!s.wasGrounded && grounded) {
       s.landPulse = Math.min(0.28, Math.abs(vel.y) * 0.022)
+      if (vel.y < -4) sfx.land(Math.abs(vel.y) / 18)
     }
     s.landPulse = Math.max(0, s.landPulse - dt * 2.6)
     s.wasGrounded = grounded

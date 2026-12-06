@@ -3,8 +3,10 @@ import { useFrame } from '@react-three/fiber'
 import { Billboard, Html } from '@react-three/drei'
 import * as THREE from 'three'
 import { useGame, shared } from './store'
+import { sfx } from './audio'
 import { CHAPTER, ENEMIES } from './storyData'
 import { LANDMARKS, getBiome, getHeight, seededRandom } from './worldgen'
+import CreatureModel, { CHARACTER_URLS } from './CreatureModel'
 
 // ---------------------------------------------------------------------------
 // Enemy roster.  All movement is kinematic: positions are integrated in
@@ -21,6 +23,14 @@ const HIT_FLASH = 0.15
 const RESPAWN_MS = 40000
 const SLAM_RADIUS = 6
 const SLAM_DAMAGE = 30
+
+// Rigged character models per enemy kind.  Keep this module-level: CreatureModel
+// memoizes on the identity of `tint`.
+const MODEL = {
+  mossback: { height: 2.1, tint: { Dino_Main: '#6f9a4a', Dino_Secondary: '#d1bf86' } },
+  thornwolf: { height: 1.55, tint: { Main: '#4b5068', Main_Light: '#a7b0c4' } },
+  warden: { height: 8.2, tint: { 'Atlas.001': '=#9fa4a6' } },
+}
 
 let numberSeq = 0
 
@@ -126,8 +136,8 @@ function Enemy({ id, kind, home, ambient = false }) {
   const hpBar = useRef()
   const hpFill = useRef()
   const telegraph = useRef()
-  const legs = useRef([])
-  const arms = useRef([])
+  const clip = useRef('Idle')
+  const flash01 = useRef(0)
 
   const pos = useRef()
   if (!pos.current) pos.current = new THREE.Vector3(home[0], getHeight(home[0], home[1]), home[1])
@@ -150,79 +160,27 @@ function Enemy({ id, kind, home, ambient = false }) {
   const aggro = useRef(false)
   const yaw = useRef(0)
   const walkPhase = useRef(0)
-  const armSwing = useRef(0)
   const slamTimer = useRef(6)
   const telegraphT = useRef(0)
   const bossClock = useRef(0)
-  const glowOn = useRef(false)
   const mounted = useRef(true)
   const entryRef = useRef(null)
   const takeDamageRef = useRef(null)
 
   const [numbers, setNumbers] = useState([])
 
-  // --- materials ----------------------------------------------------------
-  const mats = useMemo(() => {
-    const mk = (color, extra = {}) =>
-      new THREE.MeshStandardMaterial({
-        color,
-        roughness: 0.92,
-        metalness: 0.04,
-        transparent: true,
-        opacity: 1,
-        ...extra,
-      })
-    if (kind === 'mossback') {
-      return {
-        body: mk('#5c6933'),
-        moss: mk('#7fa03f', { roughness: 1 }),
-        snout: mk('#49542a'),
-        tusk: mk('#efe6cf', { roughness: 0.6 }),
-        leg: mk('#454f27'),
-        eye: mk('#120d05'),
-      }
-    }
-    if (kind === 'thornwolf') {
-      return {
-        body: mk('#3b2c4f'),
-        accent: mk('#5a4275'),
-        thorn: mk('#2a1e38'),
-        eye: mk('#ffb3ea', { emissive: '#ff2fb8', emissiveIntensity: 3, roughness: 0.4 }),
-      }
-    }
-    return {
-      stone: mk('#7a7f8c', { roughness: 0.98 }),
-      dark: mk('#5f646f', { roughness: 1 }),
-      core: mk('#8dffe9', { emissive: '#1fe0c0', emissiveIntensity: 2.4, roughness: 0.35, metalness: 0.2 }),
-    }
-  }, [kind])
-
-  const glowMats = useMemo(() => {
-    if (kind === 'mossback') return [mats.body, mats.moss, mats.leg]
-    if (kind === 'thornwolf') return [mats.body, mats.accent, mats.thorn]
-    return [mats.stone, mats.dark]
-  }, [kind, mats])
-
-  const allMats = useMemo(() => Object.values(mats), [mats])
-
   useEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
-      for (const m of allMats) m.dispose()
     }
-  }, [allMats])
-
-  const setOpacity = (o) => {
-    for (const m of allMats) m.opacity = o
-  }
+  }, [])
 
   // --- damage / death -----------------------------------------------------
   const die = () => {
     alive.current = false
     deathT.current = 0
     windup.current = 0
-    armSwing.current = 0
     if (entryRef.current) entryRef.current.alive = false
     if (hpBar.current) hpBar.current.visible = false
     if (telegraph.current) telegraph.current.visible = false
@@ -286,13 +244,16 @@ function Enemy({ id, kind, home, ambient = false }) {
     const t = state.clock.elapsedTime
 
     if (flash.current > 0) flash.current = Math.max(0, flash.current - dt)
+    flash01.current = Math.max(0, Math.min(1, flash.current / HIT_FLASH))
 
     if (!alive.current) {
+      clip.current = 'Death'
       if (deathT.current >= 0) {
         deathT.current += dt
         const k = Math.min(1, deathT.current / 0.6)
-        if (visual.current) visual.current.scale.setScalar(Math.max(0.001, 1 - k))
-        setOpacity(1 - k)
+        // Let the death clip play, then shrink away over its last 35%.
+        const shrink = Math.max(0, (k - 0.65) / 0.35)
+        if (visual.current) visual.current.scale.setScalar(Math.max(0.001, 1 - shrink))
         if (k >= 1) {
           deathT.current = -1
           g.visible = false
@@ -308,7 +269,6 @@ function Enemy({ id, kind, home, ambient = false }) {
         windup.current = 0
         attackCooldown.current = 0
         aggro.current = false
-        setOpacity(1)
         if (visual.current) {
           visual.current.scale.setScalar(1)
           visual.current.position.y = 0
@@ -348,7 +308,6 @@ function Enemy({ id, kind, home, ambient = false }) {
             windup.current = 0
             if (pd <= attackRange + 0.7) game.damagePlayer(cfg.damage)
             attackCooldown.current = 1.4
-            armSwing.current = 0.35
           }
         } else if (aggro.current && attackCooldown.current <= 0 && pd <= attackRange) {
           windup.current = 0.5
@@ -412,6 +371,7 @@ function Enemy({ id, kind, home, ambient = false }) {
         slamTimer.current -= dt
         if (slamTimer.current <= 0 && pd < 60) {
           slamTimer.current = 6
+          sfx.slamWarn()
           telegraphT.current = 1
           telegraphPos.current.set(px, getHeight(px, pz), pz)
           if (telegraph.current) {
@@ -422,6 +382,20 @@ function Enemy({ id, kind, home, ambient = false }) {
           }
         }
       }
+    }
+
+    // Pick the animation clip now that movement and telegraphs are decided.
+    if (windup.current > 0) {
+      clip.current = kind === 'mossback' ? ['Punch', 'Attack'] : ['Attack']
+    } else if (kind === 'warden' && telegraphT.current > 0) {
+      clip.current = ['Attack']
+    } else if (moving && moveSpeed >= cfg.speed * 0.6) {
+      clip.current =
+        kind === 'mossback' ? ['Run', 'Walk'] : kind === 'thornwolf' ? ['Gallop', 'Run'] : ['Run', 'Walk']
+    } else if (moving) {
+      clip.current = ['Walk']
+    } else {
+      clip.current = ['Idle']
     }
 
     // Integrate movement + knockback.
@@ -460,42 +434,7 @@ function Enemy({ id, kind, home, ambient = false }) {
       }
     }
 
-    if (kind !== 'warden') {
-      for (let i = 0; i < legs.current.length; i++) {
-        const leg = legs.current[i]
-        if (!leg) continue
-        const target = moving ? Math.sin(walkPhase.current + (i % 2 === 0 ? 0 : Math.PI)) * 0.55 : 0
-        leg.rotation.x += (target - leg.rotation.x) * Math.min(1, dt * 12)
-      }
-    } else {
-      if (armSwing.current > 0) armSwing.current = Math.max(0, armSwing.current - dt)
-      const swing = armSwing.current > 0 ? Math.sin((1 - armSwing.current / 0.35) * Math.PI) : 0
-      const armRot = -swing * 1.7 - windK * 1.3
-      for (const arm of arms.current) if (arm) arm.rotation.x = armRot
-      mats.core.emissiveIntensity = 2.2 + Math.sin(t * 3) * 0.55 + windK * 1.5
-    }
-
-    // Hit flash / wind-up glow.
-    const flashK = flash.current > 0 ? flash.current / HIT_FLASH : 0
-    if (flashK > 0 || windK > 0 || glowOn.current) {
-      if (flashK > 0) {
-        for (const m of glowMats) {
-          m.emissive.setRGB(1, 1, 1)
-          m.emissiveIntensity = 1.3 * flashK
-        }
-      } else if (windK > 0) {
-        for (const m of glowMats) {
-          m.emissive.setRGB(1, 0.14, 0.05)
-          m.emissiveIntensity = 0.75 * windK
-        }
-      } else {
-        for (const m of glowMats) {
-          m.emissive.setRGB(0, 0, 0)
-          m.emissiveIntensity = 0
-        }
-      }
-      glowOn.current = flashK > 0 || windK > 0
-    }
+    // Hit flash now lives inside CreatureModel (flashRef 0..1).
 
     // HP bar.
     if (kind !== 'warden' && hpFill.current) {
@@ -522,220 +461,13 @@ function Enemy({ id, kind, home, ambient = false }) {
     <>
       <group ref={group} position={[home[0], getHeight(home[0], home[1]), home[1]]}>
         <group ref={visual}>
-          {kind === 'mossback' && (
-            <>
-              <mesh castShadow receiveShadow position={[0, 0.92, 0]} material={mats.body}>
-                <boxGeometry args={[1.05, 0.95, 1.75]} />
-              </mesh>
-              <mesh castShadow position={[-0.18, 1.42, -0.2]} material={mats.moss}>
-                <icosahedronGeometry args={[0.42, 0]} />
-              </mesh>
-              <mesh castShadow position={[0.22, 1.38, 0.34]} material={mats.moss}>
-                <icosahedronGeometry args={[0.32, 0]} />
-              </mesh>
-              <mesh castShadow position={[-0.06, 1.4, 0.62]} material={mats.moss}>
-                <icosahedronGeometry args={[0.25, 0]} />
-              </mesh>
-              <mesh castShadow position={[-0.3, 1.38, -0.62]} material={mats.moss}>
-                <icosahedronGeometry args={[0.28, 0]} />
-              </mesh>
-
-              <mesh castShadow position={[0, 1.02, 0.98]} material={mats.body}>
-                <boxGeometry args={[0.78, 0.72, 0.72]} />
-              </mesh>
-              <mesh castShadow position={[0, 0.9, 1.36]} material={mats.snout}>
-                <boxGeometry args={[0.46, 0.38, 0.36]} />
-              </mesh>
-
-              <mesh castShadow position={[-0.22, 0.8, 1.44]} rotation={[Math.PI / 2, 0, 0.28]} material={mats.tusk}>
-                <coneGeometry args={[0.075, 0.42, 6]} />
-              </mesh>
-              <mesh castShadow position={[0.22, 0.8, 1.44]} rotation={[Math.PI / 2, 0, -0.28]} material={mats.tusk}>
-                <coneGeometry args={[0.075, 0.42, 6]} />
-              </mesh>
-
-              <mesh castShadow position={[-0.28, 1.46, 0.93]} rotation={[-0.25, 0, 0.22]} material={mats.body}>
-                <coneGeometry args={[0.14, 0.3, 4]} />
-              </mesh>
-              <mesh castShadow position={[0.28, 1.46, 0.93]} rotation={[-0.25, 0, -0.22]} material={mats.body}>
-                <coneGeometry args={[0.14, 0.3, 4]} />
-              </mesh>
-
-              <mesh position={[-0.25, 1.12, 1.31]} material={mats.eye}>
-                <sphereGeometry args={[0.055, 6, 6]} />
-              </mesh>
-              <mesh position={[0.25, 1.12, 1.31]} material={mats.eye}>
-                <sphereGeometry args={[0.055, 6, 6]} />
-              </mesh>
-
-              {[
-                [-0.36, -0.58],
-                [0.36, -0.58],
-                [-0.36, 0.62],
-                [0.36, 0.62],
-              ].map(([x, z], i) => (
-                <group
-                  key={i}
-                  ref={(el) => {
-                    legs.current[i] = el
-                  }}
-                  position={[x, 0.55, z]}
-                >
-                  <mesh castShadow position={[0, -0.26, 0]} material={mats.leg}>
-                    <boxGeometry args={[0.24, 0.55, 0.24]} />
-                  </mesh>
-                </group>
-              ))}
-            </>
-          )}
-
-          {kind === 'thornwolf' && (
-            <>
-              <mesh castShadow receiveShadow position={[0, 0.85, 0]} material={mats.body}>
-                <boxGeometry args={[0.72, 0.62, 1.6]} />
-              </mesh>
-              <mesh castShadow position={[0, 1.08, 0.3]} material={mats.accent}>
-                <boxGeometry args={[0.6, 0.24, 0.75]} />
-              </mesh>
-
-              <mesh castShadow position={[0, 1.02, 0.98]} material={mats.body}>
-                <boxGeometry args={[0.5, 0.46, 0.55]} />
-              </mesh>
-              <mesh castShadow position={[0, 0.94, 1.34]} material={mats.accent}>
-                <boxGeometry args={[0.28, 0.26, 0.42]} />
-              </mesh>
-
-              <mesh castShadow position={[-0.18, 1.34, 0.88]} rotation={[0.18, 0, -0.22]} material={mats.accent}>
-                <coneGeometry args={[0.12, 0.38, 4]} />
-              </mesh>
-              <mesh castShadow position={[0.18, 1.34, 0.88]} rotation={[0.18, 0, 0.22]} material={mats.accent}>
-                <coneGeometry args={[0.12, 0.38, 4]} />
-              </mesh>
-
-              <mesh position={[-0.13, 1.08, 1.23]} material={mats.eye}>
-                <sphereGeometry args={[0.06, 8, 8]} />
-              </mesh>
-              <mesh position={[0.13, 1.08, 1.23]} material={mats.eye}>
-                <sphereGeometry args={[0.06, 8, 8]} />
-              </mesh>
-
-              {[-0.55, -0.22, 0.1, 0.42].map((z, i) => (
-                <mesh
-                  key={i}
-                  castShadow
-                  position={[0, 1.22, z]}
-                  rotation={[-0.24, 0, 0]}
-                  material={mats.thorn}
-                >
-                  <coneGeometry args={[0.09, 0.34 + (i % 2) * 0.08, 5]} />
-                </mesh>
-              ))}
-
-              <mesh castShadow position={[0, 0.95, -0.92]} rotation={[Math.PI / 2, 0, 0]} material={mats.accent}>
-                <coneGeometry args={[0.12, 0.62, 5]} />
-              </mesh>
-
-              {[
-                [-0.26, -0.52],
-                [0.26, -0.52],
-                [-0.26, 0.6],
-                [0.26, 0.6],
-              ].map(([x, z], i) => (
-                <group
-                  key={i}
-                  ref={(el) => {
-                    legs.current[i] = el
-                  }}
-                  position={[x, 0.52, z]}
-                >
-                  <mesh castShadow position={[0, -0.25, 0]} material={mats.body}>
-                    <boxGeometry args={[0.18, 0.52, 0.2]} />
-                  </mesh>
-                </group>
-              ))}
-            </>
-          )}
-
-          {kind === 'warden' && (
-            <>
-              <mesh castShadow receiveShadow position={[-0.82, 0.95, 0]} material={mats.stone}>
-                <boxGeometry args={[1.0, 1.9, 1.12]} />
-              </mesh>
-              <mesh castShadow receiveShadow position={[0.82, 0.95, 0]} material={mats.stone}>
-                <boxGeometry args={[1.0, 1.9, 1.12]} />
-              </mesh>
-              <mesh castShadow position={[0, 2.08, 0]} material={mats.dark}>
-                <boxGeometry args={[2.6, 0.7, 1.6]} />
-              </mesh>
-
-              <mesh castShadow receiveShadow position={[0, 3.75, 0]} material={mats.stone}>
-                <boxGeometry args={[3, 3.5, 2]} />
-              </mesh>
-              <mesh position={[0, 3.9, 1.02]} material={mats.dark}>
-                <boxGeometry args={[2.25, 2.2, 0.16]} />
-              </mesh>
-
-              <mesh castShadow position={[0, 3.95, 1.14]} material={mats.core}>
-                <octahedronGeometry args={[0.56, 0]} />
-              </mesh>
-              <mesh position={[-0.72, 4.48, 1.09]} rotation={[0, 0, 0.6]} material={mats.core}>
-                <boxGeometry args={[0.09, 0.9, 0.06]} />
-              </mesh>
-              <mesh position={[0.68, 3.3, 1.09]} rotation={[0, 0, -0.7]} material={mats.core}>
-                <boxGeometry args={[0.08, 0.75, 0.06]} />
-              </mesh>
-              <mesh position={[0.3, 4.62, 1.09]} rotation={[0, 0, 1.1]} material={mats.core}>
-                <boxGeometry args={[0.07, 0.5, 0.06]} />
-              </mesh>
-
-              <mesh castShadow position={[0, 5.95, 0.08]} material={mats.stone}>
-                <boxGeometry args={[1.35, 1.3, 1.3]} />
-              </mesh>
-              <mesh position={[0, 6.22, 0.74]} material={mats.dark}>
-                <boxGeometry args={[1.22, 0.28, 0.18]} />
-              </mesh>
-              <mesh position={[-0.32, 6.06, 0.76]} material={mats.core}>
-                <boxGeometry args={[0.22, 0.09, 0.05]} />
-              </mesh>
-              <mesh position={[0.32, 6.06, 0.76]} material={mats.core}>
-                <boxGeometry args={[0.22, 0.09, 0.05]} />
-              </mesh>
-
-              <mesh castShadow position={[-1.78, 5.05, 0]} material={mats.dark}>
-                <boxGeometry args={[1.0, 0.9, 1.4]} />
-              </mesh>
-              <mesh castShadow position={[1.78, 5.05, 0]} material={mats.dark}>
-                <boxGeometry args={[1.0, 0.9, 1.4]} />
-              </mesh>
-
-              <group
-                ref={(el) => {
-                  arms.current[0] = el
-                }}
-                position={[-2.24, 5.15, 0]}
-              >
-                <mesh castShadow position={[0, -1.35, 0]} material={mats.stone}>
-                  <boxGeometry args={[1.05, 2.9, 1.15]} />
-                </mesh>
-                <mesh castShadow position={[0, -2.95, 0.05]} material={mats.dark}>
-                  <boxGeometry args={[1.28, 0.82, 1.32]} />
-                </mesh>
-              </group>
-              <group
-                ref={(el) => {
-                  arms.current[1] = el
-                }}
-                position={[2.24, 5.15, 0]}
-              >
-                <mesh castShadow position={[0, -1.35, 0]} material={mats.stone}>
-                  <boxGeometry args={[1.05, 2.9, 1.15]} />
-                </mesh>
-                <mesh castShadow position={[0, -2.95, 0.05]} material={mats.dark}>
-                  <boxGeometry args={[1.28, 0.82, 1.32]} />
-                </mesh>
-              </group>
-            </>
-          )}
+          <CreatureModel
+            url={CHARACTER_URLS[kind]}
+            height={MODEL[kind].height}
+            tint={MODEL[kind].tint}
+            clipRef={clip}
+            flashRef={flash01}
+          />
         </group>
 
         {kind !== 'warden' && (
