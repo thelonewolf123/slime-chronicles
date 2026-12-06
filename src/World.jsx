@@ -125,16 +125,16 @@ function buildLayout(sizes) {
 
         // Fit the model's footprint into a target width, then stretch vertically
         const footprint = 12 + rand() * 6
-        const s = footprint / Math.max(sizeX, sizeZ)
-        const sy = s * (skyscraper ? 1.4 + rand() * 1.4 : 1 + rand() * 0.5)
+        const scl = footprint / Math.max(sizeX, sizeZ)
+        const sy = scl * (skyscraper ? 1.4 + rand() * 1.4 : 1 + rand() * 0.5)
         const quarter = Math.floor(rand() * 4)
         const rotationY = (quarter * Math.PI) / 2
 
         const [sx, sz] = slots[s]
         const height = sizeY * sy
         const swapped = quarter % 2 === 1
-        const halfX = ((swapped ? sizeZ : sizeX) * s) / 2
-        const halfZ = ((swapped ? sizeX : sizeZ) * s) / 2
+        const halfX = ((swapped ? sizeZ : sizeX) * scl) / 2
+        const halfZ = ((swapped ? sizeX : sizeZ) * scl) / 2
 
         buildings.push({
           url,
@@ -146,7 +146,7 @@ function buildLayout(sizes) {
           transform: {
             position: [cx + sx, SLAB_H, cz + sz],
             rotationY,
-            scale: [s, sy, s],
+            scale: [scl, sy, scl],
           },
         })
       }
