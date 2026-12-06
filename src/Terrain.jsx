@@ -1,7 +1,8 @@
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { RigidBody, CuboidCollider } from '@react-three/rapier'
 import * as THREE from 'three'
+import { Water } from 'three/examples/jsm/objects/Water.js'
 import { WORLD_HALF, WATER_LEVEL, getHeight, getBiome, seededRandom } from './worldgen'
 
 const SIZE = WORLD_HALF * 2
@@ -11,15 +12,21 @@ const WALL_INSET = WORLD_HALF - 5
 
 // Palette — three.Color converts these sRGB hex values into linear space, which
 // is what vertex colours and the standard material expect.
-const C_SAND = new THREE.Color('#d9c58f')
-const C_WATER_SAND = new THREE.Color('#b9a877')
-const C_GRASS_A = new THREE.Color('#7cbf4a')
-const C_GRASS_B = new THREE.Color('#5fa83a')
-const C_FOREST = new THREE.Color('#4e8a35')
-const C_FOREST_DARK = new THREE.Color('#3f742c')
-const C_ROCK_LIGHT = new THREE.Color('#8a8a86')
-const C_ROCK_DARK = new THREE.Color('#6d6a66')
-const C_SNOW = new THREE.Color('#f4f7fb')
+// Anime-ish: saturated but soft, sunny meadows and cool blue-tinted rock.
+const C_SAND = new THREE.Color('#ecd9a0')
+const C_WATER_SAND = new THREE.Color('#e5d29a')
+const C_SHORE_FOAM = new THREE.Color('#efe6c8')
+const C_GRASS_A = new THREE.Color('#6cc04a')
+const C_GRASS_B = new THREE.Color('#8fd65a')
+const C_GRASS_LUSH = new THREE.Color('#a6d65c')
+const C_GRASS_DEEP = new THREE.Color('#3f8a34')
+const C_FOREST = new THREE.Color('#4f9a3a')
+const C_FOREST_DARK = new THREE.Color('#3d7d2e')
+const C_ROCK_LIGHT = new THREE.Color('#9a9590')
+const C_ROCK_DARK = new THREE.Color('#7b7671')
+const C_ROCK_BLUE = new THREE.Color('#8a93a0')
+const C_SNOW = new THREE.Color('#ffffff')
+const C_SNOW_SHADE = new THREE.Color('#e6eefb')
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v)
 const smoothstep = (a, b, x) => {
@@ -31,10 +38,10 @@ const smoothstep = (a, b, x) => {
 function biomeColor(biome, h, rnd, out) {
   switch (biome) {
     case 'water':
-      out.copy(C_SAND).lerp(C_WATER_SAND, 0.65)
+      out.copy(C_SHORE_FOAM).lerp(C_WATER_SAND, 0.35 * rnd)
       break
     case 'sand':
-      out.copy(C_SAND).lerp(C_WATER_SAND, 0.18 * rnd)
+      out.copy(C_SAND).lerp(C_WATER_SAND, 0.2 * rnd)
       break
     case 'forest':
       out.copy(C_FOREST).lerp(C_FOREST_DARK, rnd * 0.55)
@@ -43,7 +50,7 @@ function biomeColor(biome, h, rnd, out) {
       out.copy(C_ROCK_LIGHT).lerp(C_ROCK_DARK, 0.25 + rnd * 0.6)
       break
     case 'snow':
-      out.copy(C_SNOW).lerp(C_ROCK_LIGHT, 0.08 * rnd)
+      out.copy(C_SNOW).lerp(C_SNOW_SHADE, 0.2 + rnd * 0.35)
       break
     case 'grass':
     default:
@@ -54,7 +61,49 @@ function biomeColor(biome, h, rnd, out) {
 }
 
 export default function Terrain() {
-  const waterMat = useRef(null)
+  const waterTime = useRef(0)
+  const waterNormals = useMemo(() => {
+    const loader = new THREE.TextureLoader()
+    return loader.load('/textures/waternormals.jpg', (t) => {
+      t.wrapS = t.wrapT = THREE.RepeatWrapping
+    })
+  }, [])
+
+  // Real three.js Water: normal-mapped ripples, sun glints and distance fog.
+  const water = useMemo(() => {
+    const geo = new THREE.PlaneGeometry(SIZE, SIZE)
+    const mesh = new Water(geo, {
+      textureWidth: 512,
+      textureHeight: 512,
+      waterNormals,
+      sunDirection: new THREE.Vector3(0.5, 0.8, -0.35).normalize(),
+      sunColor: 0xfff2d6,
+      waterColor: 0x1f8fb5,
+      distortionScale: 2.2,
+      fog: true,
+    })
+    mesh.rotation.x = -Math.PI / 2
+    mesh.position.y = WATER_LEVEL
+
+    const uniforms = mesh.material.uniforms
+    uniforms.size.value = 6
+    uniforms.waterColor.value.set('#2aa7c9')
+    uniforms.alpha.value = 0.92
+    mesh.material.transparent = true
+
+    return mesh
+  }, [waterNormals])
+
+  // Dispose the imperatively built water mesh (and its reflection render
+  // target) when this component unmounts.
+  useEffect(() => {
+    return () => {
+      water.material.uniforms.mirrorSampler.value?.dispose()
+      water.material.dispose()
+      water.geometry.dispose()
+      waterNormals.dispose()
+    }
+  }, [water, waterNormals])
 
   // One mesh, one geometry, built once. Every vertex gets its height and colour
   // here so React never renders per-vertex elements.
@@ -68,6 +117,7 @@ export default function Terrain() {
     const rnd = seededRandom(0x5ee1)
     const color = new THREE.Color()
     const rock = new THREE.Color()
+    const patch = new THREE.Color()
 
     for (let i = 0; i < count; i++) {
       const x = position.getX(i)
@@ -78,21 +128,44 @@ export default function Terrain() {
       const biome = getBiome(x, z, h)
       biomeColor(biome, h, rnd(), color)
 
+      // Cheap sin/cos hash gives big soft patches so meadows aren't flat.
+      const n1 = Math.sin(x * 0.021) * Math.cos(z * 0.017)
+      const n2 = Math.sin((x + z) * 0.043 + 1.7) * 0.5
+      const patchT = clamp01(n1 * 0.6 + n2 * 0.4) // 0..1
+      if (biome === 'grass') {
+        patch.copy(C_GRASS_LUSH)
+        color.lerp(patch, patchT * 0.55)
+        if (patchT < 0.2) color.lerp(C_GRASS_DEEP, (0.2 - patchT) * 1.6)
+      } else if (biome === 'forest') {
+        patch.copy(C_GRASS_LUSH)
+        color.lerp(patch, patchT * 0.22)
+      }
+
       // Smooth rock blend as the terrain climbs into the mountain ring.
       const rockT = smoothstep(58, 84, h)
       if (rockT > 0) {
         rock.copy(C_ROCK_LIGHT).lerp(C_ROCK_DARK, 0.3 + rnd() * 0.55)
         color.lerp(rock, rockT)
+        // Cool bluish tint higher up the slopes.
+        color.lerp(C_ROCK_BLUE, rockT * smoothstep(68, 96, h) * 0.4)
       }
 
       // Smooth snow cap on the highest ridges and the Skyreach summit.
       const snowT = smoothstep(102, 124, h)
-      if (snowT > 0) color.lerp(C_SNOW, snowT)
+      if (snowT > 0) {
+        color.lerp(C_SNOW, snowT)
+        color.lerp(C_SNOW_SHADE, snowT * rnd() * 0.35)
+      }
 
       // Soft sandy shore where grass meets the waterline.
       if (h < WATER_LEVEL + 2.4 && biome !== 'water' && biome !== 'sand') {
         color.lerp(C_SAND, 1 - smoothstep(WATER_LEVEL + 0.3, WATER_LEVEL + 2.4, h))
       }
+
+      // Bright wet-sand band right at the waterline reads as shore foam.
+      const foamT = smoothstep(WATER_LEVEL - 0.9, WATER_LEVEL - 0.25, h) *
+        (1 - smoothstep(WATER_LEVEL + 0.4, WATER_LEVEL + 0.9, h))
+      if (foamT > 0) color.lerp(C_SHORE_FOAM, foamT * 0.85)
 
       colors[i * 3] = color.r
       colors[i * 3 + 1] = color.g
@@ -105,14 +178,10 @@ export default function Terrain() {
     return geo
   }, [])
 
-  // Subtle living-water shimmer — colour/emissive only, no extra geometry.
-  useFrame((state) => {
-    const mat = waterMat.current
-    if (!mat) return
-    const t = state.clock.elapsedTime
-    mat.emissiveIntensity = 0.07 + Math.sin(t * 0.8) * 0.035
-    mat.opacity = 0.73 + Math.sin(t * 0.55 + 1.3) * 0.035
-    mat.color.setHex(0x4fb3d9).offsetHSL(0, 0, Math.sin(t * 0.4) * 0.02)
+  useFrame((_, dt) => {
+    const uniforms = water.material.uniforms
+    waterTime.current += dt * 0.5
+    uniforms.time.value = waterTime.current
   })
 
   return (
@@ -122,28 +191,24 @@ export default function Terrain() {
         <mesh geometry={geometry} receiveShadow castShadow={false}>
           <meshStandardMaterial
             vertexColors
-            roughness={0.95}
+            roughness={1}
             metalness={0}
             flatShading={false}
+            onBeforeCompile={(shader) => {
+              // Soft anime wrap-light: lift the shadowed side instead of
+              // letting indirect light fall to near-black.
+              shader.fragmentShader = shader.fragmentShader.replace(
+                '#include <lights_fragment_end>',
+                `#include <lights_fragment_end>
+                reflectedLight.indirectDiffuse += diffuseColor.rgb * 0.18;`
+              )
+            }}
           />
         </mesh>
       </RigidBody>
 
-      {/* Water sheet covering the whole world. No collider. */}
-      <mesh rotation-x={-Math.PI / 2} position-y={WATER_LEVEL} receiveShadow={false}>
-        <planeGeometry args={[SIZE, SIZE, 1, 1]} />
-        <meshStandardMaterial
-          ref={waterMat}
-          color="#4fb3d9"
-          emissive="#2e7f9e"
-          emissiveIntensity={0.07}
-          transparent
-          opacity={0.75}
-          roughness={0.1}
-          metalness={0.1}
-          depthWrite={false}
-        />
-      </mesh>
+      {/* Real reflective/rippling water covering the whole world. No collider. */}
+      <primitive object={water} receiveShadow={false} />
 
       {/* Invisible walls just inside the world edge keep players in bounds. */}
       <RigidBody type="fixed" colliders={false} friction={1}>

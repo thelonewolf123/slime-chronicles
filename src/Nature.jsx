@@ -1,188 +1,404 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
+import { useGLTF } from '@react-three/drei'
 import { RigidBody, CuboidCollider, CylinderCollider, BallCollider } from '@react-three/rapier'
 import * as THREE from 'three'
 import { WORLD_HALF, WATER_LEVEL, LANDMARKS, getHeight, getBiome, seededRandom } from './worldgen'
 
 // ---------------------------------------------------------------------------
-// Nature: deterministic low-poly trees, grass, flowers, rocks, the Emberfall
-// village, the Skyreach Shrine and the Glimmer Pond decorations.
+// Nature: Quaternius stylised glTF nature (instanced), the Emberfall village,
+// the Skyreach Shrine and the Glimmer Pond decorations.
 // Everything is laid out once with seededRandom(777) and getHeight().
 // ---------------------------------------------------------------------------
 
 const RNG_SEED = 777
-const TREE_TARGET = 1800
-const GRASS_TARGET = 25000
-const FLOWER_TARGET = 3000
-const ROCK_TARGET = 400
-const RING_ROCK_TARGET = 50
+const TAU = Math.PI * 2
 
-const C_TRUNK = new THREE.Color('#7a5230')
-const C_CANOPY_A = new THREE.Color('#5cae3f')
-const C_CANOPY_B = new THREE.Color('#3f8f32')
-const C_PINE = new THREE.Color('#2f6b3a')
-const C_PINE_DARK = new THREE.Color('#24512d')
-const C_ROCK_A = new THREE.Color('#8d8d8d')
-const C_ROCK_B = new THREE.Color('#6e6e6e')
+const TREE_TARGET = 1600
+const BUSH_TARGET = 900
+const FERN_TARGET = 500
+const PLANT_TARGET = 400
+const FLOWER_TARGET = 1500
+const CLOVER_MUSHROOM_TARGET = 600
+const ROCK_TARGET = 350
+const PEBBLE_TARGET = 500
+const DEAD_TREE_TARGET = 40
+const TWISTED_TARGET = 12
+
+const MODEL_DIR = '/models/nature/'
+const modelUrl = (name) => `${MODEL_DIR}${name}.gltf`
+
+const COMMON_TREES = [
+  'CommonTree_1',
+  'CommonTree_2',
+  'CommonTree_3',
+  'CommonTree_4',
+  'CommonTree_5',
+]
+
+const PINES = ['Pine_1', 'Pine_2', 'Pine_3', 'Pine_4', 'Pine_5']
+
+const TWISTED = ['TwistedTree_1', 'TwistedTree_2', 'TwistedTree_3']
+const DEAD_TREES = ['DeadTree_1', 'DeadTree_2']
+const BUSHES = ['Bush_Common', 'Bush_Common_Flowers']
+const PLANTS = ['Plant_1_Big', 'Plant_7_Big']
+const FLOWER_GROUPS = ['Flower_3_Group', 'Flower_4_Group']
+const ROCKS = ['Rock_Medium_1', 'Rock_Medium_2', 'Rock_Medium_3']
+const PEBBLES = ['Pebble_Round_1', 'Pebble_Round_2', 'Pebble_Round_3']
+
+const NATURE_URLS = [
+  ...COMMON_TREES,
+  ...PINES,
+  ...TWISTED,
+  ...DEAD_TREES,
+  ...BUSHES,
+  'Fern_1',
+  ...PLANTS,
+  ...FLOWER_GROUPS,
+  'Clover_1',
+  'Mushroom_Common',
+  'Mushroom_Laetiporus',
+  ...ROCKS,
+  ...PEBBLES,
+].map(modelUrl)
+
 const C_WALL = new THREE.Color('#efe2c4')
 const C_ROOF = new THREE.Color('#b5523b')
 const C_STONE = new THREE.Color('#b9b3a6')
 
-const GRASS_GREENS = [
-  new THREE.Color('#6fbf4a'),
-  new THREE.Color('#559f38'),
-  new THREE.Color('#7fca55'),
-  new THREE.Color('#4c8f33'),
+const CLEARINGS = [
+  [LANDMARKS.spawn, 25],
+  [LANDMARKS.village, 50],
+  [LANDMARKS.shrine, 40],
+  [LANDMARKS.pond, 18],
 ]
 
-const FLOWER_COLORS = [
-  new THREE.Color('#f7f4ec'),
-  new THREE.Color('#f2a6c4'),
-  new THREE.Color('#f6d85a'),
-  new THREE.Color('#b08be8'),
-]
+function isClear(x, z) {
+  for (let i = 0; i < CLEARINGS.length; i++) {
+    const [at, r] = CLEARINGS[i]
+    if (Math.hypot(x - at[0], z - at[1]) < r) return false
+  }
+  return true
+}
 
 const dist2 = (x, z, [lx, lz]) => Math.hypot(x - lx, z - lz)
 
-function makeTreeLayout(rnd) {
-  const trees = []
-  const maxAttempts = 40000
+// ---------------------------------------------------------------------------
+// Instanced glTF: one instancedMesh per mesh-part of a model.
+// ---------------------------------------------------------------------------
+function InstancedGLTF({ url, items }) {
+  const { scene } = useGLTF(url)
 
-  for (let i = 0; i < maxAttempts && trees.length < TREE_TARGET; i++) {
-    const x = (rnd() * 2 - 1) * (WORLD_HALF - 20)
-    const z = (rnd() * 2 - 1) * (WORLD_HALF - 20)
+  const parts = useMemo(() => {
+    scene.updateMatrixWorld(true)
+    const out = []
 
-    // Keep landmarks clear.
-    if (dist2(x, z, LANDMARKS.spawn) < 25) continue
-    if (dist2(x, z, LANDMARKS.village) < 50) continue
-    if (dist2(x, z, LANDMARKS.shrine) < 40) continue
+    scene.traverse((obj) => {
+      if (!obj.isMesh || !obj.geometry) return
 
-    const h = getHeight(x, z)
-    const biome = getBiome(x, z, h)
-    if (biome !== 'forest' && biome !== 'grass') continue
-    if (biome === 'grass' && rnd() > 0.08) continue // sparse in open grass
+      const geometry = obj.geometry.clone().applyMatrix4(obj.matrixWorld)
+      const source = Array.isArray(obj.material) ? obj.material[0] : obj.material
+      if (!source) return
 
-    const pineChance = biome === 'forest' ? 0.55 : 0.25
-    const kind = rnd() < pineChance ? 'pine' : 'broadleaf'
-    const scale = 0.8 + rnd() * 0.8
-    const rot = rnd() * Math.PI * 2
-    const colorT = rnd()
+      const materialName = source.name || ''
+      const material = source
+      const hasAlphaMap =
+        !!material.map &&
+        (material.alphaTest > 0 ||
+          material.transparent ||
+          /leaves|flowers|grass|leaf/i.test(materialName))
 
-    trees.push({ x, z, y: h, scale, rot, kind, colorT })
-  }
+      if (hasAlphaMap) {
+        material.alphaTest = 0.5
+        material.transparent = false
+        material.side = THREE.DoubleSide
+      }
+      material.envMapIntensity = 0.6
+      material.needsUpdate = true
 
-  // Split once so each instanced part only walks the trees it needs.
-  const broadleaf = []
-  const pine = []
-  for (const t of trees) (t.kind === 'pine' ? pine : broadleaf).push(t)
+      out.push({ geometry, material })
+    })
 
-  // Only trees near the playable start / forest edge get physics colliders.
-  const colliderTrees = trees.filter(
-    (t) => Math.hypot(t.x, t.z) < 250 || dist2(t.x, t.z, LANDMARKS.forestEdge) < 60,
+    return out
+  }, [scene])
+
+  const meshRefs = useRef([])
+
+  useLayoutEffect(() => {
+    const dummy = new THREE.Object3D()
+    for (let p = 0; p < parts.length; p++) {
+      const mesh = meshRefs.current[p]
+      if (!mesh) continue
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i]
+        dummy.position.set(item.position[0], item.position[1], item.position[2])
+        dummy.rotation.set(0, item.rotationY || 0, 0)
+        dummy.scale.setScalar(item.scale ?? 1)
+        dummy.updateMatrix()
+        mesh.setMatrixAt(i, dummy.matrix)
+      }
+      mesh.count = items.length
+      mesh.instanceMatrix.needsUpdate = true
+    }
+  }, [parts, items])
+
+  if (!items.length) return null
+
+  return (
+    <group>
+      {parts.map((part, i) => (
+        <instancedMesh
+          key={i}
+          ref={(el) => {
+            meshRefs.current[i] = el
+          }}
+          args={[part.geometry, part.material, items.length]}
+          castShadow
+          receiveShadow
+          frustumCulled={false}
+        />
+      ))}
+    </group>
   )
-
-  return { trees, broadleaf, pine, colliderTrees }
 }
 
-function makeGrassLayout(rnd) {
-  const tufts = []
-  const flowers = []
-  const R = 300
+NATURE_URLS.forEach((url) => useGLTF.preload(url))
 
-  // Tufts: polar sampling keeps every attempt inside the 300u circle.
-  for (let i = 0; i < 130000 && tufts.length < GRASS_TARGET; i++) {
-    const a = rnd() * Math.PI * 2
-    const r = Math.sqrt(rnd()) * R
-    const x = Math.cos(a) * r
-    const z = Math.sin(a) * r
-    const h = getHeight(x, z)
-    const biome = getBiome(x, z, h)
-    if (biome !== 'grass' && biome !== 'forest') continue
-    if (h < WATER_LEVEL + 0.7) continue
+// ---------------------------------------------------------------------------
+// Placement
+// ---------------------------------------------------------------------------
+function buildNature(rnd) {
+  const buckets = new Map()
+  const treeColliders = []
+  const rockColliders = []
 
-    tufts.push({
-      x,
-      z,
-      y: h,
-      w: 0.8 + rnd() * 0.6,
-      height: 0.6 + rnd() * 0.5,
-      rot: rnd() * Math.PI * 2,
-      color: (rnd() * GRASS_GREENS.length) | 0,
-    })
+  const pick = (arr) => arr[(rnd() * arr.length) | 0]
+
+  const add = (name, x, y, z, rotationY, scale) => {
+    const url = modelUrl(name)
+    let list = buckets.get(url)
+    if (!list) buckets.set(url, (list = []))
+    list.push({ position: [x, y, z], rotationY, scale })
   }
 
-  for (let i = 0; i < 30000 && flowers.length < FLOWER_TARGET; i++) {
-    const a = rnd() * Math.PI * 2
-    const r = Math.sqrt(rnd()) * R
-    const x = Math.cos(a) * r
-    const z = Math.sin(a) * r
-    const h = getHeight(x, z)
-    const biome = getBiome(x, z, h)
-    if (biome !== 'grass' && biome !== 'forest') continue
-    if (h < WATER_LEVEL + 0.7) continue
+  const randWorld = () => [
+    (rnd() * 2 - 1) * (WORLD_HALF - 20),
+    (rnd() * 2 - 1) * (WORLD_HALF - 20),
+  ]
 
-    flowers.push({
-      x,
-      z,
-      y: h + 0.28,
-      scale: 0.8 + rnd() * 0.7,
-      color: (rnd() * FLOWER_COLORS.length) | 0,
-    })
+  const randDisc = (radius) => {
+    const a = rnd() * TAU
+    const r = Math.sqrt(rnd()) * radius
+    return [Math.cos(a) * r, Math.sin(a) * r]
   }
 
-  return { tufts, flowers }
-}
+  const nearForestEdge = (x, z) => dist2(x, z, LANDMARKS.forestEdge) < 80
 
-function makeRockLayout(rnd) {
-  const rocks = []
+  // --- Trees: dense forest, sparse open grass ------------------------------
+  let trees = 0
+  for (let i = 0; i < 70000 && trees < TREE_TARGET; i++) {
+    const [x, z] = randWorld()
+    if (!isClear(x, z)) continue
 
-  for (let i = 0; i < 8000 && rocks.length < ROCK_TARGET; i++) {
-    const x = (rnd() * 2 - 1) * (WORLD_HALF - 15)
-    const z = (rnd() * 2 - 1) * (WORLD_HALF - 15)
     const h = getHeight(x, z)
+    if (h < WATER_LEVEL + 1.4) continue
+
+    const biome = getBiome(x, z, h)
+    if (biome === 'grass') {
+      if (rnd() > 0.06) continue
+    } else if (biome !== 'forest') {
+      continue
+    }
+
+    const scale = 1.3 + rnd() * 0.9
+    const pineChance = h > 25 ? 0.7 : biome === 'forest' ? 0.45 : 0.32
+    const name = rnd() < pineChance ? pick(PINES) : pick(COMMON_TREES)
+
+    add(name, x, h - 0.1, z, rnd() * TAU, scale)
+    trees++
+
+    if (Math.hypot(x, z) < 300 || nearForestEdge(x, z)) {
+      treeColliders.push({ x, y: h, z, radius: 0.6 * scale })
+    }
+  }
+
+  // --- Twisted landmark giants --------------------------------------------
+  let twisted = 0
+  for (let i = 0; i < 8000 && twisted < TWISTED_TARGET; i++) {
+    const [x, z] = randDisc(350)
+    if (!isClear(x, z)) continue
+
+    const h = getHeight(x, z)
+    if (h < WATER_LEVEL + 1.4) continue
+
+    const biome = getBiome(x, z, h)
+    if (biome !== 'grass' && biome !== 'forest') continue
+
+    const scale = 1.0 + rnd() * 0.3
+    add(pick(TWISTED), x, h - 0.1, z, rnd() * TAU, scale)
+    twisted++
+
+    if (Math.hypot(x, z) < 300 || nearForestEdge(x, z)) {
+      treeColliders.push({ x, y: h, z, radius: 1.5 * scale })
+    }
+  }
+
+  // One guaranteed giant at the Whisperwood edge (offset from the landmark).
+  {
+    const x = LANDMARKS.forestEdge[0] - 25
+    const z = LANDMARKS.forestEdge[1] + 15
+    const h = getHeight(x, z)
+    add(pick(TWISTED), x, h - 0.1, z, rnd() * TAU, 1.2)
+    treeColliders.push({ x, y: h, z, radius: 1.5 * 1.2 })
+  }
+
+  // --- Bushes --------------------------------------------------------------
+  let bushes = 0
+  for (let i = 0; i < 30000 && bushes < BUSH_TARGET; i++) {
+    const [x, z] = randWorld()
+    if (!isClear(x, z)) continue
+
+    const h = getHeight(x, z)
+    if (h < WATER_LEVEL + 1.4) continue
+
+    const biome = getBiome(x, z, h)
+    if (biome !== 'grass' && biome !== 'forest') continue
+
+    add(rnd() < 0.5 ? 'Bush_Common' : 'Bush_Common_Flowers', x, h - 0.05, z, rnd() * TAU, 0.9 + rnd() * 0.7)
+    bushes++
+  }
+
+  // --- Ferns (forest floor) -----------------------------------------------
+  let ferns = 0
+  for (let i = 0; i < 20000 && ferns < FERN_TARGET; i++) {
+    const [x, z] = randWorld()
+    if (!isClear(x, z)) continue
+
+    const h = getHeight(x, z)
+    if (h < WATER_LEVEL + 1.4) continue
+    if (getBiome(x, z, h) !== 'forest') continue
+
+    add('Fern_1', x, h, z, rnd() * TAU, 0.3 + rnd() * 0.1)
+    ferns++
+  }
+
+  // --- Broad-leaf undergrowth plants --------------------------------------
+  let plants = 0
+  for (let i = 0; i < 16000 && plants < PLANT_TARGET; i++) {
+    const [x, z] = randWorld()
+    if (!isClear(x, z)) continue
+
+    const h = getHeight(x, z)
+    if (h < WATER_LEVEL + 1.4) continue
+
+    const biome = getBiome(x, z, h)
+    if (biome !== 'grass' && biome !== 'forest') continue
+
+    add(pick(PLANTS), x, h, z, rnd() * TAU, 0.45 + rnd() * 0.15)
+    plants++
+  }
+
+  // --- Flower groups: denser around spawn and Glimmer Pond ----------------
+  const [pondX, pondZ] = LANDMARKS.pond
+  const [spawnX, spawnZ] = LANDMARKS.spawn
+  let flowers = 0
+  for (let i = 0; i < 24000 && flowers < FLOWER_TARGET; i++) {
+    const [x, z] = randDisc(300)
+    if (!isClear(x, z)) continue
+
+    const h = getHeight(x, z)
+    if (h < WATER_LEVEL + 1.4) continue
+    if (getBiome(x, z, h) !== 'grass') continue
+
+    const dPond = Math.hypot(x - pondX, z - pondZ)
+    const dSpawn = Math.hypot(x - spawnX, z - spawnZ)
+    const keep = dPond < 45 ? 1 : dSpawn < 50 ? 0.85 : dPond < 90 ? 0.7 : 0.35
+    if (rnd() > keep) continue
+
+    add(pick(FLOWER_GROUPS), x, h, z, rnd() * TAU, 0.45 + rnd() * 0.15)
+    flowers++
+  }
+
+  // --- Clover + mushrooms (forest floor) ----------------------------------
+  let cloverMushrooms = 0
+  for (let i = 0; i < 20000 && cloverMushrooms < CLOVER_MUSHROOM_TARGET; i++) {
+    const [x, z] = randWorld()
+    if (!isClear(x, z)) continue
+
+    const h = getHeight(x, z)
+    if (h < WATER_LEVEL + 1.4) continue
+    if (getBiome(x, z, h) !== 'forest') continue
+
+    const roll = rnd()
+    const name = roll < 0.35 ? 'Clover_1' : roll < 0.7 ? 'Mushroom_Common' : 'Mushroom_Laetiporus'
+    add(name, x, h, z, rnd() * TAU, 0.8 + rnd() * 0.7)
+    cloverMushrooms++
+  }
+
+  // --- Rocks (larger on the rock biome) -----------------------------------
+  let rocks = 0
+  for (let i = 0; i < 14000 && rocks < ROCK_TARGET; i++) {
+    const [x, z] = randWorld()
+    if (!isClear(x, z)) continue
+
+    const h = getHeight(x, z)
+    if (h < WATER_LEVEL + 1.4) continue
+
     const biome = getBiome(x, z, h)
     if (biome !== 'grass' && biome !== 'rock') continue
 
-    const scale = 0.6 + rnd() * 2.4
-    rocks.push({
-      x,
-      z,
-      y: h + scale * 0.35,
-      scale,
-      rx: rnd() * 0.5,
-      ry: rnd() * Math.PI * 2,
-      rz: rnd() * 0.5,
-      colorT: rnd(),
-    })
+    const scale = biome === 'rock' ? 2 + rnd() * 2 : 0.6 + rnd() * 1.9
+    const y = h - scale * 0.15
+    add(pick(ROCKS), x, y, z, rnd() * TAU, scale)
+    rocks++
+
+    if (scale > 1.4 && Math.hypot(x, z) < 300) {
+      rockColliders.push({ x, y: y + scale * 0.7, z, radius: scale * 0.8 })
+    }
   }
 
-  // A handful of big boulders hugging the mountain ring.
-  for (let i = 0; i < RING_ROCK_TARGET; i++) {
-    const a = rnd() * Math.PI * 2
-    const r = 390 + rnd() * 165
-    const x = Math.cos(a) * r
-    const z = Math.sin(a) * r
+  // --- Pebbles -------------------------------------------------------------
+  let pebbles = 0
+  for (let i = 0; i < 18000 && pebbles < PEBBLE_TARGET; i++) {
+    const [x, z] = randWorld()
+    if (!isClear(x, z)) continue
+
     const h = getHeight(x, z)
-    const scale = 4 + rnd() * 3
-    rocks.push({
-      x,
-      z,
-      y: h + scale * 0.3,
-      scale,
-      rx: rnd() * 0.4,
-      ry: rnd() * Math.PI * 2,
-      rz: rnd() * 0.4,
-      colorT: rnd(),
-    })
+    if (h < WATER_LEVEL + 1.4) continue
+
+    const biome = getBiome(x, z, h)
+    if (biome !== 'grass' && biome !== 'rock') continue
+
+    const scale = 0.7 + rnd() * 1.2
+    add(pick(PEBBLES), x, h - scale * 0.05, z, rnd() * TAU, scale)
+    pebbles++
   }
 
-  const colliderRocks = rocks.filter(
-    (r) => r.scale > 1.5 && Math.hypot(r.x, r.z) < 300,
-  )
+  // --- Dead trees near the mountains --------------------------------------
+  let deadTrees = 0
+  for (let i = 0; i < 20000 && deadTrees < DEAD_TREE_TARGET; i++) {
+    const [x, z] = randWorld()
+    if (!isClear(x, z)) continue
 
-  return { rocks, colliderRocks }
+    const h = getHeight(x, z)
+    if (h < WATER_LEVEL + 1.4) continue
+    if (getBiome(x, z, h) !== 'rock') continue
+    if (Math.hypot(x, z) < 340 && h < 55) continue
+
+    add(pick(DEAD_TREES), x, h - 0.1, z, rnd() * TAU, 1.0 + rnd() * 0.6)
+    deadTrees++
+  }
+
+  const groups = []
+  for (const [url, items] of buckets) groups.push({ url, items })
+  groups.sort((a, b) => a.url.localeCompare(b.url))
+
+  return { groups, treeColliders, rockColliders }
 }
 
+// ---------------------------------------------------------------------------
+// Hand-built landmarks (village, shrine, pond)
+// ---------------------------------------------------------------------------
 function makeVillageLayout(rnd) {
   const [vx, vz] = LANDMARKS.village
   const houses = []
@@ -267,189 +483,21 @@ export default function Nature() {
   const rnd = useMemo(() => seededRandom(RNG_SEED), [])
 
   const layouts = useMemo(() => {
-    const trees = makeTreeLayout(rnd)
-    const grass = makeGrassLayout(rnd)
-    const rocks = makeRockLayout(rnd)
+    const nature = buildNature(rnd)
     const village = makeVillageLayout(rnd)
     const shrine = makeShrineLayout(rnd)
     const lilies = makePondLayout(rnd)
-    return { ...trees, ...grass, ...rocks, village, shrine, lilies }
+    return { ...nature, village, shrine, lilies }
   }, [rnd])
 
-  const { broadleaf, pine, colliderTrees, tufts, flowers, rocks, colliderRocks } = layouts
+  const { groups, treeColliders, rockColliders } = layouts
   const { houses, campfire, fence } = layouts.village
   const { summitY, pillars } = layouts.shrine
   const lilies = layouts.lilies
 
-  const trunkRef = useRef(null)
-  const canopyRef = useRef(null)
-  const pineTrunkRef = useRef(null)
-  const pineConeLowRef = useRef(null)
-  const pineConeHighRef = useRef(null)
-  const grassRef = useRef(null)
-  const flowerRef = useRef(null)
-  const rockRef = useRef(null)
   const fenceRef = useRef(null)
   const crystalRef = useRef(null)
-
-  const windUniform = useRef({ value: 0 })
-
-  // Grass material with a small, self-contained wind vertex offset.
-  const grassMaterial = useMemo(() => {
-    const mat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      roughness: 1,
-      metalness: 0,
-      side: THREE.DoubleSide,
-    })
-    mat.onBeforeCompile = (shader) => {
-      shader.uniforms.uNatureTime = windUniform.current
-      shader.vertexShader = shader.vertexShader.replace(
-        '#include <common>',
-        '#include <common>\nuniform float uNatureTime;',
-      )
-      shader.vertexShader = shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        #ifdef USE_INSTANCING
-          float windPhase = instanceMatrix[3].x * 0.21 + instanceMatrix[3].z * 0.17;
-          float windBend = max(transformed.y + 0.5, 0.0);
-          transformed.x += sin(uNatureTime * 1.5 + windPhase) * windBend * 0.18;
-          transformed.z += cos(uNatureTime * 1.1 + windPhase * 1.3) * windBend * 0.12;
-        #endif`,
-      )
-    }
-    mat.customProgramCacheKey = () => 'nature-grass-wind'
-    return mat
-  }, [])
-
   const dummy = useMemo(() => new THREE.Object3D(), [])
-  const color = useMemo(() => new THREE.Color(), [])
-
-  // -------------------------------------------------------------------------
-  // Instancing helpers
-  // -------------------------------------------------------------------------
-  useLayoutEffect(() => {
-    const mesh = trunkRef.current
-    if (!mesh) return
-    for (let i = 0; i < broadleaf.length; i++) {
-      const t = broadleaf[i]
-      dummy.position.set(t.x, t.y + 2 * t.scale, t.z)
-      dummy.rotation.set(0, t.rot, 0)
-      dummy.scale.setScalar(t.scale)
-      dummy.updateMatrix()
-      mesh.setMatrixAt(i, dummy.matrix)
-    }
-    mesh.instanceMatrix.needsUpdate = true
-  }, [broadleaf, dummy])
-
-  useLayoutEffect(() => {
-    const mesh = canopyRef.current
-    if (!mesh) return
-    for (let i = 0; i < broadleaf.length; i++) {
-      const t = broadleaf[i]
-      const spread = t.scale * (0.92 + t.colorT * 0.18)
-      dummy.position.set(t.x, t.y + 4.3 * t.scale, t.z)
-      dummy.rotation.set(0, t.rot * 1.7, 0)
-      dummy.scale.set(spread, spread * 0.94, spread)
-      dummy.updateMatrix()
-      mesh.setMatrixAt(i, dummy.matrix)
-      color.copy(C_CANOPY_A).lerp(C_CANOPY_B, t.colorT)
-      mesh.setColorAt(i, color)
-    }
-    mesh.instanceMatrix.needsUpdate = true
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-  }, [broadleaf, dummy, color])
-
-  useLayoutEffect(() => {
-    const mesh = pineTrunkRef.current
-    if (!mesh) return
-    for (let i = 0; i < pine.length; i++) {
-      const t = pine[i]
-      dummy.position.set(t.x, t.y + 1.5 * t.scale, t.z)
-      dummy.rotation.set(0, t.rot, 0)
-      dummy.scale.setScalar(t.scale)
-      dummy.updateMatrix()
-      mesh.setMatrixAt(i, dummy.matrix)
-    }
-    mesh.instanceMatrix.needsUpdate = true
-  }, [pine, dummy])
-
-  const fillPineCones = (ref, localY, radiusScale, heightScale) => {
-    const mesh = ref.current
-    if (!mesh) return
-    for (let i = 0; i < pine.length; i++) {
-      const t = pine[i]
-      dummy.position.set(t.x, t.y + localY * t.scale, t.z)
-      dummy.rotation.set(0, t.rot, 0)
-      dummy.scale.set(t.scale * radiusScale, t.scale * heightScale, t.scale * radiusScale)
-      dummy.updateMatrix()
-      mesh.setMatrixAt(i, dummy.matrix)
-      color.copy(C_PINE).lerp(C_PINE_DARK, t.colorT * 0.6)
-      mesh.setColorAt(i, color)
-    }
-    mesh.instanceMatrix.needsUpdate = true
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-  }
-
-  useLayoutEffect(() => {
-    fillPineCones(pineConeLowRef, 3, 1, 1)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pine, dummy, color])
-
-  useLayoutEffect(() => {
-    fillPineCones(pineConeHighRef, 4.7, 0.72, 0.87)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pine, dummy, color])
-
-  useLayoutEffect(() => {
-    const mesh = grassRef.current
-    if (!mesh) return
-    for (let i = 0; i < tufts.length; i++) {
-      const t = tufts[i]
-      dummy.position.set(t.x, t.y + t.height * 0.5, t.z)
-      dummy.rotation.set(0, t.rot, 0)
-      dummy.scale.set(t.w, t.height, t.w)
-      dummy.updateMatrix()
-      mesh.setMatrixAt(i, dummy.matrix)
-      mesh.setColorAt(i, GRASS_GREENS[t.color])
-    }
-    mesh.instanceMatrix.needsUpdate = true
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-  }, [tufts, dummy])
-
-  useLayoutEffect(() => {
-    const mesh = flowerRef.current
-    if (!mesh) return
-    for (let i = 0; i < flowers.length; i++) {
-      const t = flowers[i]
-      dummy.position.set(t.x, t.y, t.z)
-      dummy.rotation.set(0, 0, 0)
-      dummy.scale.setScalar(t.scale)
-      dummy.updateMatrix()
-      mesh.setMatrixAt(i, dummy.matrix)
-      mesh.setColorAt(i, FLOWER_COLORS[t.color])
-    }
-    mesh.instanceMatrix.needsUpdate = true
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-  }, [flowers, dummy])
-
-  useLayoutEffect(() => {
-    const mesh = rockRef.current
-    if (!mesh) return
-    for (let i = 0; i < rocks.length; i++) {
-      const r = rocks[i]
-      dummy.position.set(r.x, r.y, r.z)
-      dummy.rotation.set(r.rx, r.ry, r.rz)
-      dummy.scale.set(r.scale * 0.95, r.scale * 0.82, r.scale * 1.05)
-      dummy.updateMatrix()
-      mesh.setMatrixAt(i, dummy.matrix)
-      color.copy(C_ROCK_A).lerp(C_ROCK_B, r.colorT)
-      mesh.setColorAt(i, color)
-    }
-    mesh.instanceMatrix.needsUpdate = true
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-  }, [rocks, dummy, color])
 
   useLayoutEffect(() => {
     const mesh = fenceRef.current
@@ -470,7 +518,6 @@ export default function Nature() {
   // -------------------------------------------------------------------------
   useFrame((state) => {
     const t = state.clock.elapsedTime
-    windUniform.current.value = t
 
     const crystal = crystalRef.current
     if (crystal) {
@@ -483,119 +530,23 @@ export default function Nature() {
   return (
     <group>
       {/* ---------------------------------------------------------------- */}
-      {/* Broadleaf trees                                                    */}
+      {/* Instanced glTF nature                                              */}
       {/* ---------------------------------------------------------------- */}
-      <instancedMesh
-        ref={trunkRef}
-        args={[undefined, undefined, broadleaf.length]}
-        castShadow
-        receiveShadow
-        frustumCulled={false}
-      >
-        <cylinderGeometry args={[0.34, 0.52, 4, 6]} />
-        <meshStandardMaterial color={C_TRUNK} roughness={0.95} metalness={0} flatShading />
-      </instancedMesh>
+      {groups.map((g) => (
+        <InstancedGLTF key={g.url} url={g.url} items={g.items} />
+      ))}
 
-      <instancedMesh
-        ref={canopyRef}
-        args={[undefined, undefined, broadleaf.length]}
-        castShadow
-        receiveShadow
-        frustumCulled={false}
-      >
-        <icosahedronGeometry args={[2.4, 1]} />
-        <meshStandardMaterial color="#ffffff" roughness={0.9} metalness={0} flatShading />
-      </instancedMesh>
-
-      {/* ---------------------------------------------------------------- */}
-      {/* Pine trees                                                         */}
-      {/* ---------------------------------------------------------------- */}
-      <instancedMesh
-        ref={pineTrunkRef}
-        args={[undefined, undefined, pine.length]}
-        castShadow
-        receiveShadow
-        frustumCulled={false}
-      >
-        <cylinderGeometry args={[0.28, 0.42, 3, 5]} />
-        <meshStandardMaterial color={C_TRUNK} roughness={0.95} metalness={0} flatShading />
-      </instancedMesh>
-
-      <instancedMesh
-        ref={pineConeLowRef}
-        args={[undefined, undefined, pine.length]}
-        castShadow
-        receiveShadow
-        frustumCulled={false}
-      >
-        <coneGeometry args={[2, 3, 7]} />
-        <meshStandardMaterial color="#ffffff" roughness={0.9} metalness={0} flatShading />
-      </instancedMesh>
-
-      <instancedMesh
-        ref={pineConeHighRef}
-        args={[undefined, undefined, pine.length]}
-        castShadow
-        receiveShadow
-        frustumCulled={false}
-      >
-        <coneGeometry args={[1.5, 2.6, 7]} />
-        <meshStandardMaterial color="#ffffff" roughness={0.9} metalness={0} flatShading />
-      </instancedMesh>
-
-      {/* Tree colliders — a single fixed body for the whole forest. */}
+      {/* Tree + rock colliders — one fixed body for all nature props. */}
       <RigidBody type="fixed" colliders={false} friction={1}>
-        {colliderTrees.map((t, i) => (
+        {treeColliders.map((t, i) => (
           <CylinderCollider
             key={`tree-col-${i}`}
-            args={[3, 0.5]}
-            position={[t.x, t.y + 3, t.z]}
+            args={[4, t.radius]}
+            position={[t.x, t.y + 4, t.z]}
           />
         ))}
-      </RigidBody>
-
-      {/* ---------------------------------------------------------------- */}
-      {/* Grass + flowers                                                    */}
-      {/* ---------------------------------------------------------------- */}
-      <instancedMesh
-        ref={grassRef}
-        args={[undefined, undefined, tufts.length]}
-        material={grassMaterial}
-        frustumCulled={false}
-      >
-        <coneGeometry args={[0.09, 1, 3, 1, true]} />
-      </instancedMesh>
-
-      <instancedMesh
-        ref={flowerRef}
-        args={[undefined, undefined, flowers.length]}
-        frustumCulled={false}
-      >
-        <icosahedronGeometry args={[0.15, 0]} />
-        <meshStandardMaterial color="#ffffff" roughness={0.7} metalness={0} flatShading />
-      </instancedMesh>
-
-      {/* ---------------------------------------------------------------- */}
-      {/* Rocks                                                              */}
-      {/* ---------------------------------------------------------------- */}
-      <instancedMesh
-        ref={rockRef}
-        args={[undefined, undefined, rocks.length]}
-        castShadow
-        receiveShadow
-        frustumCulled={false}
-      >
-        <dodecahedronGeometry args={[1, 0]} />
-        <meshStandardMaterial color="#ffffff" roughness={0.95} metalness={0.02} flatShading />
-      </instancedMesh>
-
-      <RigidBody type="fixed" colliders={false} friction={1}>
-        {colliderRocks.map((r, i) => (
-          <BallCollider
-            key={`rock-col-${i}`}
-            args={[r.scale * 0.8]}
-            position={[r.x, r.y, r.z]}
-          />
+        {rockColliders.map((r, i) => (
+          <BallCollider key={`rock-col-${i}`} args={[r.radius]} position={[r.x, r.y, r.z]} />
         ))}
       </RigidBody>
 
