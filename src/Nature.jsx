@@ -83,6 +83,37 @@ function isClear(x, z) {
 
 const dist2 = (x, z, [lx, lz]) => Math.hypot(x - lx, z - lz)
 
+// Alpha-cut textures store black RGB in their transparent pixels. Mipmapping
+// averages that black into the leaves, so distant foliage turns near-black.
+// Fix once per texture: repaint transparent pixels with the average opaque colour.
+const bleedFixed = new WeakSet()
+function fixAlphaBleed(texture) {
+  if (!texture || bleedFixed.has(texture) || !texture.image) return
+  bleedFixed.add(texture)
+  const img = texture.image
+  const w = img.width, h = img.height
+  if (!w || !h) return
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  ctx.drawImage(img, 0, 0)
+  const data = ctx.getImageData(0, 0, w, h)
+  const px = data.data
+  let r = 0, g = 0, b = 0, n = 0
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3] > 200) { r += px[i]; g += px[i + 1]; b += px[i + 2]; n++ }
+  }
+  if (!n) return
+  r = (r / n) | 0; g = (g / n) | 0; b = (b / n) | 0
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3] < 128) { px[i] = r; px[i + 1] = g; px[i + 2] = b }
+  }
+  ctx.putImageData(data, 0, 0)
+  texture.image = canvas
+  texture.needsUpdate = true
+}
+
 // ---------------------------------------------------------------------------
 // Instanced glTF: one instancedMesh per mesh-part of a model.
 // ---------------------------------------------------------------------------
@@ -114,6 +145,23 @@ function InstancedGLTF({ url, items }) {
         material.side = THREE.DoubleSide
       }
       material.envMapIntensity = 0.6
+      // Quaternius COLOR_0 holds wind/AO masks for their engine shader, not albedo:
+      // multiplying it in turns foliage near-black.
+      material.vertexColors = false
+      if (material.alphaTest > 0 || /leaves|leaf|flowers|grass|bark/i.test(materialName)) fixAlphaBleed(material.map)
+      // Bark textures carry alpha-cut branch cards: without alphaTest they render as black quads
+      if (/bark/i.test(materialName) && material.map) {
+        material.alphaTest = 0.5
+        material.transparent = false
+        material.side = THREE.DoubleSide
+      }
+      if (/leaves|leaf|flowers|grass/i.test(materialName) && material.map) {
+        // Soft anime translucency: let foliage glow faintly with its own texture
+        material.emissive = new THREE.Color('#ffffff')
+        material.emissiveMap = material.map
+        material.emissiveIntensity = 0.42
+        material.roughness = 0.9
+      }
       material.needsUpdate = true
 
       out.push({ geometry, material })

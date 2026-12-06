@@ -11,7 +11,7 @@ import { shared } from './store'
 // floating pollen/firefly sparkles for the lush anime look.
 // ---------------------------------------------------------------------------
 
-const CLOUD_COUNT = 10
+const CLOUD_COUNT = 16
 const CLOUD_SEED = 4242
 
 function makeCloudLayout() {
@@ -25,14 +25,14 @@ function makeCloudLayout() {
     const x = Math.cos(angle) * radius
     const z = Math.sin(angle) * radius
     const y = 160 + rnd() * 60
-    const scale = 26 + rnd() * 22
+    const scale = 2.2 + rnd() * 1.6
 
     clouds.push({
       key: `cloud-${i}`,
       seed: Math.floor(rnd() * 10000) + 1,
       position: [x, y, z],
       scale,
-      volume: 30 + rnd() * 30,
+      volume: 10 + rnd() * 8,
       speed: 0.1,
     })
   }
@@ -85,10 +85,10 @@ export default function Atmosphere() {
         mieCoefficient={0.004}
         mieDirectionalG={0.85}
       />
-      <fog attach="fog" args={['#cfe6f5', 140, 950]} />
+      <fog attach="fog" args={['#d6ecfa', 220, 1100]} />
 
-      <hemisphereLight args={['#e3f3ff', '#6f9c4f', 0.85]} />
-      <ambientLight intensity={0.15} />
+      <hemisphereLight args={['#eaf6ff', '#8fbf6a', 1.45]} />
+      <ambientLight intensity={0.35} />
 
       <directionalLight
         ref={sunRef}
@@ -109,14 +109,14 @@ export default function Atmosphere() {
       <primitive object={sunTarget} />
 
       <group ref={cloudsRef}>
-        <Clouds material={THREE.MeshLambertMaterial} limit={400}>
+        <Clouds material={THREE.MeshBasicMaterial} limit={400}>
           {cloudLayout.map((c) => (
             <Cloud
               key={c.key}
               seed={c.seed}
               position={c.position}
               scale={c.scale}
-              bounds={[40, 8, 40]}
+              bounds={[30, 5, 22]}
               volume={c.volume}
               color="#ffffff"
               opacity={0.9}

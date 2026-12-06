@@ -2,7 +2,6 @@ import {
   EffectComposer,
   SMAA,
   Bloom,
-  HueSaturation,
   BrightnessContrast,
   ToneMapping,
   Vignette,
@@ -11,7 +10,8 @@ import { ToneMappingMode } from 'postprocessing'
 
 // ---------------------------------------------------------------------------
 // Effects: soft anime-style post stack. Bloom lifts the sunlit highlights,
-// a touch of saturation/contrast keeps the palette lush, ACES tone mapping
+// a touch of contrast keeps the palette crisp (HueSaturation is avoided: it
+// pushes saturated greens negative, which turns foliage pixels black), ACES tone mapping
 // rolls off the sky, and a gentle vignette focuses the frame.
 // ---------------------------------------------------------------------------
 export default function Effects() {
@@ -24,7 +24,6 @@ export default function Effects() {
         luminanceSmoothing={0.2}
         intensity={0.9}
       />
-      <HueSaturation saturation={0.12} />
       <BrightnessContrast contrast={0.06} />
       <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
       <Vignette offset={0.25} darkness={0.45} />
