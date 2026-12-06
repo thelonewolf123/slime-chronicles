@@ -23,7 +23,7 @@ export const SKILLS = {
 export const ENEMIES = {
   mossback: { name: 'Mossback Boar', hp: 50, damage: 8, speed: 5, weakness: 'fire', color: '#6f8f3a' },
   thornwolf: { name: 'Thornwolf', hp: 70, damage: 12, speed: 8, weakness: 'fire', color: '#4b3b5c' },
-  warden: { name: 'Hollow Stone Warden', hp: 900, damage: 25, speed: 3.5, weakness: 'water', color: '#7a7f8c', boss: true },
+  warden: { name: 'Hollow Stone Warden', hp: 1800, damage: 30, speed: 3.5, weakness: 'water', color: '#7a7f8c', boss: true },
 }
 
 export const CHAPTER = {
