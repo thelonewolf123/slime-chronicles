@@ -28,3 +28,6 @@ export const shared = {
   followYaw: 0,                       // heading of followed entity (radians)
   cars: new Map(),                    // id -> RapierRigidBody (registered by Cars)
 }
+
+// Dev-only handle for debugging in the browser console
+if (import.meta.env.DEV) window.__game = { shared, useGame }

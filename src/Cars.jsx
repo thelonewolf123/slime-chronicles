@@ -302,7 +302,7 @@ function CarController({ getKeys }) {
 
     if (state.mode === 'foot') {
       let nearestId = null
-      let nearestDist = 4.5
+      let nearestDist = 6
       for (const [id, rb] of shared.cars) {
         const t = rb.translation()
         _tmp.set(t.x, t.y, t.z)
