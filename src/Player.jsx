@@ -90,6 +90,7 @@ export default function Player() {
 
     // --- respawn -----------------------------------------------------------
     if (shared.respawnRequested || pos.y < -30) {
+      if (shared.savedPos) { respawnPoint.set(shared.savedPos[0], shared.savedPos[1] + 0.5, shared.savedPos[2]); shared.savedPos = null }
       body.setTranslation(respawnPoint, true)
       body.setLinvel({ x: 0, y: 0, z: 0 }, true)
       shared.respawnRequested = false

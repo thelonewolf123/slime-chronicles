@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useGame } from './store'
+import { hasSave } from './save'
 import { QUESTS, SKILLS, chapterAt } from './story/index'
 
 // ---------------------------------------------------------------------------
@@ -72,6 +73,7 @@ function barFillStyle(ratio) {
 
 function TitleScreen() {
   const chapter = chapterAt(useGame((s) => s.questIndex))
+  const [saved] = useState(() => hasSave())
   return (
     <div
       style={{
@@ -107,24 +109,62 @@ function TitleScreen() {
           {chapter.title}
         </div>
 
-        <button
-          onClick={() => useGame.getState().startGame()}
-          style={{
-            marginTop: 34,
-            padding: '14px 58px',
-            fontFamily: 'Georgia, serif',
-            fontSize: 20,
-            letterSpacing: 3,
-            color: '#1b1a14',
-            background: 'linear-gradient(180deg, #f4dda2, #e8c46a)',
-            border: '1px solid rgba(255,244,214,0.8)',
-            borderRadius: 999,
-            cursor: 'pointer',
-            animation: 'hudGlow 2.8s ease-in-out infinite',
-          }}
-        >
-          Begin
-        </button>
+        {saved ? (
+          <div style={{ marginTop: 34, display: 'flex', gap: 16, justifyContent: 'center' }}>
+            <button
+              onClick={() => useGame.getState().continueGame()}
+              style={{
+                padding: '14px 58px',
+                fontFamily: 'Georgia, serif',
+                fontSize: 20,
+                letterSpacing: 3,
+                color: '#1b1a14',
+                background: 'linear-gradient(180deg, #f4dda2, #e8c46a)',
+                border: '1px solid rgba(255,244,214,0.8)',
+                borderRadius: 999,
+                cursor: 'pointer',
+                animation: 'hudGlow 2.8s ease-in-out infinite',
+              }}
+            >
+              Continue
+            </button>
+            <button
+              onClick={() => useGame.getState().startGame()}
+              style={{
+                padding: '14px 58px',
+                fontFamily: 'Georgia, serif',
+                fontSize: 20,
+                letterSpacing: 3,
+                color: CREAM,
+                background: 'transparent',
+                border: BORDER,
+                borderRadius: 999,
+                cursor: 'pointer',
+              }}
+            >
+              New Game
+            </button>
+          </div>
+        ) : (
+          <button
+            onClick={() => useGame.getState().startGame()}
+            style={{
+              marginTop: 34,
+              padding: '14px 58px',
+              fontFamily: 'Georgia, serif',
+              fontSize: 20,
+              letterSpacing: 3,
+              color: '#1b1a14',
+              background: 'linear-gradient(180deg, #f4dda2, #e8c46a)',
+              border: '1px solid rgba(255,244,214,0.8)',
+              borderRadius: 999,
+              cursor: 'pointer',
+              animation: 'hudGlow 2.8s ease-in-out infinite',
+            }}
+          >
+            Begin
+          </button>
+        )}
 
         <div
           style={{

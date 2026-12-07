@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { Vector3 } from 'three'
 import { QUESTS } from './story/index'
+import { readSave, writeSave, clearSave } from './save'
 
 // ---------------------------------------------------------------------------
 // Reactive game state (UI, story, stats). Read in frame loops with
@@ -22,8 +23,50 @@ export const useGame = create((set, get) => ({
 
   // --- lifecycle ---------------------------------------------------------
   startGame: () => {
+    clearSave()
     set({ phase: 'playing' })
     get().openDialogue(QUESTS[0].intro)
+  },
+
+  // --- persistence -------------------------------------------------------
+  saveGame: () => {
+    const phase = get().phase
+    if (phase !== 'playing' && phase !== 'chapterEnd') return
+    writeSave({
+      hp: get().hp,
+      maxHp: get().maxHp,
+      mana: get().mana,
+      maxMana: get().maxMana,
+      skills: get().skills,
+      questIndex: get().questIndex,
+      questProgress: get().questProgress,
+      phase: phase === 'chapterEnd' ? 'chapterEnd' : 'playing',
+      endedChapterIndex: phase === 'chapterEnd' ? get().questIndex - 1 : null,
+      pos: [shared.playerPos.x, shared.playerPos.y, shared.playerPos.z],
+    })
+  },
+  continueGame: () => {
+    const data = readSave()
+    if (!data) { get().startGame(); return }
+    set({
+      hp: data.hp,
+      maxHp: data.maxHp,
+      mana: data.mana,
+      maxMana: data.maxMana,
+      skills: { ...get().skills, ...data.skills },
+      questIndex: data.questIndex,
+      questProgress: data.questProgress,
+    })
+    shared.savedPos = data.pos ?? null
+    shared.respawnRequested = true
+    if (data.phase === 'chapterEnd' && QUESTS[data.endedChapterIndex]) {
+      set({ phase: 'chapterEnd', endedChapter: QUESTS[data.endedChapterIndex].chapter })
+    } else {
+      set({ phase: 'playing' })
+      const quest = get().currentQuest()
+      if (quest) get().showToast(`Quest: ${quest.title}`)
+      else get().showToast('Welcome back')
+    }
   },
 
   // --- dialogue ----------------------------------------------------------
@@ -74,9 +117,11 @@ export const useGame = create((set, get) => ({
       // End of a chapter (or of the whole story): show the chapter screen.
       if (!nextQuest || nextQuest.chapter !== q.chapter) {
         set({ phase: 'chapterEnd', endedChapter: q.chapter, questIndex: next, questProgress: 0 })
+        get().saveGame()
         return
       }
       set({ questIndex: next, questProgress: 0 })
+      get().saveGame()
       get().showToast(`New quest: ${nextQuest.title}`)
       get().openDialogue(nextQuest.intro)
     })
@@ -87,6 +132,7 @@ export const useGame = create((set, get) => ({
     const q = QUESTS[get().questIndex]
     if (!q) return
     set({ phase: 'playing', endedChapter: null })
+    get().saveGame()
     get().showToast(`Chapter ${q.chapter.number}: ${q.chapter.title}`)
     get().openDialogue(q.intro)
   },
@@ -130,6 +176,7 @@ export const shared = {
   playerFacing: 0,            // radians, yaw the slime faces
   playerGrounded: false,
   respawnRequested: false,    // Player.jsx teleports to last checkpoint and clears it
+  savedPos: null,             // [x, y, z] restored from a save, or null
   camYaw: 0,                  // set by CameraRig from mouse; 0 looks toward +z
   camPitch: 0.35,
   // Enemies register here: id -> { kind, position: Vector3, radius, alive, takeDamage(amount, element) }
@@ -139,3 +186,9 @@ export const shared = {
 }
 
 if (import.meta.env.DEV) window.__game = { shared, useGame }
+
+// Autosave every 15s and whenever the page is about to unload.
+if (typeof window !== 'undefined') {
+  setInterval(() => useGame.getState().saveGame(), 15000)
+  window.addEventListener('beforeunload', () => useGame.getState().saveGame())
+}

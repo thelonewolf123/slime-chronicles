@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { shared, useGame } from './store'
+import { hasSave } from './save'
 
 // ---------------------------------------------------------------------------
 // Standard-mapping gamepad support (Xbox / PlayStation).
@@ -190,7 +191,7 @@ export default function GamepadInput() {
     const action = buttonDown(buttons[0]) || buttonDown(buttons[9])
     if (action && !actionPrev.current) {
       const state = useGame.getState()
-      if (state.phase === 'title') state.startGame()
+      if (state.phase === 'title') { if (hasSave()) state.continueGame(); else state.startGame() }
       else if (state.phase === 'dead') state.respawn()
       else if (state.phase === 'chapterEnd') state.continueStory()
     }
