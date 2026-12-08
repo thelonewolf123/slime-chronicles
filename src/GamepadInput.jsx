@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { shared, useGame } from './store'
 import { hasSave } from './save'
+import { padFamily } from './inputHints'
 
 // ---------------------------------------------------------------------------
 // Standard-mapping gamepad support (Xbox / PlayStation).
@@ -20,6 +21,7 @@ const KEY_FOR_CODE = {
   KeyE: 'e',
   KeyQ: 'q',
   KeyR: 'r',
+  KeyK: 'k',
   Enter: 'Enter',
   KeyW: 'w',
   KeyS: 's',
@@ -39,6 +41,7 @@ const BUTTON_MAP = [
   { code: 'KeyQ', buttons: [4, 6] },    // LB / LT       burst
   { code: 'Enter', buttons: [9] },      // Start/Options
   { code: 'KeyR', buttons: [8] },       // Back/View     cycle form
+  { code: 'KeyK', buttons: [11] },      // R3  kingdom panel
 ]
 
 // D-pad -> digital movement keys.
@@ -98,6 +101,24 @@ export default function GamepadInput() {
     }
   }, [])
 
+  // Keyboard / mouse use switches the HUD back to keyboard labels.
+  useEffect(() => {
+    const toKeyboard = () => useGame.getState().setInput('keyboard', useGame.getState().padFamily)
+    const onKeyDown = (e) => { if (e.isTrusted) toKeyboard() }
+    const onMouseDown = () => toKeyboard()
+    const onMouseMove = (e) => {
+      if (Math.abs(e.movementX) + Math.abs(e.movementY) > 4) toKeyboard()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('mousedown', onMouseDown)
+    window.addEventListener('mousemove', onMouseMove)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('mousedown', onMouseDown)
+      window.removeEventListener('mousemove', onMouseMove)
+    }
+  }, [])
+
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.1)
     let gamepads = null
@@ -128,12 +149,14 @@ export default function GamepadInput() {
       shared.pad.moveX = 0
       shared.pad.moveY = 0
       actionPrev.current = false
+      if (hadPad.current) useGame.getState().setInput('keyboard', useGame.getState().padFamily)
       hadPad.current = false
       return
     }
 
     if (!hadPad.current) {
       hadPad.current = true
+      useGame.getState().setInput('gamepad', padFamily(pad.id))
       if (!announced.current) {
         announced.current = true
         useGame.getState().showToast('Controller connected')
@@ -142,6 +165,11 @@ export default function GamepadInput() {
 
     const buttons = pad.buttons ?? []
     const axes = pad.axes ?? []
+
+    // Any real input counts as "controller in use" (setInput no-ops if unchanged).
+    if (buttons.some(buttonDown) || axes.some((a) => Math.abs(a) > 0.5)) {
+      useGame.getState().setInput('gamepad', padFamily(pad.id))
+    }
 
     // --- buttons -----------------------------------------------------------
     for (const { code, buttons: indices } of BUTTON_MAP) {

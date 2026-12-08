@@ -18,6 +18,8 @@ export const useGame = create((set, get) => ({
   questProgress: 0,
   dialogue: null,          // { lines: [{speaker,text}], index, onDone }
   toast: '',               // short message at screen centre
+  inputMode: 'keyboard',   // 'keyboard' | 'gamepad'
+  padFamily: 'xbox',       // 'xbox' | 'playstation'
   interactHint: '',        // e.g. "F  Devour Glowmoss"
   boss: null,              // { name, hp, maxHp } while a boss is active
   forms: { slime: true },  // unlocked form keys
@@ -233,6 +235,10 @@ export const useGame = create((set, get) => ({
     set({ _toastTimer: setTimeout(() => set({ toast: '' }), 2600) })
   },
   setInteractHint: (interactHint) => { if (get().interactHint !== interactHint) set({ interactHint }) },
+  setInput: (inputMode, padFamily) => {
+    if (get().inputMode === inputMode && get().padFamily === padFamily) return
+    set({ inputMode, padFamily })
+  },
   setCooldowns: (cooldowns) => set({ cooldowns }),
   setBoss: (boss) => set({ boss }),
 }))

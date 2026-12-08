@@ -3,6 +3,7 @@ import { useGame } from './store'
 import { hasSave } from './save'
 import { QUESTS, SKILLS, chapterAt, FORMS, FORM_ORDER, BUILDINGS, BUILDING_ORDER, KINGDOM, RESOURCES } from './story/index'
 import { plotOpen } from './Kingdom'
+import { labelsFor, localize } from './inputHints'
 
 // ---------------------------------------------------------------------------
 // Genshin-inspired DOM overlay. All panels are inline-styled; the <style> tag
@@ -32,18 +33,20 @@ const PANEL = {
   WebkitBackdropFilter: 'blur(6px)',
 }
 
-const CONTROLS = [
-  ['WASD', 'Move'],
-  ['Mouse', 'Look — click to lock'],
-  ['Space', 'Jump / Glide'],
-  ['LMB', 'Attack'],
-  ['E', 'Skill'],
-  ['Q', 'Ultimate'],
-  ['Shift', 'Dash'],
-  ['F', 'Talk / devour / build'],
-  ['1–6 / R', 'Change form'],
-  ['K', 'Kingdom'],
-]
+function controlsFor(labels, inputMode) {
+  return [
+    [labels.move, 'Move'],
+    [labels.look, inputMode === 'gamepad' ? 'Look' : 'Look — click to lock'],
+    [labels.jump, 'Jump / Glide'],
+    [labels.attack, 'Attack'],
+    [labels.skill, 'Skill'],
+    [labels.burst, 'Ultimate'],
+    [labels.dash, 'Dash'],
+    [labels.interact, 'Talk / devour / build'],
+    [labels.formSlots, 'Change form'],
+    [labels.kingdom, 'Kingdom'],
+  ]
+}
 
 const KEYFRAMES = `
 @keyframes hudFade { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: translateY(0) } }
@@ -74,9 +77,10 @@ function barFillStyle(ratio) {
   return { width: `${ratio * 100}%`, height: '100%', borderRadius: 999, background: hpFillColor(ratio), transition: 'width 160ms linear, background 200ms linear' }
 }
 
-function TitleScreen() {
+function TitleScreen({ labels, inputMode, padFamily }) {
   const chapter = chapterAt(useGame((s) => s.questIndex))
   const [saved] = useState(() => hasSave())
+  const controls = controlsFor(labels, inputMode)
   return (
     <div
       style={{
@@ -180,7 +184,7 @@ function TitleScreen() {
             textAlign: 'left',
           }}
         >
-          {CONTROLS.map(([key, label]) => (
+          {controls.map(([key, label]) => (
             <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12.5, color: 'rgba(245,236,215,0.78)' }}>
               <span
                 style={{
@@ -202,6 +206,12 @@ function TitleScreen() {
             </div>
           ))}
         </div>
+
+        {inputMode === 'gamepad' && (
+          <div style={{ marginTop: 12, fontSize: 11, letterSpacing: 0.8, color: 'rgba(245,236,215,0.45)' }}>
+            Controller detected — {padFamily === 'playstation' ? 'PlayStation' : 'Xbox'} layout
+          </div>
+        )}
       </div>
     </div>
   )
@@ -240,12 +250,12 @@ function Bars({ hp, maxHp, mana, maxMana }) {
   )
 }
 
-function SkillBar({ skills, cooldowns, form }) {
+function SkillBar({ skills, cooldowns, form, labels }) {
   const def = FORMS[form] ?? FORMS.slime
   const formActions = form !== 'slime'
     ? [
-        { key: 'primary', label: 'LMB', action: def.primary, cdKey: 'formPrimary' },
-        { key: 'secondary', label: 'E', action: def.secondary, cdKey: 'formSecondary' },
+        { key: 'primary', label: labels.attack, action: def.primary, cdKey: 'formPrimary' },
+        { key: 'secondary', label: labels.skill, action: def.secondary, cdKey: 'formSecondary' },
       ]
     : null
   return (
@@ -365,10 +375,11 @@ function SkillBar({ skills, cooldowns, form }) {
         const color = ELEMENT_COLORS[skill.element] || GOLD
         const frac = unlocked ? clamp01(cooldowns?.[key] ?? 0) : 0
         const seconds = frac > 0.001 ? skill.cooldown * frac : 0
+        const keyLabel = { waterBolt: labels.attack, flameBurst: labels.skill, galeDash: labels.dash, earthSpike: labels.burst }[key] ?? skill.key
         return (
           <div key={key} style={{ width: 66, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5 }}>
             <div
-              title={`${skill.name} (${skill.key}) — ${skill.desc}`}
+              title={`${skill.name} (${keyLabel}) — ${skill.desc}`}
               style={{
                 position: 'relative',
                 width: 58,
@@ -387,7 +398,7 @@ function SkillBar({ skills, cooldowns, form }) {
               <span
                 style={{
                   fontFamily: 'system-ui, sans-serif',
-                  fontSize: skill.key.length > 2 ? 10 : 13,
+                  fontSize: keyLabel.length > 2 ? 10 : 13,
                   fontWeight: 600,
                   letterSpacing: 0.5,
                   color: unlocked ? CREAM : 'rgba(245,236,215,0.35)',
@@ -395,7 +406,7 @@ function SkillBar({ skills, cooldowns, form }) {
                   userSelect: 'none',
                 }}
               >
-                {skill.key}
+                {keyLabel}
               </span>
 
               {frac > 0.001 && (
@@ -462,7 +473,7 @@ function SkillBar({ skills, cooldowns, form }) {
   )
 }
 
-function FormBar({ forms, form, formHud }) {
+function FormBar({ forms, form, formHud, labels, inputMode }) {
   const unlocked = FORM_ORDER.filter((key) => forms?.[key])
   if (unlocked.length <= 1) return null
   const morphT = formHud?.morphT ?? 0
@@ -471,7 +482,9 @@ function FormBar({ forms, form, formHud }) {
     ? 'Changing shape…'
     : switchCd > 0
       ? `Next shape in ${switchCd.toFixed(1)}s`
-      : 'Change shape: 1–6 · R'
+      : inputMode === 'keyboard'
+        ? 'Change shape: 1–6 · R'
+        : `Change shape: ${labels.formCycle}`
   return (
     <div
       style={{
@@ -524,19 +537,21 @@ function FormBar({ forms, form, formHud }) {
                   }}
                 />
               )}
-              <span
-                style={{
-                  position: 'absolute',
-                  top: 3,
-                  left: 5,
-                  fontSize: 9,
-                  color: 'rgba(245,236,215,0.6)',
-                  fontVariantNumeric: 'tabular-nums',
-                  pointerEvents: 'none',
-                }}
-              >
-                {def.slot}
-              </span>
+              {inputMode === 'keyboard' && (
+                <span
+                  style={{
+                    position: 'absolute',
+                    top: 3,
+                    left: 5,
+                    fontSize: 9,
+                    color: 'rgba(245,236,215,0.6)',
+                    fontVariantNumeric: 'tabular-nums',
+                    pointerEvents: 'none',
+                  }}
+                >
+                  {def.slot}
+                </span>
+              )}
               {!def.essence && (
                 <span
                   style={{
@@ -598,7 +613,7 @@ function FormBar({ forms, form, formHud }) {
   )
 }
 
-function ResourcePanel({ resources, population }) {
+function ResourcePanel({ resources, population, labels }) {
   return (
     <div
       style={{
@@ -630,7 +645,7 @@ function ResourcePanel({ resources, population }) {
         })}
       </div>
       <div style={{ marginTop: 8, paddingTop: 7, borderTop: '1px solid rgba(232,196,106,0.16)', fontSize: 10, letterSpacing: 0.8, color: 'rgba(232,196,106,0.7)' }}>
-        [K] Kingdom
+        [{labels.kingdom}] Kingdom
       </div>
     </div>
   )
@@ -736,7 +751,7 @@ function KingdomPanel({ built, resources, questIndex, onClose }) {
   )
 }
 
-function QuestTracker({ questIndex, questProgress, quests }) {
+function QuestTracker({ questIndex, questProgress, quests, labels }) {
   const quest = quests[questIndex]
   if (!quest) return null
   return (
@@ -768,7 +783,7 @@ function QuestTracker({ questIndex, questProgress, quests }) {
         </span>
       </div>
       <div style={{ fontSize: 12, lineHeight: 1.5, color: 'rgba(245,236,215,0.72)', marginTop: 7, paddingLeft: 18 }}>
-        {quest.objective}
+        {localize(quest.objective, labels)}
       </div>
       {quest.count > 1 && (
         <div style={{ fontSize: 11.5, color: GOLD, marginTop: 7, paddingLeft: 18, fontVariantNumeric: 'tabular-nums', letterSpacing: 0.5 }}>
@@ -830,7 +845,7 @@ function BossBar({ boss }) {
   )
 }
 
-function DialogueBox({ dialogue, revealed, dlgText, onAdvance }) {
+function DialogueBox({ dialogue, revealed, dlgText, onAdvance, labels }) {
   const line = dialogue.lines[dialogue.index]
   if (!line) return null
   const isEcho = line.speaker === 'Echo'
@@ -893,7 +908,7 @@ function DialogueBox({ dialogue, revealed, dlgText, onAdvance }) {
           animation: 'hudPulse 1.8s ease-in-out infinite',
         }}
       >
-        ▼ Space / Click
+        ▼ {labels.advance} / Click
       </div>
     </div>
   )
@@ -1102,13 +1117,17 @@ export default function HUD() {
   const resources = useGame((s) => s.resources)
   const built = useGame((s) => s.built)
   const population = useGame((s) => s.population())
+  const inputMode = useGame((s) => s.inputMode)
+  const padFamily = useGame((s) => s.padFamily)
+  const labels = labelsFor(inputMode, padFamily)
 
   const [typeState, setTypeState] = useState({ key: '', revealed: 0 })
   const [kingdomOpen, setKingdomOpen] = useState(false)
   const timerRef = useRef(null)
   const typingRef = useRef(false)
 
-  const dlgText = dialogue?.lines?.[dialogue.index]?.text ?? ''
+  const rawText = dialogue?.lines?.[dialogue.index]?.text ?? ''
+  const dlgText = localize(rawText, labels)
   const dlgIndex = dialogue?.index ?? -1
   const dialogueOpen = phase === 'dialogue' && !!dialogue
 
@@ -1178,7 +1197,7 @@ export default function HUD() {
   }, [dialogueOpen, dlgText, dlgIndex])
 
   const inGame = phase === 'playing' || phase === 'dialogue'
-  const hint = interactHint ? interactHint.replace(/^F\s+/, '[F] ') : ''
+  const hint = interactHint ? localize(interactHint.replace(/^F\s+/, '[F] '), labels) : ''
   const hearthBuilt = !!built?.hearth
 
   // Kingdom panel: K toggles, Escape closes. Only while playing with a hearth.
@@ -1214,10 +1233,10 @@ export default function HUD() {
           overflow: 'hidden',
         }}
       >
-        {phase === 'title' && <TitleScreen />}
+        {phase === 'title' && <TitleScreen labels={labels} inputMode={inputMode} padFamily={padFamily} />}
 
         {inGame && (
-          <QuestTracker questIndex={questIndex} questProgress={questProgress} quests={QUESTS} />
+          <QuestTracker questIndex={questIndex} questProgress={questProgress} quests={QUESTS} labels={labels} />
         )}
 
         {inGame && boss && <BossBar boss={boss} />}
@@ -1248,12 +1267,12 @@ export default function HUD() {
           </div>
         )}
 
-        {inGame && <SkillBar skills={skills} cooldowns={cooldowns} form={form} />}
+        {inGame && <SkillBar skills={skills} cooldowns={cooldowns} form={form} labels={labels} />}
 
-        {inGame && <FormBar forms={forms} form={form} formHud={formHud} />}
+        {inGame && <FormBar forms={forms} form={form} formHud={formHud} labels={labels} inputMode={inputMode} />}
 
         {inGame && hearthBuilt && (
-          <ResourcePanel resources={resources} population={population} />
+          <ResourcePanel resources={resources} population={population} labels={labels} />
         )}
 
         {phase === 'playing' && kingdomOpen && hearthBuilt && (
@@ -1266,7 +1285,7 @@ export default function HUD() {
         )}
 
         {dialogueOpen && (
-          <DialogueBox dialogue={dialogue} revealed={revealed} dlgText={dlgText} onAdvance={advance} />
+          <DialogueBox dialogue={dialogue} revealed={revealed} dlgText={dlgText} onAdvance={advance} labels={labels} />
         )}
 
         {toast && (
@@ -1291,7 +1310,7 @@ export default function HUD() {
               WebkitBackdropFilter: 'blur(6px)',
             }}
           >
-            {toast}
+            {localize(toast, labels)}
           </div>
         )}
 
