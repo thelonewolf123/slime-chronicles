@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { Vector3 } from 'three'
-import { QUESTS } from './story/index'
+import { QUESTS, FORMS, BUILDINGS } from './story/index'
 import { readSave, writeSave, clearSave } from './save'
 
 // ---------------------------------------------------------------------------
@@ -20,6 +20,11 @@ export const useGame = create((set, get) => ({
   toast: '',               // short message at screen centre
   interactHint: '',        // e.g. "F  Devour Glowmoss"
   boss: null,              // { name, hp, maxHp } while a boss is active
+  forms: { slime: true },  // unlocked form keys
+  form: 'slime',           // current form key
+  formHud: {},             // key -> { essence: 0..1, lockedFor: seconds } pushed by Forms.jsx for the HUD
+  resources: { timber: 0, stone: 0, glimmer: 0 },
+  built: {},               // building key -> true
 
   // --- lifecycle ---------------------------------------------------------
   startGame: () => {
@@ -40,6 +45,9 @@ export const useGame = create((set, get) => ({
       skills: get().skills,
       questIndex: get().questIndex,
       questProgress: get().questProgress,
+      forms: get().forms,
+      resources: get().resources,
+      built: get().built,
       phase: phase === 'chapterEnd' ? 'chapterEnd' : 'playing',
       endedChapterIndex: phase === 'chapterEnd' ? get().questIndex - 1 : null,
       pos: [shared.playerPos.x, shared.playerPos.y, shared.playerPos.z],
@@ -56,6 +64,10 @@ export const useGame = create((set, get) => ({
       skills: { ...get().skills, ...data.skills },
       questIndex: data.questIndex,
       questProgress: data.questProgress,
+      forms: { slime: true, ...data.forms },
+      resources: { timber: 0, stone: 0, glimmer: 0, ...data.resources },
+      built: data.built ?? {},
+      form: 'slime',
     })
     shared.savedPos = data.pos ?? null
     shared.respawnRequested = true
@@ -102,6 +114,8 @@ export const useGame = create((set, get) => ({
     const q = get().currentQuest()
     if (!q) return
     if (q.reward) set((s) => ({ skills: { ...s.skills, [q.reward]: true } }))
+    if (q.form) get().unlockForm(q.form)
+    if (q.grant) get().addResources(q.grant)
     if (q.type === 'kill') set((s) => ({ maxMana: s.maxMana + 20, maxHp: s.maxHp + 20, hp: s.maxHp + 20 }))
     if (q.bonus) {
       set((s) => ({
@@ -137,10 +151,66 @@ export const useGame = create((set, get) => ({
     get().openDialogue(q.intro)
   },
 
+  // --- forms & kingdom ---------------------------------------------------
+  unlockForm: (key) => {
+    if (!FORMS[key] || get().forms[key]) return
+    set((s) => ({ forms: { ...s.forms, [key]: true } }))
+    get().showToast(`New form: ${FORMS[key].name} [${FORMS[key].slot}]`)
+  },
+  setForm: (key) => set({ form: key }),
+  setFormHud: (formHud) => set({ formHud }),
+
+  addResources: (obj) => {
+    if (!obj) return
+    set((s) => {
+      const resources = { ...s.resources }
+      let changed = false
+      for (const key of ['timber', 'stone', 'glimmer']) {
+        const amount = obj[key]
+        if (typeof amount === 'number') { resources[key] += amount; changed = true }
+      }
+      return changed ? { resources } : {}
+    })
+  },
+  canAfford: (cost) => {
+    if (!cost) return true
+    const resources = get().resources
+    return Object.keys(cost).every((key) => (resources[key] ?? 0) >= cost[key])
+  },
+  kingdomBonus: () => {
+    const bonus = { maxHp: 0, damage: 0, essence: 0, overheat: 0, manaRegen: 0 }
+    for (const key of Object.keys(get().built)) {
+      const effect = BUILDINGS[key]?.effect
+      if (!effect) continue
+      for (const field of Object.keys(bonus)) bonus[field] += effect[field] ?? 0
+    }
+    return bonus
+  },
+  population: () => {
+    let total = 0
+    for (const key of Object.keys(get().built)) total += BUILDINGS[key]?.housing ?? 0
+    return total
+  },
+  build: (key) => {
+    const b = BUILDINGS[key]
+    if (!b || get().built[key] || !get().canAfford(b.cost)) return false
+    set((s) => {
+      const resources = { ...s.resources }
+      for (const k of Object.keys(b.cost ?? {})) resources[k] -= b.cost[k]
+      return { resources, built: { ...s.built, [key]: true } }
+    })
+    if (b.effect?.maxHp) set((s) => ({ maxHp: s.maxHp + b.effect.maxHp, hp: s.hp + b.effect.maxHp }))
+    get().showToast(`${b.name} built`)
+    get().saveGame() // before progress(): a quest outro switches to dialogue, which skips saving
+    get().progress('build', key)
+    return true
+  },
+
   // --- stats -------------------------------------------------------------
   damagePlayer: (amount) => {
     if (get().phase !== 'playing') return
-    const hp = Math.max(0, get().hp - amount)
+    const taken = amount * (FORMS[get().form]?.damageTaken ?? 1)
+    const hp = Math.max(0, get().hp - taken)
     set({ hp })
     if (hp <= 0) set({ phase: 'dead' })
   },
@@ -183,6 +253,12 @@ export const shared = {
   enemies: new Map(),
   questTarget: null,          // [x, z] of the active objective, or null (set by Story.jsx)
   pad: { connected: false, moveX: 0, moveY: 0 }, // analog left stick from gamepad.js (moveY +1 = forward)
+  morphT: 0,          // seconds left of a shape change (no attacks while > 0)
+  switchCd: 0,        // seconds before another shape change is allowed
+  formEssence: {},    // form key -> current essence (absolute)
+  formLock: {},       // form key -> seconds left before an exhausted form can be worn again
+  formMove: null,     // active charge / pounce from Magic.jsx, consumed by Player.jsx
+  formAttackT: 0,     // seconds left of the current form attack animation
 }
 
 if (import.meta.env.DEV) window.__game = { shared, useGame }

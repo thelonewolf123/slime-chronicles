@@ -3,7 +3,8 @@ import { useFrame } from '@react-three/fiber'
 import { Html, useGLTF, useKeyboardControls } from '@react-three/drei'
 import * as THREE from 'three'
 import { shared, useGame } from './store'
-import { COLLECTIBLES, NPCS, QUESTS, questIndexOf } from './story/index'
+import { BUILDINGS, COLLECTIBLES, FORM_RULES, NPCS, QUESTS, RESOURCES, questIndexOf } from './story/index'
+import { plotSpot, plotOpen } from './Kingdom'
 import { PLACES, placePos } from './world/places'
 import { getHeight } from './worldgen'
 import CreatureModel from './CreatureModel'
@@ -33,7 +34,7 @@ QUESTS.forEach((q, i) => {
 const NPC_SCHEDULE = Object.entries(NPCS).map(([id, def]) => ({
   id,
   def: { ...def, id },
-  steps: def.appears.map((a) => ({ from: questIndexOf(a.from), pos: placePos(a.at, a.offset) })),
+  steps: def.appears.map((a) => ({ from: questIndexOf(a.from), pos: placePos(a.at, a.offset), line: a.line })),
 }))
 
 /** Where NPC `id` stands at quest index `qi`, or null if not in the world yet. */
@@ -42,6 +43,30 @@ function npcSpot(id, qi) {
   let spot = null
   for (const s of entry?.steps ?? []) if (qi >= s.from) spot = s.pos
   return spot
+}
+
+/** What NPC `id` says at quest index `qi`: the newest scheduled line, else their default. */
+function npcLine(id, qi) {
+  const entry = NPC_SCHEDULE.find((n) => n.id === id)
+  let line = null
+  for (const s of entry?.steps ?? []) if (qi >= s.from && s.line) line = s.line
+  return line ?? NPCS[id].line
+}
+
+/** "40 Timber, 10 Stone" for a cost object, or "free" for none. */
+function costText(cost) {
+  const parts = Object.keys(cost ?? {}).map((k) => `${cost[k]} ${RESOURCES[k].name}`)
+  return parts.length ? parts.join(', ') : 'free'
+}
+
+/** "12 Timber, 30 Stone" for only the resources the player is short of. */
+function missingText(g, cost) {
+  const parts = []
+  for (const k of Object.keys(cost ?? {})) {
+    const missing = cost[k] - (g.resources[k] ?? 0)
+    if (missing > 0) parts.push(`${missing} ${RESOURCES[k].name}`)
+  }
+  return parts.join(', ')
 }
 
 // --- quest NPCs (animated Quaternius characters) ---------------------------
@@ -247,6 +272,8 @@ function markerSpot(quest, qi, playerPos, eaten) {
       return npcSpot(quest.target, qi)
     case 'kill':
       return PLACES[quest.spawns?.[0]?.at]?.at ?? null
+    case 'build':
+      return BUILDINGS[quest.target] ? plotSpot(quest.target) : null
     default:
       return null
   }
@@ -331,6 +358,13 @@ export default function Story() {
       }
     }
 
+    // --- build quests ----------------------------------------------------
+    // A building may already stand (built earlier); the quest then completes
+    // on the first frame it runs. progress() switches to dialogue, so once.
+    if (phase === 'playing' && q && q.type === 'build' && g.built[q.target]) {
+      g.progress('build', q.target)
+    }
+
     // --- interaction -----------------------------------------------------
     const fDown = !!getControls?.()?.interact
     if (phase !== 'playing') {
@@ -358,11 +392,57 @@ export default function Story() {
         best = { type: 'talk', id: n.id, hint: `[F] Talk to ${n.name}` }
       }
     }
+    for (const key of Object.keys(BUILDINGS)) {
+      if (g.built[key] || !plotOpen(key, g.questIndex)) continue
+      const b = BUILDINGS[key]
+      const [px, pz] = plotSpot(key)
+      const d = Math.hypot(shared.playerPos.x - px, shared.playerPos.z - pz)
+      if (d < 5 && d < bestD) {
+        bestD = d
+        const hint = g.canAfford(b.cost) ? `[F] Build ${b.name} (${costText(b.cost)})` : `${b.name}: need ${missingText(g, b.cost)}`
+        best = { type: 'build', id: key, hint }
+      }
+    }
+
+    // --- slime-only interaction ------------------------------------------
+    if (FORM_RULES.slimeOnlyInteract && g.form !== 'slime' && best) {
+      const verb = best.type === 'talk' ? 'talk' : best.type === 'devour' ? 'devour' : 'build'
+      best.hint = `[1] Return to slime form to ${verb}`
+    }
+
     g.setInteractHint(best ? best.hint : '')
 
     const pressed = fDown && !prevInteract.current
     prevInteract.current = fDown
     if (!pressed || !best) return
+
+    if (FORM_RULES.slimeOnlyInteract && g.form !== 'slime') {
+      g.showToast('Only your slime body can do that (press 1)')
+      return
+    }
+
+    if (best.type === 'build') {
+      if (g.build(best.id)) {
+        const b = BUILDINGS[best.id]
+        const [px, pz] = plotSpot(best.id)
+        const [hx, hz] = plotSpot('hearth')
+        const dx = hx - px
+        const dz = hz - pz
+        const len = Math.hypot(dx, dz)
+        if (len > 0.001) {
+          const hasCollider = b.pieces.some((p) => p.prop !== 'bonfire' && p.prop !== 'torch')
+          if (hasCollider) {
+            const tx = px + (dx / len) * 9
+            const tz = pz + (dz / len) * 9
+            shared.savedPos = [tx, getHeight(tx, tz) + 0.5, tz]
+            shared.respawnRequested = true
+          }
+        }
+      } else {
+        g.showToast('Not enough materials')
+      }
+      return
+    }
 
     if (best.type === 'devour') {
       if (!(q && q.type === 'devour' && q.target === best.kind)) {
@@ -375,7 +455,7 @@ export default function Story() {
     } else if (q && q.type === 'talk' && q.target === best.id) {
       g.progress('talk', best.id)
     } else {
-      const line = NPCS[best.id]?.line
+      const line = npcLine(best.id, g.questIndex)
       if (line) g.openDialogue([line])
     }
   })

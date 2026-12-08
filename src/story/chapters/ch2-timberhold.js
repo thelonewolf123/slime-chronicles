@@ -1,6 +1,9 @@
 // ---------------------------------------------------------------------------
 // Chapter 2: The Silent Sawmill. Original story.
 // Quest format: see story/index.js.
+//
+// The second guardian confirms the pattern (a hall that ate from the land),
+// and the chapter ends on the seed of the kingdom: people with nowhere to go.
 // ---------------------------------------------------------------------------
 
 export default {
@@ -13,12 +16,12 @@ export default {
       objective: 'Return to Emberfall',
       type: 'reach', target: 'village', radius: 32, count: 1,
       intro: [
-        { speaker: 'Echo', text: 'The winds of Skyreach flow again. Emberfall has rung its bell three times. Translation: a celebration.' },
-        { speaker: 'Haru', text: 'A party? For me? Nobody threw me a party in nine years of overtime.' },
+        { speaker: 'Echo', text: 'The wind is back on Skyreach. Emberfall rang its bell three times this morning. By their custom, that is a celebration.' },
+        { speaker: 'Haru', text: 'Nobody\'s ever rung a bell for me. I once got a mug that said "Team Player".' },
       ],
       outro: [
-        { speaker: 'Lyra', text: 'There\'s our hero! The whole village saw the clouds move again. Even the stable cat came out.' },
-        { speaker: 'Lyra', text: 'But Elder Bram has been pacing by the fire all morning. Something\'s wrong.' },
+        { speaker: 'Lyra', text: 'There he is! The clouds moved again. Even the stable cat came out to look.' },
+        { speaker: 'Lyra', text: 'Bram hasn\'t come out, though. He\'s been staring at the fire since dawn. Something about the carts.' },
       ],
     },
     {
@@ -28,9 +31,10 @@ export default {
       type: 'talk', target: 'bram', count: 1,
       intro: [],
       outro: [
-        { speaker: 'Bram', text: 'Timberhold, the lumber camp by the northern lake, sends us timber every week. Three weeks now: no carts, no letters.' },
-        { speaker: 'Bram', text: 'Without timber we cannot rebuild the granary before the frost. Will you take the Old North Road and see what has happened?' },
-        { speaker: 'Lyra', text: 'I\'m coming too. Somebody has to stop you from eating the scenery.' },
+        { speaker: 'Bram', text: 'Timberhold, the lumber camp on the northern lake, sends us a cart of timber every week. It has been three weeks. No carts. No letters.' },
+        { speaker: 'Haru', text: 'Three missed deliveries and no notice? Where I come from that isn\'t a delay. That\'s an emergency.' },
+        { speaker: 'Bram', text: 'Without timber the granary roof won\'t be mended before the frost. Take the Old North Road and find out why.' },
+        { speaker: 'Lyra', text: 'I\'m coming. Somebody has to stop you eating the scenery. Also, I know the road.' },
       ],
     },
     {
@@ -39,11 +43,12 @@ export default {
       objective: 'Follow the Old North Road west of the Mossy Hollow',
       type: 'reach', target: 'northRoad', radius: 26, count: 1,
       intro: [
-        { speaker: 'Echo', text: 'Route plotted. The Old North Road begins north-west of the hollow where you first woke up.' },
+        { speaker: 'Echo', text: 'The Old North Road starts north-west of the hollow where you woke.' },
       ],
       outro: [
-        { speaker: 'Lyra', text: 'Cart tracks... and claw marks. Big ones. Fresh, too.' },
-        { speaker: 'Echo', text: 'Thornwolf scent detected. A pack has claimed this road.' },
+        { speaker: 'Lyra', text: 'Cart ruts. And claw marks over the ruts. These carts never made it.' },
+        { speaker: 'Echo', text: 'Thornwolf scent, some of it old and some of it very new. A pack is living on this road.' },
+        { speaker: 'Lyra', text: 'Thornwolves don\'t come this far south. Something pushed them.' },
       ],
     },
     {
@@ -54,8 +59,9 @@ export default {
       spawns: [{ type: 'thornwolf', count: 5, at: 'northRoad' }],
       intro: [],
       outro: [
-        { speaker: 'Haru', text: 'Four wolves. A month ago I was scared of a paper jam.' },
-        { speaker: 'Lyra', text: 'The camp is just past the lake. Let\'s hope someone\'s still there.' },
+        { speaker: 'Haru', text: 'A month ago a printer jam made me cry in a stairwell.' },
+        { speaker: 'Lyra', text: '...You\'re telling me what a printer is someday.' },
+        { speaker: 'Lyra', text: 'Timberhold\'s just past the lake. Come on.' },
       ],
     },
     {
@@ -65,8 +71,8 @@ export default {
       type: 'reach', target: 'timberhold', radius: 30, count: 1,
       intro: [],
       outro: [
-        { speaker: 'Echo', text: 'Settlement detected. Population: eleven. Morale: very low.' },
-        { speaker: 'Marta', text: 'Stop right there! ...A slime? Lyra, is this your doing?' },
+        { speaker: 'Echo', text: 'Eleven people. They have stopped cutting. The saw is cold.' },
+        { speaker: 'Marta', text: 'That\'s far enough. Lyra, why is there a puddle following you? Why is the puddle looking at me?' },
       ],
     },
     {
@@ -76,10 +82,11 @@ export default {
       type: 'talk', target: 'marta', count: 1,
       intro: [],
       outro: [
-        { speaker: 'Marta', text: 'Name\'s Marta. I run this camp. The saw stopped turning the day the Hollow Grove went quiet.' },
-        { speaker: 'Marta', text: 'Our amberroot stones drive the saw. Something in the grove drank their light, and three of them rolled down to the lakeshore.' },
-        { speaker: 'Marta', text: 'If that belly of yours really holds mana, bring their light back.' },
-        { speaker: 'Echo', text: 'Analysis: amberroot stores nature mana. Devouring it will recharge the stones through you.' },
+        { speaker: 'Marta', text: 'Marta. I run this camp. When the camp runs, which it doesn\'t.' },
+        { speaker: 'Marta', text: 'Our saw runs on amberroot, the old stones that soak up sunlight. Three weeks ago the Hollow Grove went quiet, and the stones went dark the same night.' },
+        { speaker: 'Marta', text: 'Three of them rolled down to the lakeshore like something kicked them out of the way. I don\'t need a sermon. I need light in those stones.' },
+        { speaker: 'Echo', text: 'Amberroot stores nature mana. If you devour it, you can carry the charge back through yourself.' },
+        { speaker: 'Haru', text: 'So I\'m a battery now. Fine. I\'ve been worse. I\'ve been middle management.' },
       ],
     },
     {
@@ -90,8 +97,9 @@ export default {
       bonus: { maxHp: 30 },
       intro: [],
       outro: [
-        { speaker: 'Echo', text: 'Nature mana integrated. Your body has learned to knit itself together. Maximum health increased.' },
-        { speaker: 'Marta', text: 'Listen to that. The saw\'s humming again! Now, the grove. Whatever lives in there won\'t be happy you took its meal.' },
+        { speaker: 'Echo', text: 'Nature mana integrated. Your body has learned to knit itself back together. Maximum health increased.' },
+        { speaker: 'Marta', text: 'Listen to that. That\'s the saw. Three weeks of nothing, and now that.' },
+        { speaker: 'Marta', text: 'Now go and look in the grove. Whatever drank our stones won\'t be happy you took its dinner.' },
       ],
     },
     {
@@ -101,9 +109,9 @@ export default {
       type: 'reach', target: 'hollowGrove', radius: 30, count: 1,
       intro: [],
       outro: [
-        { speaker: 'Rootmaw', text: 'SMALL... WET... THING. THE GROVE... IS... MY... TABLE.' },
-        { speaker: 'Haru', text: 'Great. A giant boar with a monologue.' },
-        { speaker: 'Echo', text: 'Rootmaw\'s hide is dry resin. Foxfire will burn straight through it.' },
+        { speaker: 'Rootmaw', text: 'SMALL... WET... THING. THE GROVE... IS SET... FOR THE KING\'S... TABLE.' },
+        { speaker: 'Haru', text: 'The king again. Echo?' },
+        { speaker: 'Echo', text: 'Two guardians, one king. Its hide is dried resin. Fire will catch.' },
       ],
     },
     {
@@ -112,13 +120,16 @@ export default {
       objective: 'Defeat Rootmaw, the grove devourer',
       type: 'kill', target: 'rootmaw', count: 1,
       spawns: [{ type: 'rootmaw', count: 1, at: 'hollowGrove' }],
+      form: 'rootmaw',
       intro: [],
       outro: [
-        { speaker: 'Echo', text: 'Corruption purged. The grove is breathing again.' },
-        { speaker: 'Lyra', text: 'You set a forest monster on fire without burning down the forest. Bram owes you dinner.' },
-        { speaker: 'Marta', text: 'Timberhold owes you more than that. The first cart leaves at dawn.' },
-        { speaker: 'Haru', text: 'Two devourers in one week. Should I be worried that I have the most in common with the villains?' },
-        { speaker: 'Echo', text: 'Chapter Two complete. Timber flows to Emberfall once more.' },
+        { speaker: 'Rootmaw', text: '...lighter. The hunger was never mine. They fed it into me, like water into a ditch.' },
+        { speaker: 'Rootmaw', text: 'The King\'s Hall ate from this grove for a hundred years. Then the Hall fell... and the hunger had nowhere to go but us.' },
+        { speaker: 'Echo', text: 'Corruption purged. Form unlocked: [Rootmaw]. Press 3. It charges like a falling tree, and turns like one too.' },
+        { speaker: 'Lyra', text: 'They keep saying "the King". Emberfall\'s never had a king. Nobody round here has.' },
+        { speaker: 'Marta', text: 'Somebody did. You don\'t build a hall that eats a forest for fun.' },
+        { speaker: 'Marta', text: 'First cart leaves at dawn. And slime, there are herders on the road down from the Greyfells. Wolves ran them out. Emberfall\'s already full. Think on it.' },
+        { speaker: 'Haru', text: 'People with nowhere to go, and a hollow with nobody in it. Huh.' },
       ],
     },
   ],

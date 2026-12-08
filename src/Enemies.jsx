@@ -189,6 +189,7 @@ function Enemy({ id, kind, home, ambient = false }) {
     if (cfg.boss) useGame.getState().setBoss(null)
     const game = useGame.getState()
     game.progress('kill', kind)
+    if (cfg.loot) game.addResources(cfg.loot)
     game.regenMana(15)
     game.heal(10)
     if (ambient) respawnAt.current = performance.now() + RESPAWN_MS
@@ -196,22 +197,32 @@ function Enemy({ id, kind, home, ambient = false }) {
 
   const takeDamage = (rawAmount, element) => {
     if (!alive.current || !mounted.current) return
-    const weak = element === cfg.weakness
-    const dmg = Math.max(1, Math.round(rawAmount * (weak ? 2 : 1)))
+    const multiplier =
+      element === cfg.weakness
+        ? 2
+        : element && cfg.resist && cfg.resist[element] !== undefined
+          ? cfg.resist[element]
+          : 1
+    const dmg = multiplier === 0 ? 0 : Math.max(1, Math.round(rawAmount * multiplier))
     hp.current = Math.max(0, hp.current - dmg)
     flash.current = HIT_FLASH
 
-    const px = shared.playerPos.x
-    const pz = shared.playerPos.z
-    let dx = pos.current.x - px
-    let dz = pos.current.z - pz
-    const len = Math.hypot(dx, dz) || 1
-    const force = cfg.boss ? 0.6 : 4.5
-    kb.current.x += (dx / len) * force
-    kb.current.z += (dz / len) * force
+    if (dmg > 0) {
+      const px = shared.playerPos.x
+      const pz = shared.playerPos.z
+      let dx = pos.current.x - px
+      let dz = pos.current.z - pz
+      const len = Math.hypot(dx, dz) || 1
+      const force = cfg.boss ? 0.6 : 4.5
+      kb.current.x += (dx / len) * force
+      kb.current.z += (dz / len) * force
+    }
 
     const numId = ++numberSeq
-    setNumbers((ns) => [...ns, { id: numId, amount: dmg, crit: weak }])
+    setNumbers((ns) => [
+      ...ns,
+      { id: numId, amount: dmg, crit: multiplier > 1, resisted: multiplier < 1 },
+    ])
     setTimeout(() => {
       if (mounted.current) setNumbers((ns) => ns.filter((n) => n.id !== numId))
     }, 950)
@@ -387,12 +398,11 @@ function Enemy({ id, kind, home, ambient = false }) {
 
     // Pick the animation clip now that movement and telegraphs are decided.
     if (windup.current > 0) {
-      clip.current = ['Punch', 'Attack', 'Bite']
+      clip.current = cfg.clips?.attack ?? ['Punch', 'Attack', 'Bite']
     } else if (cfg.slam && telegraphT.current > 0) {
       clip.current = ['Attack']
     } else if (moving && moveSpeed >= cfg.speed * 0.6) {
-      clip.current =
-        kind === 'mossback' ? ['Run', 'Walk'] : kind === 'thornwolf' ? ['Gallop', 'Run'] : ['Run', 'Walk']
+      clip.current = cfg.clips?.run ?? (kind === 'mossback' ? ['Run', 'Walk'] : ['Run', 'Walk'])
     } else if (moving) {
       clip.current = ['Walk']
     } else {
@@ -494,9 +504,12 @@ function Enemy({ id, kind, home, ambient = false }) {
           >
             <div
               className="enemy-dmg"
-              style={{ color: n.crit ? '#ffd166' : '#f4f7ff', fontSize: n.crit ? 22 : 16 }}
+              style={{
+                color: n.resisted ? '#9aa0a8' : n.crit ? '#ffd166' : '#f4f7ff',
+                fontSize: n.crit ? 22 : n.resisted ? 13 : 16,
+              }}
             >
-              {n.amount}
+              {n.amount === 0 ? 'IMMUNE' : n.amount}
               {n.crit ? '!' : ''}
             </div>
           </Html>

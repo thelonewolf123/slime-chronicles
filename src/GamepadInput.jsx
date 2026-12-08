@@ -19,6 +19,7 @@ const KEY_FOR_CODE = {
   ShiftLeft: 'Shift',
   KeyE: 'e',
   KeyQ: 'q',
+  KeyR: 'r',
   Enter: 'Enter',
   KeyW: 'w',
   KeyS: 's',
@@ -37,6 +38,7 @@ const BUTTON_MAP = [
   { code: 'KeyE', buttons: [5, 7] },    // RB / RT       skill
   { code: 'KeyQ', buttons: [4, 6] },    // LB / LT       burst
   { code: 'Enter', buttons: [9] },      // Start/Options
+  { code: 'KeyR', buttons: [8] },       // Back/View     cycle form
 ]
 
 // D-pad -> digital movement keys.

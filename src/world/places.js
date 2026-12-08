@@ -15,7 +15,7 @@
 // ---------------------------------------------------------------------------
 
 export const PLACES = {
-  spawn: { name: 'Mossy Hollow', at: [0, 0], flatten: { r: 45, h: 3 }, clear: 25 },
+  spawn: { name: 'Mossy Hollow', at: [0, 0], flatten: { r: 45, h: 3 }, clear: 42 }, // becomes Hollowhaven (story/buildings.js)
   pond: { name: 'Glimmer Pond', at: [38, -34], flatten: { r: 45, h: 2 }, carve: { r: 13, depth: 5 }, clear: 18 },
   meadow: { name: 'Boar Meadow', at: [-40, 55] },
   forestEdge: { name: 'Whisperwood', at: [150, -110], forest: 90 },
@@ -26,6 +26,14 @@ export const PLACES = {
   northRoad: { name: 'Old North Road', at: [-120, 120] },
   timberhold: { name: 'Timberhold', at: [-250, 150], flatten: { r: 50, h: 2.5 }, clear: 44, icon: 'house' },
   hollowGrove: { name: 'Hollow Grove', at: [-330, 40], forest: 60 },
+  // Chapter 3
+  fells: { name: 'Greyfell Downs', at: [40, 290] },
+  gloamDen: { name: 'Gloamfang\'s Den', at: [-60, 340], flatten: { r: 40, h: 'auto' }, clear: 34, icon: 'shrine' },
+  // Chapter 4
+  cinderfen: { name: 'Cinderfen', at: [295, -225] },
+  ashSpire: { name: 'Ashen Spire', at: [340, -130], flatten: { r: 34, h: 'auto' }, clear: 30, icon: 'shrine' },
+  // Chapter 5
+  wellspring: { name: 'The Hollow Well', at: [-70, -80], flatten: { r: 34, h: 'auto' }, clear: 30, icon: 'shrine' },
 }
 
 /** Back-compat shorthand: key -> [x, z] */

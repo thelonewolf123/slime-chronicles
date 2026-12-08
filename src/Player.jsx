@@ -1,11 +1,13 @@
-import { useEffect, useRef } from 'react'
+import { Suspense, useEffect, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { RigidBody, BallCollider, useRapier } from '@react-three/rapier'
-import { useKeyboardControls } from '@react-three/drei'
+import { useGLTF, useKeyboardControls } from '@react-three/drei'
 import * as THREE from 'three'
 import { shared, useGame } from './store'
 import { sfx } from './audio'
 import { getHeight, WATER_LEVEL } from './worldgen'
+import CreatureModel from './CreatureModel'
+import { FORMS, FORM_RULES } from './story/index'
 
 // ---------------------------------------------------------------------------
 // The player: a cute translucent slime.
@@ -16,9 +18,7 @@ import { getHeight, WATER_LEVEL } from './worldgen'
 // ---------------------------------------------------------------------------
 
 const SPAWN_Y = getHeight(0, 0) + 3
-const SPEED = 7
 const GLIDE_SPEED = 11
-const JUMP_VELOCITY = 10
 const DASH_SPEED = 26
 const DASH_TIME = 0.18
 const DASH_COOLDOWN = 1.2
@@ -38,9 +38,18 @@ const forward = new THREE.Vector3()
 const facingDir = new THREE.Vector3()
 const respawnPoint = new THREE.Vector3(0, getHeight(0, 0) + 1.5, 0)
 
+// Warm the form models so switching shapes doesn't hitch.
+for (const key of Object.keys(FORMS)) {
+  const model = FORMS[key].model
+  if (model?.url) useGLTF.preload(model.url)
+}
+
 export default function Player() {
   const bodyRef = useRef(null)
   const visual = useRef(null)
+  const formVisual = useRef(null)
+  const formClip = useRef(['Idle'])
+  const form = useGame((st) => st.form)
   const { world, rapier } = useRapier()
   const [, getKeys] = useKeyboardControls()
 
@@ -84,6 +93,8 @@ export default function Player() {
     const playing = game.phase === 'playing'
     const keys = getKeys()
     const s = state.current
+    const def = FORMS[game.form] ?? FORMS.slime
+    const morphing = shared.morphT > 0
 
     const pos = body.translation()
     const vel = body.linvel()
@@ -156,12 +167,13 @@ export default function Player() {
     moveDir.set(inputX, 0, inputZ)
 
     const hasInput = moveDir.lengthSq() > 1e-4
+    let vy = vel.y
 
     // --- dash --------------------------------------------------------------
     if (s.dashCooldown > 0) s.dashCooldown = Math.max(0, s.dashCooldown - dt)
     const dashPressed = !!keys.dash && !s.dashHeld
     s.dashHeld = !!keys.dash
-    if (playing && dashPressed && game.skills.galeDash && s.dashCooldown <= 0 && s.dashTime <= 0) {
+    if (playing && dashPressed && def.move.dash && game.skills.galeDash && s.dashCooldown <= 0 && s.dashTime <= 0) {
       if (useGame.getState().spendMana(DASH_MANA)) {
         s.dashTime = DASH_TIME
         s.dashCooldown = DASH_COOLDOWN
@@ -176,26 +188,55 @@ export default function Player() {
     }
     if (s.dashTime > 0) s.dashTime = Math.max(0, s.dashTime - dt)
 
+    // --- form move (charge / pounce) --------------------------------------
+    const m = shared.formMove
+    const formMoving = playing && !!m && m.time > 0
+    if (formMoving) {
+      if (!m.started) {
+        m.started = true
+        if (m.type === 'pounce') vy = 9
+        shared.playerFacing = Math.atan2(m.dirX, m.dirZ)
+      }
+      s.vx = m.dirX * m.speed
+      s.vz = m.dirZ * m.speed
+      const px = shared.playerPos.x
+      const pz = shared.playerPos.z
+      for (const [id, enemy] of shared.enemies) {
+        if (!enemy || !enemy.alive || !enemy.position || m.hit.has(id)) continue
+        const rx = enemy.position.x - px
+        const rz = enemy.position.z - pz
+        if (Math.hypot(rx, rz) < m.radius + (enemy.radius ?? 1)) {
+          enemy.takeDamage?.(m.damage, m.element)
+          m.hit.add(id)
+          sfx.hit()
+        }
+      }
+      m.time -= dt
+      if (m.time <= 0) shared.formMove = null
+    }
+
     // --- horizontal velocity ----------------------------------------------
     // The dash window is checked here, after this frame's timer decrement.
     const dashing = s.dashTime > 0
     let desiredX = 0
     let desiredZ = 0
-    let vy = vel.y
-    if (playing) {
+    if (formMoving) {
+      desiredX = s.vx
+      desiredZ = s.vz
+    } else if (playing) {
       if (dashing) {
         desiredX = s.dashDir.x * DASH_SPEED
         desiredZ = s.dashDir.z * DASH_SPEED
       } else if (hasInput) {
-        const gliding = game.skills.galeDash && keys.jump && vy < 0
-        const speed = gliding ? GLIDE_SPEED : SPEED
+        const gliding = def.move.glide && game.skills.galeDash && keys.jump && vy < 0
+        const speed = gliding ? GLIDE_SPEED : def.move.speed * (morphing ? 0.4 : 1)
         desiredX = moveDir.x * speed
         desiredZ = moveDir.z * speed
       }
     }
 
-    if (dashing) {
-      // Dash stays snappy: snap the stored velocity to the dash velocity.
+    if (dashing || formMoving) {
+      // Dash and form moves stay snappy: snap the stored velocity.
       s.vx = desiredX
       s.vz = desiredZ
     } else {
@@ -212,10 +253,10 @@ export default function Player() {
     // --- jump --------------------------------------------------------------
     const jumpPressed = !!keys.jump && !s.jumpHeld
     s.jumpHeld = !!keys.jump
-    if (playing && grounded && jumpPressed) { vy = JUMP_VELOCITY; sfx.jump() }
+    if (playing && grounded && jumpPressed && def.move.jump > 0 && !morphing) { vy = def.move.jump; sfx.jump() }
 
     // --- glide -------------------------------------------------------------
-    if (playing && game.skills.galeDash && keys.jump && vy < 0 && !dashing) {
+    if (playing && def.move.glide && game.skills.galeDash && keys.jump && vy < 0 && !dashing && !formMoving) {
       vy = Math.max(vy, -2.5)
     }
 
@@ -258,17 +299,33 @@ export default function Player() {
       sy = 1 + Math.min(0.3, Math.abs(vy) * 0.016)
     } else {
       const wobble = Math.sin(frame.clock.elapsedTime * 14) * 0.035
-      sy = 1 + wobble * Math.min(1, horizontalSpeed / SPEED)
+      sy = 1 + wobble * Math.min(1, horizontalSpeed / def.move.speed)
       sy -= s.landPulse
     }
 
     // Smooth the visual squash so pose changes don't pop.
     s.visualSy += (sy - s.visualSy) * (1 - Math.exp(-SQUASH_RATE * dt))
 
+    // Morph pop: shrinks to nothing then springs back out.
+    const mk = 1 - shared.morphT / FORM_RULES.morphTime
+    const popScale = 0.35 + 0.65 * (1 - (1 - mk) ** 3)
+
     if (visual.current) {
       const bulge = 1 + (1 - s.visualSy) * 0.45
-      visual.current.scale.set(bulge, s.visualSy, bulge)
+      visual.current.scale.set(bulge * popScale, s.visualSy * popScale, bulge * popScale)
       visual.current.rotation.y = shared.playerFacing
+    }
+
+    // --- form visuals ------------------------------------------------------
+    const clips = def.clips ?? { idle: ['Idle'] }
+    if (shared.formAttackT > 0) formClip.current = clips.attack ?? ['Idle']
+    else if (horizontalSpeed > def.move.speed * 0.6) formClip.current = clips.run ?? ['Idle']
+    else if (horizontalSpeed > 0.5) formClip.current = clips.walk ?? ['Idle']
+    else formClip.current = clips.idle ?? ['Idle']
+
+    if (formVisual.current) {
+      formVisual.current.rotation.y = shared.playerFacing
+      formVisual.current.scale.setScalar(popScale)
     }
 
     // --- checkpoint bookkeeping -------------------------------------------
@@ -299,7 +356,20 @@ export default function Player() {
     >
       <BallCollider args={[0.7]} position={[0, 0.7, 0]} friction={0.2} />
 
-      <group ref={visual} position={[0, 0.66, 0]}>
+      <group ref={formVisual} position={[0, 0, 0]}>
+        {FORMS[form]?.model && (
+          <Suspense fallback={null}>
+            <CreatureModel
+              url={FORMS[form].model.url}
+              height={FORMS[form].model.height}
+              tint={FORMS[form].model.tint}
+              clipRef={formClip}
+            />
+          </Suspense>
+        )}
+      </group>
+
+      <group ref={visual} position={[0, 0.66, 0]} visible={form === 'slime'}>
         {/* Glossy translucent dome */}
         <mesh castShadow scale={[1, 0.8, 1]}>
           <sphereGeometry args={[0.75, 40, 28]} />

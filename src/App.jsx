@@ -14,9 +14,11 @@ import HUD from './HUD'
 import Navigator from './Navigator'
 import Atmosphere from './Atmosphere'
 import GamepadInput from './GamepadInput'
+import Forms from './Forms'
 import Effects from './Effects'
 import Grass from './Grass'
 import Settlements from './world/SettlementRenderer'
+import Kingdom from './Kingdom'
 import ShaderWarmup from './ShaderWarmup'
 
 // Dev-only: expose the three.js scene for debugging in the browser console
@@ -39,6 +41,7 @@ export default function App() {
             <Terrain />
             <Nature />
             <Settlements />
+            <Kingdom />
             <Player />
             <Enemies />
             <Story />
@@ -49,6 +52,7 @@ export default function App() {
           <ShaderWarmup />
         </Suspense>
         <GamepadInput />
+        <Forms />
         <CameraRig />
       </Canvas>
       <HUD />

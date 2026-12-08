@@ -4,7 +4,8 @@ import { useKeyboardControls } from '@react-three/drei'
 import { sfx } from './audio'
 import * as THREE from 'three'
 import { shared, useGame } from './store'
-import { SKILLS } from './story/index'
+import { SKILLS, FORMS } from './story/index'
+import { spendEssence } from './Forms'
 import { getHeight } from './worldgen'
 
 // ---------------------------------------------------------------------------
@@ -22,7 +23,9 @@ const TRAIL_PER_BOLT = 3
 const BOLT_SPEED = 40
 const BOLT_LIFE = 1.5
 const AUTO_TARGET_RANGE = 30
-const AUTO_TARGET_COS = Math.cos((70 * Math.PI) / 180) // 70 degree cone
+// Light aim-assist only: bolts fly where the camera faces and bend onto an
+// enemy only when it is already within a few degrees of that line.
+const AUTO_TARGET_COS = Math.cos((6 * Math.PI) / 180) // 6 degree half-angle
 
 const FIRE_RADIUS = 7
 const FIRE_DAMAGE_RADIUS = 7.5
@@ -45,6 +48,8 @@ export default function Magic() {
 
   const state = useRef({
     cd: { waterBolt: 0, flameBurst: 0, earthSpike: 0 },
+    formCd: { primary: 0, secondary: 0 },
+    lastForm: 'slime',
     hud: 0,
     prev: { attack: false, skill: false, burst: false },
     mouseDown: false,
@@ -84,7 +89,9 @@ export default function Magic() {
 
     const bolts = []
     for (let i = 0; i < BOLT_COUNT; i++) {
-      const mesh = new THREE.Mesh(boltGeo, boltMat)
+      const mat = boltMat.clone()
+      mats.push(mat)
+      const mesh = new THREE.Mesh(boltGeo, mat)
       mesh.visible = false
       const glow = new THREE.Mesh(glowGeo, glowMat)
       mesh.add(glow)
@@ -113,9 +120,14 @@ export default function Magic() {
 
       bolts.push({
         mesh,
+        mat,
         trail,
         trailMeshes,
         trailMat,
+        damage: SKILLS.waterBolt.damage,
+        element: 'water',
+        pierce: false,
+        hit: new Set(),
         active: false,
         life: 0,
         trailT: 0,
@@ -196,6 +208,7 @@ export default function Magic() {
       ring,
       ringT: 0,
       ringActive: false,
+      ringRadius: FIRE_RADIUS,
     }
 
     return () => {
@@ -253,16 +266,22 @@ export default function Magic() {
     p.vel.set(vx, vy, vz)
   }
 
-  function spawnBolt() {
+  function spawnBolt(opts = {}) {
     const w = poolsRef.current
     if (!w) return
+    const damage = opts.damage ?? SKILLS.waterBolt.damage
+    const element = opts.element ?? 'water'
+    const pierce = opts.pierce ?? false
+    const color = opts.color ?? '#7fdcff'
+    const speed = opts.speed ?? BOLT_SPEED
+
     const bolt = w.bolts[state.current.nextBolt]
     state.current.nextBolt = (state.current.nextBolt + 1) % w.bolts.length
 
     const origin = tmpA.set(shared.playerPos.x, shared.playerPos.y + 0.9, shared.playerPos.z)
     const camFwd = tmpB.set(Math.sin(shared.camYaw), 0, Math.cos(shared.camYaw))
 
-    // Auto-target: nearest living enemy inside a 70 degree cone of the camera.
+    // Aim-assist: nearest living enemy within a narrow cone of the camera.
     let best = null
     let bestDist = AUTO_TARGET_RANGE + 1
     for (const enemy of shared.enemies.values()) {
@@ -287,9 +306,16 @@ export default function Magic() {
     bolt.active = true
     bolt.life = BOLT_LIFE
     bolt.trailT = 0
+    bolt.damage = damage
+    bolt.element = element
+    bolt.pierce = pierce
+    bolt.hit = new Set()
+    bolt.mat.color.set(color)
+    bolt.mat.emissive.set(color) // without this a fire lance still glows water-blue
+    bolt.trailMat.color.set(color)
     bolt.mesh.visible = true
     bolt.mesh.position.copy(origin)
-    bolt.vel.copy(tmpD).multiplyScalar(BOLT_SPEED)
+    bolt.vel.copy(tmpD).multiplyScalar(speed)
     bolt.trailMat.opacity = 0.45
     for (let i = 0; i < TRAIL_PER_BOLT; i++) {
       bolt.trail[i].copy(origin)
@@ -319,6 +345,7 @@ export default function Magic() {
   function castBolt(game, edge) {
     const sk = SKILLS.waterBolt
     const s = state.current
+    const dmgMult = 1 + game.kingdomBonus().damage
     if (s.cd.waterBolt > 0) return
     if (!game.skills.waterBolt) {
       if (edge) game.showToast('Skill not yet learned')
@@ -330,13 +357,14 @@ export default function Magic() {
     }
     s.cd.waterBolt = sk.cooldown
     sfx.waterBolt()
-    spawnBolt()
+    spawnBolt({ damage: SKILLS.waterBolt.damage * dmgMult })
   }
 
   function castFlame(game, edge) {
     const sk = SKILLS.flameBurst
     const s = state.current
     const w = poolsRef.current
+    const dmgMult = 1 + game.kingdomBonus().damage
     if (s.cd.flameBurst > 0) return
     if (!game.skills.flameBurst) {
       if (edge) game.showToast('Skill not yet learned')
@@ -353,9 +381,11 @@ export default function Magic() {
     // Expanding ring at the player's feet.
     w.ringActive = true
     w.ringT = 0
+    w.ringRadius = FIRE_RADIUS
     w.ring.visible = true
     w.ring.position.set(shared.playerPos.x, shared.playerPos.y + 0.35, shared.playerPos.z)
     w.ring.scale.set(0.001, 1, 0.001)
+    w.ring.material.color.set('#ff7a2a')
     w.ring.material.opacity = 0.9
 
     // Rising embers.
@@ -381,7 +411,7 @@ export default function Magic() {
     for (const enemy of [...shared.enemies.values()]) {
       if (!enemy || !enemy.alive || !enemy.position) continue
       if (enemy.position.distanceTo(shared.playerPos) <= FIRE_DAMAGE_RADIUS) {
-        enemy.takeDamage?.(SKILLS.flameBurst.damage, 'fire')
+        enemy.takeDamage?.(SKILLS.flameBurst.damage * dmgMult, 'fire')
         sfx.hit()
       }
     }
@@ -391,6 +421,7 @@ export default function Magic() {
     const sk = SKILLS.earthSpike
     const s = state.current
     const w = poolsRef.current
+    const dmgMult = 1 + game.kingdomBonus().damage
     if (s.cd.earthSpike > 0) return
     if (!game.skills.earthSpike) {
       if (edge) game.showToast('Skill not yet learned')
@@ -423,10 +454,153 @@ export default function Magic() {
     for (const enemy of [...shared.enemies.values()]) {
       if (!enemy || !enemy.alive || !enemy.position) continue
       if (enemy.position.distanceTo(shared.playerPos) <= SPIKE_DAMAGE_RADIUS) {
-        enemy.takeDamage?.(SKILLS.earthSpike.damage, 'earth')
+        enemy.takeDamage?.(SKILLS.earthSpike.damage * dmgMult, 'earth')
         sfx.hit()
       }
     }
+  }
+
+  // --- form attacks (non-slime shapes) ------------------------------------
+  function castForm(game, def, slot, edge) {
+    const a = def?.[slot]
+    const s = state.current
+    const w = poolsRef.current
+    if (!a || s.formCd[slot] > 0) return
+
+    const c = tmpB.set(Math.sin(shared.camYaw), 0, Math.cos(shared.camYaw))
+
+    // Pounce resolves its target before spending essence.
+    let pounce = null
+    if (a.kind === 'pounce') {
+      let bestDist = Infinity
+      const coneCos = Math.cos(((a.cone ?? 45) / 2) * (Math.PI / 180))
+      for (const enemy of shared.enemies.values()) {
+        if (!enemy || !enemy.alive || !enemy.position) continue
+        const dx = enemy.position.x - shared.playerPos.x
+        const dz = enemy.position.z - shared.playerPos.z
+        const d = Math.hypot(dx, dz)
+        if (d < 0.001 || d > a.range) continue
+        if ((dx * c.x + dz * c.z) / d < coneCos) continue
+        if (d < bestDist) {
+          bestDist = d
+          pounce = { dx: dx / d, dz: dz / d, dist: d }
+        }
+      }
+      if (!pounce) {
+        if (edge) game.showToast('No prey in reach')
+        return
+      }
+    }
+
+    if (a.essence > 0 && !spendEssence(a.essence)) {
+      if (edge) game.showToast('Not enough essence')
+      return
+    }
+
+    const dmg = a.damage * (1 + game.kingdomBonus().damage)
+    const f = tmpA.set(Math.sin(shared.playerFacing), 0, Math.cos(shared.playerFacing))
+
+    if (a.kind === 'melee') {
+      shared.playerFacing = shared.camYaw
+      f.set(Math.sin(shared.playerFacing), 0, Math.cos(shared.playerFacing))
+      const arcCos = Math.cos(((a.arc ?? 60) / 2) * (Math.PI / 180))
+      let hitAny = false
+      for (const enemy of [...shared.enemies.values()]) {
+        if (!enemy || !enemy.alive || !enemy.position) continue
+        const dx = enemy.position.x - shared.playerPos.x
+        const dz = enemy.position.z - shared.playerPos.z
+        const d = Math.hypot(dx, dz)
+        if (d > a.range + (enemy.radius ?? 1)) continue
+        if (d > 0.001 && (dx * f.x + dz * f.z) / d < arcCos) continue
+        enemy.takeDamage?.(dmg, a.element)
+        hitAny = true
+      }
+      const base = Math.atan2(f.x, f.z)
+      const spread = (a.arc ?? 60) * (Math.PI / 180)
+      for (let i = 0; i < 10; i++) {
+        const ang = base + (Math.random() - 0.5) * spread
+        const r = 0.8 + Math.random() * a.range * 0.7
+        spawnParticle(
+          shared.playerPos.x + Math.sin(ang) * r,
+          shared.playerPos.y + 0.6 + Math.random() * 0.3,
+          shared.playerPos.z + Math.cos(ang) * r,
+          Math.sin(ang) * 1.5, 2 + Math.random() * 2, Math.cos(ang) * 1.5,
+          0.35, def.color, 0, 0.7,
+        )
+      }
+      if (hitAny) sfx.hit()
+      else sfx.dash()
+    } else if (a.kind === 'nova') {
+      if (w) {
+        w.ringActive = true
+        w.ringT = 0
+        w.ringRadius = a.radius
+        w.ring.visible = true
+        w.ring.position.set(shared.playerPos.x, shared.playerPos.y + 0.35, shared.playerPos.z)
+        w.ring.scale.set(0.001, 1, 0.001)
+        w.ring.material.color.set(def.color)
+        w.ring.material.opacity = 0.9
+        for (let i = 0; i < 16; i++) {
+          const ang = Math.random() * Math.PI * 2
+          const r = Math.random() * a.radius
+          spawnParticle(
+            shared.playerPos.x + Math.cos(ang) * r,
+            shared.playerPos.y + 0.2 + Math.random() * 0.4,
+            shared.playerPos.z + Math.sin(ang) * r,
+            -Math.cos(ang) * 0.6, 1.5 + Math.random() * 1.6, -Math.sin(ang) * 0.6,
+            0.7 + Math.random() * 0.4, def.color, 1.2, 0.8,
+          )
+        }
+      }
+      for (const enemy of [...shared.enemies.values()]) {
+        if (!enemy || !enemy.alive || !enemy.position) continue
+        if (enemy.position.distanceTo(shared.playerPos) <= a.radius) {
+          enemy.takeDamage?.(dmg, a.element)
+          sfx.hit()
+        }
+      }
+      if (a.element === 'earth') sfx.earthSpike()
+      else sfx.flameBurst()
+    } else if (a.kind === 'bolt') {
+      spawnBolt({
+        damage: dmg,
+        element: a.element,
+        pierce: !!a.pierce,
+        color: a.color ?? def.color,
+        speed: a.speed,
+      })
+      if (a.element === 'fire') sfx.flameBurst()
+      else sfx.waterBolt()
+    } else if (a.kind === 'charge') {
+      shared.formMove = {
+        type: 'charge',
+        dirX: c.x,
+        dirZ: c.z,
+        speed: a.speed,
+        time: a.time,
+        damage: dmg,
+        element: a.element,
+        radius: 2.6,
+        hit: new Set(),
+      }
+      sfx.dash()
+    } else if (a.kind === 'pounce' && pounce) {
+      shared.formMove = {
+        type: 'pounce',
+        dirX: pounce.dx,
+        dirZ: pounce.dz,
+        speed: Math.max(8, (pounce.dist - 1.5) / 0.45),
+        time: 0.45,
+        damage: dmg,
+        element: a.element,
+        radius: 3,
+        hit: new Set(),
+      }
+      sfx.dash()
+    }
+
+    s.formCd[slot] = a.cooldown
+    shared.formAttackT = 0.45
   }
 
   // --- frame loop ----------------------------------------------------------
@@ -441,11 +615,22 @@ export default function Magic() {
 
     // Mana regen + cooldown timers.
     if (playing) {
-      game.regenMana(4 * dt)
+      game.regenMana(4 * dt * (1 + game.kingdomBonus().manaRegen))
       s.cd.waterBolt = Math.max(0, s.cd.waterBolt - dt)
       s.cd.flameBurst = Math.max(0, s.cd.flameBurst - dt)
       s.cd.earthSpike = Math.max(0, s.cd.earthSpike - dt)
+      s.formCd.primary = Math.max(0, s.formCd.primary - dt)
+      s.formCd.secondary = Math.max(0, s.formCd.secondary - dt)
     }
+
+    // Fresh form means fresh cooldowns.
+    if (game.form !== s.lastForm) {
+      s.formCd.primary = 0
+      s.formCd.secondary = 0
+      s.lastForm = game.form
+    }
+
+    const def = FORMS[game.form] ?? FORMS.slime
 
     // HUD cooldown fractions, ten times a second.
     s.hud += dt
@@ -456,6 +641,8 @@ export default function Magic() {
         flameBurst: clamp01(s.cd.flameBurst / SKILLS.flameBurst.cooldown),
         galeDash: 0,
         earthSpike: clamp01(s.cd.earthSpike / SKILLS.earthSpike.cooldown),
+        formPrimary: clamp01(s.formCd.primary / (def.primary?.cooldown || 1)),
+        formSecondary: clamp01(s.formCd.secondary / (def.secondary?.cooldown || 1)),
       })
     }
 
@@ -469,10 +656,16 @@ export default function Magic() {
     s.prev.skill = !!keys.skill
     s.prev.burst = !!keys.burst
 
-    if (playing) {
-      if (attackHeld) castBolt(game, attackEdge)
-      if (skillEdge) castFlame(game, true)
-      if (burstEdge) castEarth(game, true)
+    if (playing && shared.morphT <= 0) {
+      if (game.form === 'slime') {
+        if (attackHeld) castBolt(game, attackEdge)
+        if (skillEdge) castFlame(game, true)
+        if (burstEdge) castEarth(game, true)
+      } else {
+        if (attackHeld && def.primary) castForm(game, def, 'primary', attackEdge)
+        if (skillEdge && def.secondary) castForm(game, def, 'secondary', true)
+        if (burstEdge) game.showToast('Earthshatter needs your slime body (press 1)')
+      }
     }
 
     // --- aqua bolts --------------------------------------------------------
@@ -505,16 +698,21 @@ export default function Magic() {
 
       // Enemy impact.
       let hit = false
-      for (const enemy of shared.enemies.values()) {
+      for (const [id, enemy] of shared.enemies) {
         if (!enemy || !enemy.alive || !enemy.position) continue
+        if (bolt.pierce && bolt.hit.has(id)) continue
         tmpEnemy.set(enemy.position.x, enemy.position.y + 1, enemy.position.z)
         const radius = enemy.radius ?? 1.2
         if (p.distanceTo(tmpEnemy) < radius + 0.4) {
-          enemy.takeDamage?.(SKILLS.waterBolt.damage, 'water')
+          enemy.takeDamage?.(bolt.damage, bolt.element)
           sfx.hit()
           splash(p)
-          hit = true
-          break
+          if (bolt.pierce) {
+            bolt.hit.add(id)
+          } else {
+            hit = true
+            break
+          }
         }
       }
       if (hit) {
@@ -547,7 +745,7 @@ export default function Magic() {
       const t = w.ringT
       const p = clamp01(t / 0.5)
       const ease = 1 - (1 - p) ** 3
-      const r = Math.max(0.001, FIRE_RADIUS * ease)
+      const r = Math.max(0.001, w.ringRadius * ease)
       w.ring.scale.set(r, 1, r)
       w.ring.material.opacity = 0.9 * (1 - p) * (1 - p)
       if (t >= 0.5) {

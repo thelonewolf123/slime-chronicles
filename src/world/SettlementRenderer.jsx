@@ -22,7 +22,7 @@ const DRAW_DIST = 460 // fog hides everything well before this
 const _box = new THREE.Box3()
 
 /** Template for one prop: scale, base offset and local bounds. */
-function usePropTemplates() {
+export function usePropTemplates() {
   const gltfs = useGLTF(PROP_URLS)
   return useMemo(() => {
     const byUrl = new Map(PROP_URLS.map((u, i) => [u, gltfs[i].scene]))

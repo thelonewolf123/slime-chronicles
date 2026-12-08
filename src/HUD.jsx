@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useGame } from './store'
 import { hasSave } from './save'
-import { QUESTS, SKILLS, chapterAt } from './story/index'
+import { QUESTS, SKILLS, chapterAt, FORMS, FORM_ORDER, BUILDINGS, BUILDING_ORDER, KINGDOM, RESOURCES } from './story/index'
+import { plotOpen } from './Kingdom'
 
 // ---------------------------------------------------------------------------
 // Genshin-inspired DOM overlay. All panels are inline-styled; the <style> tag
@@ -39,7 +40,9 @@ const CONTROLS = [
   ['E', 'Skill'],
   ['Q', 'Ultimate'],
   ['Shift', 'Dash'],
-  ['F', 'Devour / Talk'],
+  ['F', 'Talk / devour / build'],
+  ['1–6 / R', 'Change form'],
+  ['K', 'Kingdom'],
 ]
 
 const KEYFRAMES = `
@@ -237,7 +240,14 @@ function Bars({ hp, maxHp, mana, maxMana }) {
   )
 }
 
-function SkillBar({ skills, cooldowns }) {
+function SkillBar({ skills, cooldowns, form }) {
+  const def = FORMS[form] ?? FORMS.slime
+  const formActions = form !== 'slime'
+    ? [
+        { key: 'primary', label: 'LMB', action: def.primary, cdKey: 'formPrimary' },
+        { key: 'secondary', label: 'E', action: def.secondary, cdKey: 'formSecondary' },
+      ]
+    : null
   return (
     <div
       style={{
@@ -250,7 +260,106 @@ function SkillBar({ skills, cooldowns }) {
         gap: 12,
       }}
     >
-      {SKILL_ORDER.map((key) => {
+      {formActions
+        ? formActions.map(({ key, label, action, cdKey }) => {
+            if (!action) return null
+            const color = def.color || GOLD
+            const frac = clamp01(cooldowns?.[cdKey] ?? 0)
+            const seconds = frac > 0.001 ? (action.cooldown ?? 1) * frac : 0
+            return (
+              <div key={key} style={{ width: 66, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5 }}>
+                <div
+                  title={`${action.name} (${label}) — ${action.damage} damage${action.essence ? `, ${action.essence} essence` : ''}`}
+                  style={{
+                    position: 'relative',
+                    width: 58,
+                    height: 58,
+                    borderRadius: '50%',
+                    background: 'rgba(14,19,34,0.92)',
+                    border: `2px solid ${color}`,
+                    boxShadow: `0 0 12px ${color}55, inset 0 0 14px ${color}22`,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <span
+                    style={{
+                      fontFamily: 'system-ui, sans-serif',
+                      fontSize: 10,
+                      fontWeight: 600,
+                      letterSpacing: 0.5,
+                      color: CREAM,
+                      opacity: frac > 0.001 ? 0.4 : 1,
+                      userSelect: 'none',
+                    }}
+                  >
+                    {label}
+                  </span>
+
+                  {action.essence > 0 && (
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: 4,
+                        right: 5,
+                        fontSize: 8,
+                        letterSpacing: 0.4,
+                        color: color,
+                        fontVariantNumeric: 'tabular-nums',
+                        pointerEvents: 'none',
+                      }}
+                    >
+                      {action.essence} ess
+                    </span>
+                  )}
+
+                  {frac > 0.001 && (
+                    <>
+                      <div
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          borderRadius: '50%',
+                          pointerEvents: 'none',
+                          background: `conic-gradient(rgba(5,8,16,0.82) 0deg ${frac * 360}deg, rgba(5,8,16,0) ${frac * 360}deg 360deg)`,
+                        }}
+                      />
+                      <span
+                        style={{
+                          position: 'absolute',
+                          bottom: 8,
+                          width: '100%',
+                          textAlign: 'center',
+                          fontSize: 9.5,
+                          fontWeight: 600,
+                          color: GOLD,
+                          fontVariantNumeric: 'tabular-nums',
+                          pointerEvents: 'none',
+                        }}
+                      >
+                        {seconds < 10 ? seconds.toFixed(1) : Math.round(seconds)}
+                      </span>
+                    </>
+                  )}
+                </div>
+                <div
+                  style={{
+                    fontFamily: 'system-ui, sans-serif',
+                    fontSize: 9.5,
+                    lineHeight: 1.2,
+                    textAlign: 'center',
+                    color,
+                    textShadow: `0 0 8px ${color}55`,
+                  }}
+                >
+                  {action.name}
+                </div>
+              </div>
+            )
+          })
+        : SKILL_ORDER.map((key) => {
         const skill = SKILLS[key]
         const unlocked = !!skills?.[key]
         const color = ELEMENT_COLORS[skill.element] || GOLD
@@ -349,6 +458,280 @@ function SkillBar({ skills, cooldowns }) {
           </div>
         )
       })}
+    </div>
+  )
+}
+
+function FormBar({ forms, form, formHud }) {
+  const unlocked = FORM_ORDER.filter((key) => forms?.[key])
+  if (unlocked.length <= 1) return null
+  const morphT = formHud?.morphT ?? 0
+  const switchCd = formHud?.switchCd ?? 0
+  const hint = morphT > 0
+    ? 'Changing shape…'
+    : switchCd > 0
+      ? `Next shape in ${switchCd.toFixed(1)}s`
+      : 'Change shape: 1–6 · R'
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        left: 24,
+        bottom: 24,
+        ...PANEL,
+        padding: '9px 12px 11px',
+        animation: 'hudFade 300ms ease both',
+      }}
+    >
+      <div style={{ fontSize: 10, letterSpacing: 0.9, color: 'rgba(245,236,215,0.62)', marginBottom: 8 }}>
+        {hint}
+      </div>
+      <div style={{ display: 'flex', gap: 8 }}>
+        {unlocked.map((key) => {
+          const def = FORMS[key]
+          const color = def.color || GOLD
+          const current = key === form
+          const hud = formHud?.forms?.[key]
+          const lockedFor = hud?.lockedFor ?? 0
+          const essence = def.essence ? clamp01(hud?.essence ?? 1) : 0
+          return (
+            <div
+              key={key}
+              title={def.desc}
+              style={{
+                position: 'relative',
+                width: 52,
+                height: 52,
+                borderRadius: 8,
+                overflow: 'hidden',
+                background: current ? 'rgba(20,26,44,0.95)' : 'rgba(14,18,30,0.9)',
+                border: current ? `2px solid ${color}` : '1px solid rgba(245,236,215,0.18)',
+                boxShadow: current ? `0 0 14px ${color}88, inset 0 0 12px ${color}33` : 'inset 0 0 8px rgba(0,0,0,0.45)',
+                opacity: lockedFor > 0 ? 0.55 : 1,
+                filter: lockedFor > 0 ? 'grayscale(1)' : 'none',
+              }}
+            >
+              {def.essence && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: `${essence * 100}%`,
+                    background: `${color}59`,
+                    pointerEvents: 'none',
+                  }}
+                />
+              )}
+              <span
+                style={{
+                  position: 'absolute',
+                  top: 3,
+                  left: 5,
+                  fontSize: 9,
+                  color: 'rgba(245,236,215,0.6)',
+                  fontVariantNumeric: 'tabular-nums',
+                  pointerEvents: 'none',
+                }}
+              >
+                {def.slot}
+              </span>
+              {!def.essence && (
+                <span
+                  style={{
+                    position: 'absolute',
+                    top: 15,
+                    width: '100%',
+                    textAlign: 'center',
+                    fontSize: 13,
+                    color,
+                    opacity: 0.8,
+                    pointerEvents: 'none',
+                  }}
+                >
+                  ∞
+                </span>
+              )}
+              <div
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  right: 0,
+                  bottom: 4,
+                  fontFamily: 'system-ui, sans-serif',
+                  fontSize: 9.5,
+                  lineHeight: 1.1,
+                  textAlign: 'center',
+                  color: current ? CREAM : 'rgba(245,236,215,0.6)',
+                  textShadow: current ? `0 0 8px ${color}77` : 'none',
+                  pointerEvents: 'none',
+                }}
+              >
+                {def.name}
+              </div>
+              {lockedFor > 0 && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 1,
+                    background: 'rgba(6,8,14,0.55)',
+                    pointerEvents: 'none',
+                  }}
+                >
+                  <span style={{ fontSize: 12, fontWeight: 600, color: CREAM, fontVariantNumeric: 'tabular-nums' }}>
+                    {Math.ceil(lockedFor)}s
+                  </span>
+                  <span style={{ fontSize: 7, letterSpacing: 1, color: 'rgba(245,236,215,0.6)' }}>SPENT</span>
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function ResourcePanel({ resources, population }) {
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        right: 16,
+        top: 220,
+        ...PANEL,
+        padding: '10px 14px 9px',
+        minWidth: 168,
+        animation: 'hudFade 300ms ease both',
+      }}
+    >
+      <div style={{ fontFamily: 'Georgia, serif', fontSize: 16, color: GOLD, letterSpacing: 0.3 }}>
+        {KINGDOM.name}
+      </div>
+      <div style={{ fontSize: 10.5, letterSpacing: 0.9, color: 'rgba(245,236,215,0.55)', marginTop: 2, marginBottom: 8 }}>
+        Citizens {population}
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+        {Object.keys(RESOURCES).map((key) => {
+          const res = RESOURCES[key]
+          return (
+            <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5 }}>
+              <span style={{ width: 7, height: 7, borderRadius: '50%', background: res.color, boxShadow: `0 0 7px ${res.color}88`, flex: 'none' }} />
+              <span style={{ flex: 1, color: 'rgba(245,236,215,0.8)' }}>{res.name}</span>
+              <span style={{ color: CREAM, fontVariantNumeric: 'tabular-nums' }}>{Math.floor(resources?.[key] ?? 0)}</span>
+            </div>
+          )
+        })}
+      </div>
+      <div style={{ marginTop: 8, paddingTop: 7, borderTop: '1px solid rgba(232,196,106,0.16)', fontSize: 10, letterSpacing: 0.8, color: 'rgba(232,196,106,0.7)' }}>
+        [K] Kingdom
+      </div>
+    </div>
+  )
+}
+
+function KingdomPanel({ built, resources, questIndex, onClose }) {
+  const canAfford = (cost) =>
+    !cost || Object.keys(cost).every((key) => (resources?.[key] ?? 0) >= cost[key])
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        left: '50%',
+        top: '50%',
+        transform: 'translate(-50%, -50%)',
+        width: 'min(560px, 92vw)',
+        maxHeight: '82vh',
+        overflowY: 'auto',
+        pointerEvents: 'auto',
+        ...PANEL,
+        padding: '18px 22px 16px',
+        animation: 'hudFade 220ms ease both',
+        boxShadow: '0 20px 60px rgba(0,0,0,0.55), inset 0 1px 0 rgba(245,236,215,0.08)',
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+        <span style={{ fontFamily: 'Georgia, serif', fontSize: 22, color: GOLD, letterSpacing: 0.5 }}>
+          {KINGDOM.name}
+        </span>
+        <button
+          onClick={onClose}
+          title="Close (K / Esc)"
+          style={{
+            width: 26,
+            height: 26,
+            borderRadius: 999,
+            border: '1px solid rgba(232,196,106,0.35)',
+            background: 'rgba(232,196,106,0.08)',
+            color: GOLD,
+            fontSize: 14,
+            lineHeight: 1,
+            cursor: 'pointer',
+          }}
+        >
+          ×
+        </button>
+      </div>
+      <div style={{ fontSize: 10.5, letterSpacing: 1.8, textTransform: 'uppercase', color: 'rgba(245,236,215,0.5)', marginBottom: 10 }}>
+        Buildings
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+        {BUILDING_ORDER.map((key) => {
+          const def = BUILDINGS[key]
+          const isBuilt = !!built?.[key]
+          const open = plotOpen(key, questIndex)
+          const affordable = canAfford(def.cost)
+          const status = isBuilt
+            ? { label: 'Built', color: '#8fe0a0' }
+            : !open
+              ? { label: 'Locked', color: 'rgba(245,236,215,0.35)' }
+              : affordable
+                ? { label: 'Ready to build', color: GOLD }
+                : { label: 'Need materials', color: 'rgba(245,236,215,0.55)' }
+          const costEntries = Object.keys(def.cost ?? {})
+          return (
+            <div
+              key={key}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 12,
+                padding: '8px 11px',
+                borderRadius: 8,
+                background: isBuilt ? 'rgba(143,224,160,0.05)' : 'rgba(255,255,255,0.03)',
+                border: '1px solid rgba(232,196,106,0.14)',
+              }}
+            >
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontFamily: 'Georgia, serif', fontSize: 14, color: CREAM }}>{def.name}</div>
+                <div style={{ fontSize: 11, lineHeight: 1.4, color: 'rgba(245,236,215,0.5)', marginTop: 1 }}>{def.blurb}</div>
+                <div style={{ fontSize: 10.5, marginTop: 3, fontVariantNumeric: 'tabular-nums' }}>
+                  {costEntries.length === 0
+                    ? <span style={{ color: 'rgba(245,236,215,0.45)' }}>Free</span>
+                    : costEntries.map((k, i) => {
+                        const short = !isBuilt && (resources?.[k] ?? 0) < def.cost[k]
+                        return (
+                          <span key={k} style={{ color: short ? '#ff8a7a' : 'rgba(245,236,215,0.65)' }}>
+                            {i > 0 && <span style={{ color: 'rgba(245,236,215,0.3)' }}> · </span>}
+                            {def.cost[k]} {RESOURCES[k]?.name ?? k}
+                          </span>
+                        )
+                      })}
+                </div>
+              </div>
+              <div style={{ fontSize: 10, letterSpacing: 1, textTransform: 'uppercase', color: status.color, flex: 'none' }}>
+                {status.label}
+              </div>
+            </div>
+          )
+        })}
+      </div>
     </div>
   )
 }
@@ -560,8 +943,9 @@ function DeadScreen({ onRespawn }) {
   )
 }
 
-function ChapterEndScreen({ skills }) {
+function ChapterEndScreen({ skills, forms }) {
   const learned = SKILL_ORDER.filter((k) => skills?.[k])
+  const unlockedForms = FORM_ORDER.filter((k) => k !== 'slime' && forms?.[k])
   const ended = useGame((s) => s.endedChapter) ?? chapterAt(QUESTS.length - 1)
   const next = QUESTS[useGame((s) => s.questIndex)]?.chapter
   return (
@@ -661,6 +1045,38 @@ function ChapterEndScreen({ skills }) {
             })}
           </div>
         </div>
+
+        {unlockedForms.length > 0 && (
+          <div style={{ marginTop: 20, textAlign: 'left' }}>
+            <div style={{ fontSize: 10.5, letterSpacing: 2.5, textTransform: 'uppercase', color: 'rgba(245,236,215,0.55)', marginBottom: 10 }}>
+              Forms
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+              {unlockedForms.map((k) => {
+                const def = FORMS[k]
+                const color = def.color || GOLD
+                return (
+                  <div
+                    key={k}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      padding: '8px 12px',
+                      borderRadius: 8,
+                      background: 'rgba(255,255,255,0.03)',
+                      border: '1px solid rgba(232,196,106,0.14)',
+                    }}
+                  >
+                    <span style={{ width: 8, height: 8, borderRadius: '50%', background: color, boxShadow: `0 0 10px ${color}` }} />
+                    <span style={{ fontFamily: 'Georgia, serif', fontSize: 14, color: CREAM, flex: 1 }}>{def.name}</span>
+                    <span style={{ fontSize: 10, letterSpacing: 1.5, textTransform: 'uppercase', color }}>slot {def.slot}</span>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )
@@ -680,8 +1096,15 @@ export default function HUD() {
   const toast = useGame((s) => s.toast)
   const interactHint = useGame((s) => s.interactHint)
   const boss = useGame((s) => s.boss)
+  const forms = useGame((s) => s.forms)
+  const form = useGame((s) => s.form)
+  const formHud = useGame((s) => s.formHud)
+  const resources = useGame((s) => s.resources)
+  const built = useGame((s) => s.built)
+  const population = useGame((s) => s.population())
 
   const [typeState, setTypeState] = useState({ key: '', revealed: 0 })
+  const [kingdomOpen, setKingdomOpen] = useState(false)
   const timerRef = useRef(null)
   const typingRef = useRef(false)
 
@@ -756,6 +1179,26 @@ export default function HUD() {
 
   const inGame = phase === 'playing' || phase === 'dialogue'
   const hint = interactHint ? interactHint.replace(/^F\s+/, '[F] ') : ''
+  const hearthBuilt = !!built?.hearth
+
+  // Kingdom panel: K toggles, Escape closes. Only while playing with a hearth.
+  useEffect(() => {
+    if (phase !== 'playing' || !hearthBuilt) {
+      setKingdomOpen(false)
+      return
+    }
+    const onKeyDown = (e) => {
+      if (e.repeat) return
+      if (e.code === 'KeyK') {
+        e.preventDefault()
+        setKingdomOpen((v) => !v)
+      } else if (e.code === 'Escape') {
+        setKingdomOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [phase, hearthBuilt])
 
   return (
     <>
@@ -805,7 +1248,22 @@ export default function HUD() {
           </div>
         )}
 
-        {inGame && <SkillBar skills={skills} cooldowns={cooldowns} />}
+        {inGame && <SkillBar skills={skills} cooldowns={cooldowns} form={form} />}
+
+        {inGame && <FormBar forms={forms} form={form} formHud={formHud} />}
+
+        {inGame && hearthBuilt && (
+          <ResourcePanel resources={resources} population={population} />
+        )}
+
+        {phase === 'playing' && kingdomOpen && hearthBuilt && (
+          <KingdomPanel
+            built={built}
+            resources={resources}
+            questIndex={questIndex}
+            onClose={() => setKingdomOpen(false)}
+          />
+        )}
 
         {dialogueOpen && (
           <DialogueBox dialogue={dialogue} revealed={revealed} dlgText={dlgText} onAdvance={advance} />
@@ -856,7 +1314,7 @@ export default function HUD() {
 
         {phase === 'dead' && <DeadScreen onRespawn={() => useGame.getState().respawn()} />}
 
-        {phase === 'chapterEnd' && <ChapterEndScreen skills={skills} />}
+        {phase === 'chapterEnd' && <ChapterEndScreen skills={skills} forms={forms} />}
       </div>
     </>
   )

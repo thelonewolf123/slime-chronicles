@@ -9,6 +9,11 @@ const BRAM = {
   instructions: 'An old village elder and wizard: deep, slow, gravelly and kind, with the weight of many years. Speaks with gentle authority and a touch of mystery.',
 }
 
+const KING = {
+  voice: 'Orus',
+  instructions: 'A long-dead king whose hunger outlived him: hollow, echoing and slow, as if speaking from the bottom of a well. Possessive and bewildered rather than shouting; every word clings.',
+}
+
 export const CAST = {
   '???': {
     voice: 'Iapetus',
@@ -36,6 +41,24 @@ export const CAST = {
     voice: 'Gacrux',
     instructions: 'A tough, practical lumber-camp foreman in her fifties: brisk, gruff and dry-witted, a little suspicious at first, warm underneath. Speaks like someone used to shouting over a sawmill.',
   },
+  Nettle: {
+    voice: 'Sulafat',
+    instructions: 'A sharp-tongued grandmother and sheep herder from the hill country in her seventies: dry, unsentimental, quick, a little superstitious, fiercely protective of her grandson. Warmth shows only at the edges.',
+  },
+  Pell: {
+    voice: 'Zephyr',
+    instructions: 'A curious twelve-year-old herder boy: eager, fast-talking, asks questions before he finishes the last one, honest and unafraid. Natural, not cartoonish.',
+  },
+  Gloamfang: {
+    voice: 'Algieba',
+    instructions: 'An enormous, ancient wolf spirit: quiet, low and patient rather than roaring, like someone counting in the dark. Weary underneath the menace.',
+  },
+  Vesper: {
+    voice: 'Despina',
+    instructions: 'A court mage who has stayed alive three hundred years by will alone: precise, cool, exhausted and proud, every word measured. Anger breaks through as sharpness, never shouting.',
+  },
+  'Hollow King': KING,
+  Auden: KING,
   Rootmaw: {
     voice: 'Fenrir',
     instructions: 'A monstrous, ancient boar spirit corrupted by hunger: guttural, slow, snarling and greedy, each word dragged out between heavy breaths. Menacing and primal.',
