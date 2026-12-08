@@ -263,9 +263,12 @@ function markerSpot(quest, qi, playerPos, eaten) {
           best = [p.x, p.z]
         }
       }
-      const hint = COLLECTIBLES[quest.target]?.hint
-      // Glowmoss-style clusters point at their area until you're close.
-      if (best && hint && bestD > 40) return PLACES[hint].at
+      const def = COLLECTIBLES[quest.target]
+      const hint = def?.hint
+      // Clusters (glowmoss round the pond) point at their area until you're
+      // close. Spread-out pickups (wind crystals up a trail) always point at
+      // the nearest one, or the beacon would sit on an empty trailhead.
+      if (best && hint && def.cluster && bestD > 40) return PLACES[hint].at
       return best ?? (hint ? PLACES[hint].at : null)
     }
     case 'talk':

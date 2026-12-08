@@ -8,6 +8,13 @@ import { placePos } from '../world/places.js'
 //   color    glow colour
 //   spots    [x, z][] world positions
 //   hint     place the quest marker points at when there's no nearest spot
+//   cluster  true = spots sit close together around `hint`, so the marker
+//            points at that area until you are within 40 units of one.
+//            Leave it off for pickups spread along a route (the marker
+//            always points at the nearest uneaten one).
+//
+// Trees and rocks are kept clear of every spot (Nature.jsx), so a pickup is
+// never hidden inside a trunk.
 //
 // Pickups only glow via emissive + bloom: no point lights, so eating one
 // never changes the scene's light count (which would recompile every shader).
@@ -32,6 +39,7 @@ export const COLLECTIBLES = {
     color: '#7dffb0',
     spots: ring('pond', 7, 15, 20, 0.55),
     hint: 'pond',
+    cluster: true,
   },
   windcrystal: {
     name: 'Wind Crystal',

@@ -5,6 +5,7 @@ import { RigidBody, CylinderCollider, BallCollider } from '@react-three/rapier'
 import * as THREE from 'three'
 import { WORLD_HALF, WATER_LEVEL, LANDMARKS, getHeight, getBiome, seededRandom } from './worldgen'
 import { CLEARINGS } from './world/places'
+import { COLLECTIBLES } from './story/collectibles'
 import { addCylinder, addSphere, removeShapes } from './world/occluders'
 import { addCameraFade } from './world/cameraFade'
 
@@ -75,10 +76,18 @@ const NATURE_URLS = [
 
 const C_STONE = new THREE.Color('#b9b3a6')
 
+// Every devourable spot keeps a small clearing so trees and rocks never hide it.
+const PICKUP_CLEAR = 7
+const PICKUP_SPOTS = Object.values(COLLECTIBLES).flatMap((c) => c.spots)
+
 function isClear(x, z) {
   for (let i = 0; i < CLEARINGS.length; i++) {
     const [at, r] = CLEARINGS[i]
     if (Math.hypot(x - at[0], z - at[1]) < r) return false
+  }
+  for (let i = 0; i < PICKUP_SPOTS.length; i++) {
+    const [px, pz] = PICKUP_SPOTS[i]
+    if (Math.hypot(x - px, z - pz) < PICKUP_CLEAR) return false
   }
   return true
 }
