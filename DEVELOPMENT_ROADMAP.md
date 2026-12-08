@@ -29,13 +29,14 @@
 | 0.1 | Verify the audit against the repository | ✅ |
 | 0.2 | Git checkpoint: tags `legacy/slime-chronicles-v1`, `legacy/slime-chronicles-wip`; branch `reboot/main` | ✅ |
 | 0.3 | Creative identity and docs: concept, naming bible, GDD, art direction, simulation architecture, migration, asset pipeline, roadmap, dev log | ✅ |
-| 0.4 | **Test save isolation:** `--save-root`; remove every `dir.remove("save.json")` from `tools/` | ☐ |
-| 0.5 | **Test runner:** `tools/run_tests.gd` plus `tools/run_tests.sh` (exit code) | ☐ |
-| 0.6 | **Sim core:** `SimClock`, `SimRng`, `IdAllocator`, `Command` plus queue, `SimWorld`, `Sim` autoload (10 Hz fixed tick, speed, cadence), `state_hash()` | ☐ |
-| 0.7 | **SaveService:** typed envelope, slots plus autosave rotation, atomic write, migrations, refusal of newer saves, legacy import (`user://save.json` read, never deleted) | ☐ |
-| 0.8 | **Defs pipeline:** `godot/defs-src/*.mjs` → `build.mjs` (validated) → `godot/data/defs/*.json`; `Defs` autoload. First defs: items, tools, skills, needs, tuning. | ☐ |
-| 0.9 | **Legacy wired through the new services:** `Game.save()` and `load_save()` go through SaveService (legacy state as a section); `DayNight` reads `Sim.clock` | ☐ |
-| 0.10 | **Asset pipeline:** `asset-src/lib/lowpoly.py`, `.gdignore`, `goblin.py` import fixed, smoke asset `props/stone_block`, `tools/test_assets.gd` | ☐ |
+| 0.4 | **Test save isolation:** `--save-root`; remove every `dir.remove("save.json")` from `tools/` | ✅ |
+| 0.5 | **Test runner:** `tools/run_tests.sh [--quick] [--live]` (exit code, real-save guard) | ✅ |
+| 0.6 | **Sim core:** `SimClock`, `SimRng`, `IdAllocator`, `Command` plus queue, `SimWorld`, `Sim` autoload (10 Hz fixed tick, speed, cadence), `state_hash()` | ✅ |
+| 0.7 | **SaveService:** typed envelope, named slots, atomic write with `.bak` fallback, migrations, refusal of newer saves, legacy import (`user://save.json` read, never deleted) | ✅ |
+| 0.8 | **Defs pipeline:** `godot/defs-src/*.mjs` → `build.mjs` (validated) → `godot/data/defs/*.json`; `Defs` autoload. First defs: items, tools, skills, needs, tuning. | ✅ |
+| 0.9 | **Legacy wired through the new services:** `Game.save()` and `load_save()` go through SaveService (legacy state as a section); `DayNight` reads `Sim.clock` | ✅ |
+| 0.7b | Autosave rotation (`auto_1..3`) and a slot picker in the menus. **Moved to M1.** | ☐ |
+| 0.10 | **Asset pipeline:** `asset-src/lib/lowpoly.py`, `.gdignore`, `goblin.py` import fixed, smoke asset `props/stone_block`, `tools/test_assets.gd` | ✅ |
 
 **Acceptance criteria**
 - The full suite passes twice in a row, and a pre-existing `user://save.json` plus `user://saves/*` are byte-identical before and after.

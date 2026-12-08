@@ -1,0 +1,153 @@
+// Validate the data-definition modules and write godot/data/defs/*.json.
+//
+// Usage: node godot/defs-src/build.mjs [--src <dir>] [--check]
+//   --src <dir>  folder holding items.mjs, skills.mjs, needs.mjs, tuning.mjs
+//                (defaults to the folder containing this script)
+//   --check      validate only, do not write any JSON
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { resolve } from 'node:path'
+
+const here = fileURLToPath(new URL('.', import.meta.url))
+
+function parseArgs(argv) {
+  const out = { src: here, check: false }
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
+    if (a === '--check') out.check = true
+    else if (a === '--src') {
+      const v = argv[++i]
+      if (!v) { console.error('--src needs a directory'); process.exit(1) }
+      out.src = resolve(v)
+    } else if (a.startsWith('--src=')) out.src = resolve(a.slice(6))
+    else { console.error(`unknown argument: ${a}`); process.exit(1) }
+  }
+  return out
+}
+
+const args = parseArgs(process.argv.slice(2))
+const load = (f) => import(pathToFileURL(resolve(args.src, f)).href)
+
+const { ITEMS } = await load('items.mjs')
+const { SKILLS, SKILL_MAX } = await load('skills.mjs')
+const { NEEDS, TEMPERAMENT } = await load('needs.mjs')
+const { TUNING } = await load('tuning.mjs')
+// assets are optional so older fixture folders keep working.
+const { ASSETS = {} } = existsSync(resolve(args.src, 'assets.mjs'))
+  ? await load('assets.mjs')
+  : {}
+// version describes the output format, so it always comes from this folder.
+const { DEFS_VERSION } = await import(new URL('./version.mjs', import.meta.url).href)
+
+const ITEM_CATEGORIES = ['material', 'food', 'seed', 'tool', 'fluid']
+const FAMILIES = ['labor', 'craft', 'care', 'mind', 'war']
+const ASSET_CATEGORIES = ['prop', 'creature', 'citizen', 'building', 'nature']
+const ID_RE = /^[a-z][a-z0-9_]*$/
+
+const errs = []
+const need = (ok, msg) => { if (!ok) errs.push(msg) }
+const isStr = (v) => typeof v === 'string' && v.length > 0
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v)
+const isInt = (v) => Number.isInteger(v)
+
+// --- skills -------------------------------------------------------------------
+for (const [id, s] of Object.entries(SKILLS)) {
+  const w = `skill ${id}`
+  need(ID_RE.test(id), `${w}: bad id`)
+  need(s && isStr(s.name), `${w}: name`)
+  need(s && FAMILIES.includes(s.family), `${w}: family ${s && s.family}`)
+}
+
+// --- items --------------------------------------------------------------------
+for (const [id, it] of Object.entries(ITEMS)) {
+  const w = `item ${id}`
+  need(ID_RE.test(id), `${w}: bad id`)
+  if (!it) { need(false, `${w}: definition`); continue }
+  need(isStr(it.name), `${w}: name`)
+  need(ITEM_CATEGORIES.includes(it.category), `${w}: category ${it.category}`)
+  need(isInt(it.stack) && it.stack >= 1, `${w}: stack must be int >= 1`)
+  need(isNum(it.bulk) && it.bulk > 0, `${w}: bulk must be > 0`)
+  need(isNum(it.weight) && it.weight >= 0, `${w}: weight must be >= 0`)
+  need(isNum(it.spoil_days) && it.spoil_days >= 0, `${w}: spoil_days must be >= 0`)
+  need(Array.isArray(it.tags), `${w}: tags must be an array`)
+
+  if (it.category === 'food') need(isNum(it.nutrition) && it.nutrition > 0, `${w}: food needs nutrition > 0`)
+
+  if (it.category === 'tool') {
+    const t = it.tool
+    need(t && typeof t === 'object', `${w}: tool needs a tool block`)
+    if (t && typeof t === 'object') {
+      need(isStr(t.kind), `${w}: tool.kind`)
+      need(isNum(t.power) && t.power > 0, `${w}: tool.power must be > 0`)
+      need(isInt(t.durability) && t.durability > 0, `${w}: tool.durability must be int > 0`)
+      need(SKILLS[t.skill], `${w}: tool.skill ${t.skill}`)
+    }
+  } else {
+    need(!('tool' in it), `${w}: non-tool item must not have tool`)
+  }
+}
+
+// --- needs --------------------------------------------------------------------
+for (const [id, n] of Object.entries(NEEDS)) {
+  const w = `need ${id}`
+  need(ID_RE.test(id), `${w}: bad id`)
+  if (!n) { need(false, `${w}: definition`); continue }
+  need(isStr(n.name), `${w}: name`)
+  need(isNum(n.decay_per_day) && n.decay_per_day >= 0, `${w}: decay_per_day must be >= 0`)
+  need(isNum(n.critical) && n.critical >= 0 && n.critical <= 100, `${w}: critical must be 0..100`)
+}
+need(Array.isArray(TEMPERAMENT), 'temperament must be an array')
+for (const t of TEMPERAMENT || []) need(isStr(t), `temperament entry ${t}`)
+
+// --- assets -------------------------------------------------------------------
+for (const [id, a] of Object.entries(ASSETS)) {
+  const w = `asset ${id}`
+  need(ID_RE.test(id), `${w}: bad id`)
+  if (!a) { need(false, `${w}: definition`); continue }
+  need(isStr(a.path) && a.path.startsWith('res://assets/models/') && a.path.endsWith('.glb'),
+    `${w}: path must be res://assets/models/...glb`)
+  need(ASSET_CATEGORIES.includes(a.category), `${w}: category ${a.category}`)
+  need(isInt(a.max_tris) && a.max_tris > 0, `${w}: max_tris must be int > 0`)
+  need(Array.isArray(a.anims) && a.anims.every(isStr), `${w}: anims must be strings`)
+  need(Array.isArray(a.materials) && a.materials.every(isStr), `${w}: materials must be strings`)
+}
+
+// --- tuning -------------------------------------------------------------------
+if (!TUNING || typeof TUNING !== 'object') {
+  need(false, 'tuning: missing TUNING object')
+} else {
+  for (const k of ['tick_seconds', 'ticks_per_day', 'days_per_season', 'germ_carry_stacks', 'stockpile_cell_bulk']) {
+    need(isNum(TUNING[k]) && TUNING[k] > 0, `tuning.${k} must be > 0`)
+  }
+  need(Array.isArray(TUNING.seasons) && TUNING.seasons.length > 0, 'tuning.seasons must be a non-empty array')
+}
+
+if (errs.length) {
+  console.error(errs.join('\n'))
+  process.exit(1)
+}
+
+// --- output -------------------------------------------------------------------
+const nItems = Object.keys(ITEMS).length
+const nSkills = Object.keys(SKILLS).length
+const nNeeds = Object.keys(NEEDS).length
+const nAssets = Object.keys(ASSETS).length
+const summary = `defs OK v${DEFS_VERSION}: ${nItems} items, ${nSkills} skills, ${nNeeds} needs, ${nAssets} assets`
+
+if (args.check) {
+  console.log(summary)
+  process.exit(0)
+}
+
+const outDir = new URL('../data/defs/', import.meta.url)
+mkdirSync(outDir, { recursive: true })
+const write = (name, value) => writeFileSync(new URL(`${name}.json`, outDir), JSON.stringify(value, null, 2) + '\n')
+
+write('items', ITEMS)
+write('skills', { skills: SKILLS, max: SKILL_MAX })
+write('needs', { needs: NEEDS, temperament: TEMPERAMENT })
+write('tuning', TUNING)
+write('assets', ASSETS)
+write('manifest', { defs_version: DEFS_VERSION, files: ['items', 'skills', 'needs', 'tuning', 'assets'] })
+
+console.log(summary)

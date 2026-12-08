@@ -10,7 +10,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.size() > 0: choice_pick = args[0]
 	G = get_tree().root.get_node("Game"); E = get_tree().root.get_node("Events")
-	var dir := DirAccess.open("user://"); if dir and dir.file_exists("save.json"): dir.remove("save.json")
+	get_tree().root.get_node("Game").use_test_save_root("test_story")
 	main = load("res://scenes/main.tscn").instantiate()
 	get_parent().add_child.call_deferred(main)
 	await f(30)

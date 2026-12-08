@@ -13,7 +13,7 @@ func avg(n: int) -> String:
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var G = get_tree().root.get_node("Game")
-	var dir := DirAccess.open("user://"); if dir and dir.file_exists("save.json"): dir.remove("save.json")
+	get_tree().root.get_node("Game").use_test_save_root("test_perf")
 	main = load("res://scenes/main.tscn").instantiate()
 	get_parent().add_child.call_deferred(main)
 	await f(30)

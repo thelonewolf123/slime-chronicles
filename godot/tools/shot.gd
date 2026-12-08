@@ -11,7 +11,7 @@ func _ready() -> void:
 	var EV = get_tree().root.get_node("Events")
 	EV.paused_changed.connect(func(p): if p: main.menus.close_pause.call_deferred())
 	EV.form_changed.connect(func(f): print("S form_changed ", f, " frame ", Engine.get_process_frames()))
-	var dir := DirAccess.open("user://"); if dir and dir.file_exists("save.json"): dir.remove("save.json")
+	get_tree().root.get_node("Game").use_test_save_root("shot")
 	main = load("res://scenes/main.tscn").instantiate()
 	get_parent().add_child.call_deferred(main)
 	await snap("1_title", 90)

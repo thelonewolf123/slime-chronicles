@@ -11,7 +11,7 @@ func boot() -> void:
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	G = get_tree().root.get_node("Game")
-	var dir := DirAccess.open("user://"); if dir and dir.file_exists("save.json"): dir.remove("save.json")
+	get_tree().root.get_node("Game").use_test_save_root("test_save")
 	await boot()
 	main.menus._start(true)
 	await f(10)

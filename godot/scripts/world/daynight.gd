@@ -60,7 +60,10 @@ func _process(delta: float) -> void:
 	var t := _now()
 	var tree := get_tree()
 	if not paused and tree != null and not tree.paused:
-		t = fposmod(t + delta / (minutes_per_hour * 60.0), 24.0)
+		if Sim.world != null:
+			t = Sim.world.clock.hour_f()
+		else:
+			t = fposmod(t + delta / (minutes_per_hour * 60.0), 24.0)
 		Game.state.time = t
 		_check_hour()
 
@@ -90,6 +93,8 @@ func is_night() -> bool:
 
 ## Jump the clock to any hour (float allowed). Lighting eases there.
 func skip_to(hour: float) -> void:
+	if Sim.world != null:
+		Sim.world.clock.set_hour(hour)
 	Game.state.time = fposmod(hour, 24.0)
 	_check_hour()
 

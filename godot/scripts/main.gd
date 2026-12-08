@@ -71,6 +71,7 @@ func _start(new_game: bool) -> void:
 	if new_game or not Game.load_save():
 		Game.reset()
 	_title_orbit = false
+	Game.begin_sim()
 	menus.apply_settings()
 
 	story = Story.new()

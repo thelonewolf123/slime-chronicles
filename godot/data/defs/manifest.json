@@ -1,0 +1,10 @@
+{
+  "defs_version": 1,
+  "files": [
+    "items",
+    "skills",
+    "needs",
+    "tuning",
+    "assets"
+  ]
+}

@@ -8,7 +8,7 @@ func tap(a: String) -> void:
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	G = get_tree().root.get_node("Game"); var E = get_tree().root.get_node("Events")
-	var dir := DirAccess.open("user://"); if dir and dir.file_exists("save.json"): dir.remove("save.json")
+	get_tree().root.get_node("Game").use_test_save_root("test_combat")
 	main = load("res://scenes/main.tscn").instantiate()
 	get_parent().add_child.call_deferred(main)
 	await f(20)
