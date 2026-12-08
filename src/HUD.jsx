@@ -743,6 +743,7 @@ export default function HUD() {
   useEffect(() => {
     if (!dialogueOpen) return
     const onKeyDown = (e) => {
+      if (e.repeat) return
       if (e.key === ' ' || e.key === 'Enter' || e.key.toLowerCase() === 'f') {
         e.preventDefault()
         advance()

@@ -335,7 +335,9 @@ export default function Story() {
     const fDown = !!getControls?.()?.interact
     if (phase !== 'playing') {
       g.setInteractHint('')
-      prevInteract.current = fDown
+      // Treat F as held through the dialogue: the press that closes a dialogue
+      // must be released before it can start a new interaction.
+      prevInteract.current = true
       return
     }
 

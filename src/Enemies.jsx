@@ -93,7 +93,18 @@ function injectDamageStyle() {
 // ---------------------------------------------------------------------------
 export default function Enemies() {
   const questIndex = useGame((s) => s.questIndex)
-  const questEnemies = useMemo(() => questSpawnList(questIndex), [questIndex])
+  // Once the current quest is complete (its outro is playing), bring in the
+  // next quest's enemies early so the outro's "they're attacking!" lines
+  // happen with the monsters already on screen.
+  const questDone = useGame((s) => {
+    const q = QUESTS[s.questIndex]
+    const next = QUESTS[s.questIndex + 1]
+    return !!q && !!next && next.chapter === q.chapter && s.questProgress >= q.count
+  })
+  const questEnemies = useMemo(
+    () => [...questSpawnList(questIndex), ...(questDone ? questSpawnList(questIndex + 1) : [])],
+    [questIndex, questDone],
+  )
 
   useEffect(() => {
     injectDamageStyle()
