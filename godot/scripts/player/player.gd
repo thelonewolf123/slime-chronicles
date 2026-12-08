@@ -1,0 +1,822 @@
+class_name Player
+extends CharacterBody3D
+## The slime avatar. Everything is built in code: physics body, translucent
+## body mesh, eyes, camera fallback, movement, glide, dash, water bolt attack,
+## squash-and-stretch and death/respawn.
+
+const COLLISION_RADIUS := 0.55
+const DEFAULT_MOVE_SPEED := 7.5
+const DEFAULT_JUMP_VELOCITY := 10.5
+const ACCEL_GROUND := 55.0
+const ACCEL_AIR := 18.0
+const FRICTION := 40.0
+const GRAVITY := 28.0
+const GRAVITY_RISE := 24.0
+const GRAVITY_FALL := 40.0
+const COYOTE_TIME := 0.12
+const JUMP_BUFFER := 0.12
+const GLIDE_FALL := -3.0
+
+const DASH_SPEED := 22.0
+const DASH_TIME := 0.18
+const DASH_COOLDOWN := 1.1
+const DASH_COST := 10.0
+
+const ATTACK_COOLDOWN := 0.35
+const ATTACK_COST := 6.0
+const BOLT_DAMAGE := 18.0
+const BOLT_SPEED := 32.0
+const BOLT_LIFE := 1.6
+
+const MANA_REGEN := 4.0
+const REGEN_DELAY := 1.0
+
+const BODY_COLOR := Color("#5fd0ff")
+const EMISSION_COLOR := Color("#1b5f80")
+const SCALE_K := 180.0
+const SCALE_DAMPING := 14.0
+
+var camera_rig: CameraRig = null
+
+var respawn_point := Vector3.ZERO
+var input_locked := false
+
+## Movement numbers are public so a worn form can override them and slime can
+## restore the defaults.
+var move_speed := DEFAULT_MOVE_SPEED
+var jump_velocity := DEFAULT_JUMP_VELOCITY
+
+var body: Node3D = null
+var _material: StandardMaterial3D = null
+var _scale_vel := Vector3.ZERO
+var _walked := 0.0
+
+var _dead := false
+var _coyote := 0.0
+var _jump_buffer := 0.0
+var _jump_cut := false
+var _dash_time := 0.0
+var _dash_cool := 0.0
+var _dash_dir := Vector3.FORWARD
+var _attack_cool := 0.0
+var _skill_cool := 0.0
+var _burst_cool := 0.0
+var _since_attack := REGEN_DELAY
+var _flash := 0.0
+
+
+func _ready() -> void:
+	name = "Player"
+	collision_layer = 2
+	collision_mask = 1 | 4
+
+	var shape := SphereShape3D.new()
+	shape.radius = COLLISION_RADIUS
+	var col := CollisionShape3D.new()
+	col.name = "Collision"
+	col.shape = shape
+	col.position = Vector3(0.0, COLLISION_RADIUS, 0.0)
+	add_child(col)
+
+	floor_snap_length = 0.4
+	floor_max_angle = deg_to_rad(50.0)
+	safe_margin = 0.02
+
+	_build_visual()
+
+	respawn_point = global_position
+	Game.player = self
+
+	# Forms live under the player so a worn shape can own movement numbers,
+	# the visual and the collision sphere.
+	if get_node_or_null("Forms") == null:
+		var forms_script := load("res://scripts/player/forms.gd") as GDScript
+		if forms_script != null:
+			var forms: Node = forms_script.new()
+			forms.name = "Forms"
+			add_child(forms)
+
+	Events.player_damaged.connect(_on_damaged)
+	Events.player_died.connect(_on_died)
+
+	if camera_rig == null:
+		camera_rig = CameraRig.new()
+		camera_rig.name = "CameraRig"
+		var parent := get_parent()
+		if parent != null:
+			parent.add_child.call_deferred(camera_rig)
+		camera_rig.target = self
+
+
+func _exit_tree() -> void:
+	if Events.player_damaged.is_connected(_on_damaged):
+		Events.player_damaged.disconnect(_on_damaged)
+	if Events.player_died.is_connected(_on_died):
+		Events.player_died.disconnect(_on_died)
+
+
+func _build_visual() -> void:
+	body = Node3D.new()
+	body.name = "Body"
+	add_child(body)
+
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.6
+	sphere.height = 1.1
+	sphere.radial_segments = 32
+	sphere.rings = 16
+
+	_material = StandardMaterial3D.new()
+	_material.albedo_color = Color(BODY_COLOR.r, BODY_COLOR.g, BODY_COLOR.b, 0.82)
+	_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_material.roughness = 0.15
+	_material.metallic = 0.0
+	_material.rim_enabled = true
+	_material.rim_tint = 0.25
+	_material.rim = 0.5
+	_material.emission_enabled = true
+	_material.emission = EMISSION_COLOR
+	_material.emission_energy_multiplier = 0.25
+
+	var mesh := MeshInstance3D.new()
+	mesh.name = "Slime"
+	mesh.mesh = sphere
+	mesh.material_override = _material
+	mesh.position = Vector3(0.0, COLLISION_RADIUS, 0.0)
+	body.add_child(mesh)
+
+	var eye_mat := StandardMaterial3D.new()
+	eye_mat.albedo_color = Color("#101014")
+	eye_mat.roughness = 0.08
+	eye_mat.metallic = 0.0
+
+	var glint_mat := StandardMaterial3D.new()
+	glint_mat.albedo_color = Color.WHITE
+	glint_mat.emission_enabled = true
+	glint_mat.emission = Color.WHITE
+	glint_mat.emission_energy_multiplier = 1.5
+	glint_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+
+	var sides := [-1.0, 1.0]
+	for side: float in sides:
+		var eye := MeshInstance3D.new()
+		eye.name = "EyeR" if side > 0.0 else "EyeL"
+		var eye_mesh := SphereMesh.new()
+		eye_mesh.radius = 0.07
+		eye_mesh.height = 0.14
+		eye_mesh.radial_segments = 16
+		eye_mesh.rings = 8
+		eye.mesh = eye_mesh
+		eye.material_override = eye_mat
+		eye.position = Vector3(0.2 * side, 0.77, -0.52)
+		body.add_child(eye)
+
+		var glint := MeshInstance3D.new()
+		glint.name = "Glint"
+		var glint_mesh := SphereMesh.new()
+		glint_mesh.radius = 0.018
+		glint_mesh.height = 0.036
+		glint_mesh.radial_segments = 8
+		glint_mesh.rings = 4
+		glint.mesh = glint_mesh
+		glint.material_override = glint_mat
+		glint.position = Vector3(0.02 * side, 0.03, -0.071)
+		eye.add_child(glint)
+
+
+func _physics_process(delta: float) -> void:
+	_coyote = maxf(0.0, _coyote - delta)
+	_jump_buffer = maxf(0.0, _jump_buffer - delta)
+	_dash_cool = maxf(0.0, _dash_cool - delta)
+	_dash_time = maxf(0.0, _dash_time - delta)
+	_attack_cool = maxf(0.0, _attack_cool - delta)
+	_skill_cool = maxf(0.0, _skill_cool - delta)
+	_burst_cool = maxf(0.0, _burst_cool - delta)
+	_since_attack += delta
+
+	var was_air := not is_on_floor()
+	var fall_speed := -velocity.y
+
+	if is_on_floor() and velocity.y <= 0.0:
+		_coyote = COYOTE_TIME
+		_jump_cut = false
+
+	var skill_gale := _has_skill("gale_step")
+	var forms := _forms()
+	var slime := forms == null or bool(forms.call("is_slime"))
+
+	if Input.is_action_just_pressed("jump") and not input_locked and not _dead:
+		_jump_buffer = JUMP_BUFFER
+
+	_tick_lock_on()
+	_handle_lock_on()
+
+	if not input_locked and not _dead:
+		# Only the slime owns the base attacks; other shapes handle their own
+		# attack/skill through Forms.
+		if slime and not _morphing():
+			_handle_dash(skill_gale)
+			_handle_attack()
+			_handle_skill()
+			_handle_burst()
+	else:
+		_dash_time = 0.0
+
+	# --- dash burst -----------------------------------------------------------
+	if _dash_time > 0.0 and not _dead:
+		velocity = _dash_dir * DASH_SPEED
+	else:
+		var move_input := Vector2.ZERO
+		if not input_locked and not _dead:
+			move_input = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+
+		var wish := Vector3.ZERO
+		if camera_rig != null and is_instance_valid(camera_rig):
+			wish = camera_rig.right_flat() * move_input.x - camera_rig.forward_flat() * move_input.y
+		else:
+			wish = Vector3(move_input.x, 0.0, move_input.y)
+		if wish.length() > 1.0:
+			wish = wish.normalized()
+
+		var horiz := Vector3(velocity.x, 0.0, velocity.z)
+		if wish.length_squared() > 0.001 and _dash_time <= 0.0:
+			var accel := ACCEL_GROUND if is_on_floor() else ACCEL_AIR
+			horiz = horiz.move_toward(wish * move_speed, accel * delta)
+			if not _dead:
+				_face_move(wish, delta)
+		else:
+			var decel := FRICTION if (is_on_floor() or input_locked or _dead) else ACCEL_AIR * 0.5
+			horiz = horiz.move_toward(Vector3.ZERO, decel * delta)
+		velocity.x = horiz.x
+		velocity.z = horiz.z
+
+		# --- jump / glide ------------------------------------------------------
+		if _jump_buffer > 0.0 and _coyote > 0.0 and jump_velocity > 0.0 \
+				and not input_locked and not _dead:
+			velocity.y = jump_velocity
+			_jump_buffer = 0.0
+			_coyote = 0.0
+			_jump_cut = false
+			Events.sfx.emit("jump", global_position)
+
+		if not _dead and Input.is_action_just_released("jump") and velocity.y > 0.0 and not _jump_cut:
+			velocity.y *= 0.5
+			_jump_cut = true
+
+		# --- gravity ----------------------------------------------------------
+		if not is_on_floor():
+			var g := GRAVITY
+			if velocity.y > 0.0 and Input.is_action_pressed("jump"):
+				g = GRAVITY_RISE
+			elif velocity.y < 0.0:
+				g = GRAVITY_FALL
+			velocity.y -= g * delta
+
+			if skill_gale and slime and not input_locked and not _dead:
+				if Input.is_action_pressed("jump") and velocity.y < 0.0:
+					velocity.y = maxf(velocity.y, GLIDE_FALL)
+		elif velocity.y < 0.0:
+			velocity.y = 0.0
+
+	move_and_slide()
+
+	if was_air and is_on_floor() and fall_speed > 6.0 and not _dead:
+		body.scale = Vector3(1.25, 0.7, 1.25)
+		_scale_vel = Vector3.ZERO
+		Events.sfx.emit("land", global_position)
+
+	if not _dead and global_position.y < -40.0:
+		teleport(respawn_point)
+
+
+func _process(delta: float) -> void:
+	if camera_rig != null and is_instance_valid(camera_rig) and camera_rig.target == null:
+		camera_rig.target = self
+	_animate_body(delta)
+	_regen(delta)
+	_tick_flash(delta)
+
+
+func _animate_body(delta: float) -> void:
+	if body == null:
+		return
+	if _dead:
+		return
+
+	var speed := Vector2(velocity.x, velocity.z).length()
+	if is_on_floor() and speed > 0.5:
+		_walked += speed * delta
+
+	var target := Vector3.ONE
+	if not is_on_floor():
+		target = Vector3(0.9, 1.15, 0.9)
+	elif speed > 0.5:
+		var bob := sin(_walked * 2.4) * 0.05
+		target = Vector3(1.0 - bob * 0.5, 1.0 + bob, 1.0 - bob * 0.5)
+
+	# Semi-implicit spring, integrated in fixed substeps for stability.
+	var remaining := delta
+	while remaining > 0.0:
+		var dt := minf(1.0 / 120.0, remaining)
+		var acc := (target - body.scale) * SCALE_K - _scale_vel * SCALE_DAMPING
+		_scale_vel += acc * dt
+		body.scale += _scale_vel * dt
+		remaining -= dt
+
+
+func _face_move(wish: Vector3, delta: float) -> void:
+	var want := atan2(-wish.x, -wish.z)
+	body.rotation.y = lerp_angle(body.rotation.y, want, 1.0 - exp(-12.0 * delta))
+
+
+func _handle_dash(skill_gale: bool) -> void:
+	if not skill_gale or _dash_cool > 0.0 or not Input.is_action_just_pressed("dash"):
+		return
+	if not Game.spend_mana(_skill_num("gale_step", "mana", DASH_COST)):
+		Events.toast.emit("Not enough mana")
+		return
+	var dir := -body.global_transform.basis.z
+	dir.y = 0.0
+	if dir.length_squared() < 0.001:
+		dir = Vector3.FORWARD
+	_dash_dir = dir.normalized()
+	_dash_time = DASH_TIME
+	_dash_cool = maxf(0.05, _skill_num("gale_step", "cooldown", DASH_COOLDOWN))
+	Events.sfx.emit("dash", global_position)
+
+
+func _handle_attack() -> void:
+	if not _has_skill("water_bolt") or _attack_cool > 0.0:
+		return
+	if not Input.is_action_just_pressed("attack"):
+		return
+	if not Game.spend_mana(_skill_num("water_bolt", "mana", ATTACK_COST)):
+		Events.toast.emit("Not enough mana")
+		return
+	_attack_cool = maxf(0.05, _skill_num("water_bolt", "cooldown", ATTACK_COOLDOWN))
+	_since_attack = 0.0
+
+	var origin := global_position + Vector3(0.0, 0.6, 0.0)
+	var dir := _aim_direction(origin)
+	if dir.length_squared() < 0.001:
+		dir = -global_transform.basis.z
+	dir = dir.normalized()
+
+	var spawn := origin + dir * 0.7
+	var bolt := WaterBolt.new()
+	bolt.direction = dir
+	bolt.speed = BOLT_SPEED
+	bolt.life = BOLT_LIFE
+	bolt.damage = _skill_num("water_bolt", "damage", BOLT_DAMAGE)
+	bolt.owner_node = self
+	var host := get_tree().current_scene
+	if host == null:
+		host = get_parent()
+	if host != null:
+		host.add_child(bolt)
+		bolt.global_position = spawn
+		bolt.reset_physics_interpolation()
+
+	Events.sfx.emit("shoot", spawn)
+	body.rotation.y = atan2(-dir.x, -dir.z)
+
+
+func _aim_direction(origin: Vector3) -> Vector3:
+	if camera_rig != null and is_instance_valid(camera_rig):
+		if camera_rig.lock_target != null and is_instance_valid(camera_rig.lock_target):
+			return (camera_rig.lock_target.global_position - origin).normalized()
+		if camera_rig.camera != null and is_instance_valid(camera_rig.camera):
+			var dir := -camera_rig.camera.global_transform.basis.z
+			dir.y = clampf(dir.y, -0.3, 0.3)
+			return dir
+	return -global_transform.basis.z
+
+
+# --- slime skills -----------------------------------------------------------
+
+## Foxfire Burst: an expanding ring of fire that scorches everything close.
+func _handle_skill() -> void:
+	if not _has_skill("flame_burst") or _skill_cool > 0.0:
+		return
+	if not Input.is_action_just_pressed("skill"):
+		return
+	var cost := _skill_num("flame_burst", "mana", 18.0)
+	if not Game.spend_mana(cost):
+		Events.toast.emit("Not enough mana")
+		return
+	_skill_cool = maxf(0.05, _skill_num("flame_burst", "cooldown", 4.0))
+	var radius := _skill_num("flame_burst", "radius", 5.0)
+	var damage := _skill_num("flame_burst", "damage", 40.0)
+
+	_flame_ring(radius)
+	_damage_ring(radius, damage, "fire")
+	Events.sfx.emit("burst", global_position)
+
+
+func _flame_ring(radius: float) -> void:
+	var host := _host()
+	if host == null:
+		return
+	var at := global_position
+
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.86
+	torus.outer_radius = 1.0
+	torus.rings = 40
+	torus.ring_segments = 10
+
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.42, 0.08, 0.85)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.emission_enabled = true
+	mat.emission = Color("#ff7a1a")
+	mat.emission_energy_multiplier = 3.0
+	mat.disable_receive_shadows = true
+
+	var ring := MeshInstance3D.new()
+	ring.name = "FlameBurst"
+	ring.mesh = torus
+	ring.material_override = mat
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	host.add_child(ring)
+	ring.global_position = at + Vector3(0.0, 0.12, 0.0)
+	ring.scale = Vector3(0.2, 1.0, 0.2)
+
+	var light := OmniLight3D.new()
+	light.light_color = Color("#ff8a3a")
+	light.light_energy = 6.0
+	light.omni_range = radius * 1.4
+	host.add_child(light)
+	light.global_position = at + Vector3(0.0, 0.6, 0.0)
+
+	var t := create_tween()
+	t.tween_property(ring, "scale", Vector3(radius, 1.0, radius), 0.45) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_property(mat, "albedo_color:a", 0.0, 0.5).set_delay(0.1)
+	t.parallel().tween_property(light, "light_energy", 0.0, 0.5)
+	t.parallel().tween_property(light, "omni_range", 0.0, 0.5)
+	t.tween_callback(ring.queue_free)
+	t.tween_callback(light.queue_free)
+
+
+## Earthshatter: stone spikes erupt in a ring and a line ahead.
+func _handle_burst() -> void:
+	if not _has_skill("earthshatter") or _burst_cool > 0.0:
+		return
+	if not Input.is_action_just_pressed("burst"):
+		return
+	var cost := _skill_num("earthshatter", "mana", 35.0)
+	if not Game.spend_mana(cost):
+		Events.toast.emit("Not enough mana")
+		return
+	_burst_cool = maxf(0.05, _skill_num("earthshatter", "cooldown", 10.0))
+	var radius := _skill_num("earthshatter", "radius", 8.0)
+	var damage := _skill_num("earthshatter", "damage", 85.0)
+
+	_stone_spikes(radius)
+	_damage_ring(radius, damage, "earth")
+	if camera_rig != null and is_instance_valid(camera_rig):
+		camera_rig.shake(0.6)
+	Events.sfx.emit("quake", global_position)
+
+
+func _stone_spikes(radius: float) -> void:
+	var host := _host()
+	if host == null:
+		return
+	var ground := Game.height_at(global_position.x, global_position.z)
+	var ahead := facing()
+	if ahead.length_squared() < 0.001:
+		ahead = Vector3.FORWARD
+
+	# Five around the caster, five marching forward.
+	for i in 5:
+		var angle := TAU * float(i) / 5.0
+		var offset := Vector3(cos(angle), 0.0, sin(angle)) * (radius * 0.45)
+		_spike(host, Vector3(global_position.x + offset.x, ground, global_position.z + offset.z), float(i) * 0.02)
+
+	for i in 5:
+		var dist := radius * (0.25 + 0.18 * float(i))
+		var at := global_position + ahead * dist
+		_spike(host, Vector3(at.x, Game.height_at(at.x, at.z), at.z), 0.12 + float(i) * 0.05)
+
+
+func _spike(host: Node, at: Vector3, delay: float) -> void:
+	var height := randf_range(1.0, 2.1)
+	var prism := PrismMesh.new()
+	prism.size = Vector3(randf_range(0.35, 0.65), height, randf_range(0.35, 0.65))
+
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("#7d7a74")
+	mat.roughness = 0.95
+	mat.metallic = 0.0
+
+	var spike := MeshInstance3D.new()
+	spike.name = "Spike"
+	spike.mesh = prism
+	spike.material_override = mat
+	host.add_child(spike)
+	spike.global_position = Vector3(at.x, at.y - height * 0.9, at.z)
+	spike.rotation.y = randf() * TAU
+
+	var tw := create_tween()
+	tw.tween_interval(delay)
+	tw.tween_property(spike, "global_position:y", at.y + height * 0.35, 0.16) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(0.45)
+	tw.tween_property(spike, "global_position:y", at.y - height, 0.5) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_callback(spike.queue_free)
+
+
+func _damage_ring(radius: float, damage: float, element: String) -> void:
+	var at := global_position
+	for node in get_tree().get_nodes_in_group("enemies"):
+		if node == null or not is_instance_valid(node):
+			continue
+		var e := node as Node3D
+		if e == null or not node.has_method("take_hit"):
+			continue
+		var flat := Vector3(e.global_position.x - at.x, 0.0, e.global_position.z - at.z)
+		if flat.length() <= radius:
+			node.call("take_hit", damage, element, at)
+
+
+func _skill_num(id: String, key: String, fallback: float) -> float:
+	var d := Data.skill(id)
+	if d.has(key):
+		return float(d[key])
+	return fallback
+
+
+func _host() -> Node:
+	var host := get_tree().current_scene
+	if host == null:
+		host = get_parent()
+	return host
+
+
+## Flattened forward of the visual body (models face -Z), for aiming/arcs.
+func facing() -> Vector3:
+	var dir := Vector3.FORWARD
+	if body != null and is_instance_valid(body):
+		dir = -body.global_transform.basis.z
+	dir.y = 0.0
+	if dir.length_squared() < 0.0001:
+		return Vector3.FORWARD
+	return dir.normalized()
+
+
+func _forms() -> Node:
+	var node := get_node_or_null("Forms")
+	if node != null and node.has_method("is_slime"):
+		return node
+	return null
+
+
+func _morphing() -> bool:
+	var forms := _forms()
+	return forms != null and forms.has_method("is_morphing") and bool(forms.call("is_morphing"))
+
+
+# --- lock-on ----------------------------------------------------------------
+
+func _handle_lock_on() -> void:
+	if not Input.is_action_just_pressed("lock_on") or input_locked or _dead:
+		return
+	if camera_rig == null or not is_instance_valid(camera_rig):
+		return
+
+	if camera_rig.lock_target != null and is_instance_valid(camera_rig.lock_target):
+		camera_rig.lock_target = null
+		return
+	camera_rig.lock_target = _nearest_front_enemy()
+
+
+func _nearest_front_enemy() -> Node3D:
+	var cam_pos := global_position
+	var cam_fwd := -global_transform.basis.z
+	if camera_rig != null and is_instance_valid(camera_rig):
+		if camera_rig.camera != null and is_instance_valid(camera_rig.camera):
+			cam_pos = camera_rig.camera.global_position
+			cam_fwd = -camera_rig.camera.global_transform.basis.z
+		else:
+			cam_fwd = camera_rig.forward_flat()
+
+	var best: Node3D = null
+	var best_dist := 25.0
+	for node in get_tree().get_nodes_in_group("enemies"):
+		var e := node as Node3D
+		if e == null or not is_instance_valid(e):
+			continue
+		var hp: Variant = node.get("hp")
+		if hp != null and float(hp) <= 0.0:
+			continue
+		var dist := cam_pos.distance_to(e.global_position)
+		if dist > 25.0:
+			continue
+		var dir := (e.global_position + Vector3(0.0, 0.9, 0.0) - cam_pos).normalized()
+		if cam_fwd.dot(dir) <= 0.5:
+			continue
+		if dist < best_dist:
+			best_dist = dist
+			best = e
+	return best
+
+
+func _tick_lock_on() -> void:
+	if camera_rig == null or not is_instance_valid(camera_rig):
+		return
+	var t := camera_rig.lock_target
+	if t == null:
+		return
+	if not is_instance_valid(t):
+		camera_rig.lock_target = null
+		return
+	var hp: Variant = t.get("hp")
+	if hp != null and float(hp) <= 0.0:
+		camera_rig.lock_target = null
+		return
+	if global_position.distance_to(t.global_position) > 35.0:
+		camera_rig.lock_target = null
+
+
+func _regen(delta: float) -> void:
+	if _dead or _since_attack < REGEN_DELAY:
+		return
+	var mana_max: float = float(Game.state.get("mana_max", 60.0))
+	var mana: float = float(Game.state.get("mana", 0.0))
+	if mana < mana_max:
+		Game.state.mana = minf(mana_max, mana + MANA_REGEN * delta)
+
+
+func _on_damaged(_amount: float) -> void:
+	Events.sfx.emit("hurt", global_position)
+	if _material == null:
+		return
+	_flash = 0.15
+	_material.emission = Color("#ff2a2a")
+	_material.emission_energy_multiplier = 2.5
+	if camera_rig != null and is_instance_valid(camera_rig):
+		camera_rig.shake(0.25)
+
+
+func _tick_flash(delta: float) -> void:
+	if _flash <= 0.0:
+		return
+	_flash = maxf(0.0, _flash - delta)
+	if _flash <= 0.0 and _material != null:
+		_material.emission = EMISSION_COLOR
+		_material.emission_energy_multiplier = 0.25
+
+
+func _on_died() -> void:
+	if _dead:
+		return
+	_dead = true
+	input_locked = true
+	velocity = Vector3.ZERO
+	_dash_time = 0.0
+	if body != null:
+		var tween := create_tween()
+		tween.tween_property(body, "scale", Vector3(0.05, 0.05, 0.05), 0.6) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		await tween.finished
+	await get_tree().create_timer(1.5).timeout
+	if not is_inside_tree():
+		return
+	_respawn()
+
+
+func _respawn() -> void:
+	var pos := respawn_point
+	var built: Array = Game.state.get("built", [])
+	if built.has("hearth") and Game.kingdom != null:
+		pos = Game.kingdom.plot_position("hearth")
+	teleport(pos)
+	Game.state.hp = float(Game.state.get("hp_max", 100.0))
+	Game.state.mana = float(Game.state.get("mana_max", 60.0))
+	if body != null:
+		body.scale = Vector3.ONE
+	_scale_vel = Vector3.ZERO
+	_walked = 0.0
+	_flash = 0.0
+	if _material != null:
+		_material.emission = EMISSION_COLOR
+		_material.emission_energy_multiplier = 0.25
+	_dead = false
+	input_locked = false
+	Events.player_respawned.emit()
+
+
+func _has_skill(id: String) -> bool:
+	var skills: Dictionary = Game.state.get("skills", {})
+	return bool(skills.get(id, false))
+
+
+## Move the player instantly and keep the camera from lagging behind.
+func teleport(pos: Vector3) -> void:
+	global_position = pos
+	velocity = Vector3.ZERO
+	_dash_time = 0.0
+	_jump_buffer = 0.0
+	_coyote = 0.0
+	reset_physics_interpolation()
+	if camera_rig != null and is_instance_valid(camera_rig):
+		camera_rig.global_position = pos + Vector3(0.0, 1.1, 0.0)
+		camera_rig.reset_physics_interpolation()
+
+
+## Short-lived water projectile. Area-based so it can hit enemies and terrain
+## without needing its own physics body handling.
+class WaterBolt extends Area3D:
+	var direction := Vector3.FORWARD
+	var speed := 32.0
+	var life := 1.6
+	var damage := 18.0
+	var owner_node: Node3D = null
+
+	var _shape: SphereShape3D = null
+
+	func _ready() -> void:
+		collision_layer = 0
+		collision_mask = 1 | 4
+		monitoring = true
+		monitorable = false
+		set_physics_process(true)
+
+		_shape = SphereShape3D.new()
+		_shape.radius = 0.25
+		var col := CollisionShape3D.new()
+		col.shape = _shape
+		add_child(col)
+
+		var sphere := SphereMesh.new()
+		sphere.radius = 0.22
+		sphere.height = 0.44
+		sphere.radial_segments = 16
+		sphere.rings = 8
+
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color("#7fdcff")
+		mat.emission_enabled = true
+		mat.emission = Color("#7fdcff")
+		mat.emission_energy_multiplier = 2.2
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+
+		var mesh := MeshInstance3D.new()
+		mesh.mesh = sphere
+		mesh.material_override = mat
+		add_child(mesh)
+
+		var light := OmniLight3D.new()
+		light.light_color = Color("#7fdcff")
+		light.light_energy = 1.8
+		light.omni_range = 3.0
+		add_child(light)
+
+		body_entered.connect(_on_body_entered)
+
+	func _physics_process(delta: float) -> void:
+		var step := direction * speed * delta
+		if _blocked_by(global_position + step):
+			return
+		global_position += step
+		life -= delta
+		if life <= 0.0:
+			queue_free()
+
+	## Swept shape query so the bolt cannot tunnel through thin walls between
+	## physics ticks; body_entered still handles anything the query misses.
+	func _blocked_by(at: Vector3) -> bool:
+		var state := get_world_3d().direct_space_state
+		if state == null:
+			return false
+		var params := PhysicsShapeQueryParameters3D.new()
+		params.shape = _shape
+		params.transform = Transform3D(Basis.IDENTITY, at)
+		params.collision_mask = 1 | 4
+		var exclude: Array[RID] = [get_rid()]
+		params.exclude = exclude
+		var hits := state.intersect_shape(params, 4)
+		for hit: Dictionary in hits:
+			var other: Node = hit.get("collider") as Node
+			if other == null or other == owner_node:
+				continue
+			_impact(other)
+			return true
+		return false
+
+	func _impact(other: Node) -> void:
+		if is_queued_for_deletion():
+			return
+		if other != null and other.has_method("take_hit"):
+			other.call("take_hit", damage, "water", global_position)
+		queue_free()
+
+	func _on_body_entered(other: Node3D) -> void:
+		if other == owner_node:
+			return
+		_impact(other)

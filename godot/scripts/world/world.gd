@@ -1,0 +1,459 @@
+class_name World
+extends Node3D
+## Builds the entire outdoor world at runtime from the baked files in
+## res://data/world/: chunked terrain, water, scattered props, lighting and
+## border walls. Heights are exposed through height_at() for gameplay queries.
+
+const DATA_DIR := "res://data/world/"
+const MODEL_DIR := "res://assets/models/nature/"
+const WATER_PATH := "res://assets/waternormals.jpg"
+
+const CHUNK := 60                ## terrain chunk edge in samples (edge rows shared)
+const LOD_TREES := 700.0         ## visibility_range_end for trees
+const LOD_PROPS := 250.0         ## visibility_range_end for everything else
+const COLLISION_CELL := 100.0    ## prop collision bucket size in world units
+const WATER_SIZE := 1200.0
+const BORDER_INSET := 5.0
+
+var meta := {}
+var places: Dictionary = {}
+var heights := PackedFloat32Array()
+var biome_data := PackedByteArray()
+var size: int = 601
+var half: float = 600.0
+var step: float = 2.0
+var water_level: float = -1.2
+var water_material: StandardMaterial3D = null
+
+var _uv_scroll := Vector2.ZERO
+var _prop_count := 0
+
+## Biome albedo colours, indexed by the byte stored in biome.bin.
+var _biome_colors := PackedColorArray([
+	Color("#d8c58f"),  # 0 water (shore bed)
+	Color("#d8c58f"),  # 1 sand
+	Color("#6f8f45"),  # 2 grass
+	Color("#4f6e35"),  # 3 forest
+	Color("#8a8580"),  # 4 rock
+	Color("#eef2f5"),  # 5 snow
+])
+
+
+func _ready() -> void:
+	_load_data()
+	Game.world = self
+	_build_terrain()
+	_build_water()
+	_build_props()
+	_build_lighting()
+	_build_border()
+	print("World built: %d props" % _prop_count)
+
+
+func _process(delta: float) -> void:
+	if water_material == null:
+		return
+	_uv_scroll += Vector2(0.008, 0.005) * delta
+	water_material.uv1_offset = Vector3(_uv_scroll.x, _uv_scroll.y, 0.0)
+
+
+# --- data --------------------------------------------------------------------
+
+func _load_data() -> void:
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(DATA_DIR + "meta.json"))
+	if typeof(parsed) == TYPE_DICTIONARY:
+		meta = parsed
+	half = float(meta.get("half", 600))
+	step = float(meta.get("step", 2))
+	size = int(meta.get("size", 601))
+	water_level = float(meta.get("water", -1.2))
+	places = meta.get("places", {})
+	heights = FileAccess.get_file_as_bytes(DATA_DIR + "height.bin").to_float32_array()
+	biome_data = FileAccess.get_file_as_bytes(DATA_DIR + "biome.bin")
+
+
+func _h(i: int, j: int) -> float:
+	i = clampi(i, 0, size - 1)
+	j = clampi(j, 0, size - 1)
+	return heights[j * size + i]
+
+
+## Bilinear sample of the height grid, clamped to the edge of the map.
+func height_at(x: float, z: float) -> float:
+	if heights.is_empty():
+		return 0.0
+	var fx := clampf((x + half) / step, 0.0, float(size - 1))
+	var fz := clampf((z + half) / step, 0.0, float(size - 1))
+	var ix := int(fx)
+	var iz := int(fz)
+	var tx := fx - float(ix)
+	var tz := fz - float(iz)
+	var h00 := _h(ix, iz)
+	var h10 := _h(ix + 1, iz)
+	var h01 := _h(ix, iz + 1)
+	var h11 := _h(ix + 1, iz + 1)
+	var top := lerpf(h00, h10, tx)
+	var bottom := lerpf(h01, h11, tx)
+	return lerpf(top, bottom, tz)
+
+
+## Smooth normal from neighbouring grid heights (central differences), so the
+## normals match across chunk borders.
+func _normal(i: int, j: int) -> Vector3:
+	var dx := (_h(i + 1, j) - _h(i - 1, j)) / (2.0 * step)
+	var dz := (_h(i, j + 1) - _h(i, j - 1)) / (2.0 * step)
+	return Vector3(-dx, 1.0, -dz).normalized()
+
+
+func _biome(i: int, j: int) -> int:
+	i = clampi(i, 0, size - 1)
+	j = clampi(j, 0, size - 1)
+	var idx := j * size + i
+	if idx < 0 or idx >= biome_data.size():
+		return 2
+	return biome_data[idx]
+
+
+func _vertex_color(i: int, j: int, normal: Vector3) -> Color:
+	var b := clampi(_biome(i, j), 0, _biome_colors.size() - 1)
+	var col: Color = _biome_colors[b]
+	var slope := 1.0 - normal.y
+	if b == 2 or b == 3:
+		var t := clampf((slope - 0.18) / 0.35, 0.0, 0.85)
+		col = col.lerp(_biome_colors[4], t)
+	# Slight deterministic tint so large patches do not look flat.
+	var h := float(((i * 73856093) ^ (j * 19349663)) & 0xffff) / 65535.0
+	var v := 0.94 + h * 0.12
+	col = Color(col.r * v, col.g * v, col.b * v)
+	return col.srgb_to_linear()
+
+
+# --- terrain -----------------------------------------------------------------
+
+func _build_terrain() -> void:
+	var root := Node3D.new()
+	root.name = "Terrain"
+	add_child(root)
+
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.roughness = 0.95
+	mat.metallic = 0.0
+
+	var chunks := int(ceil(float(size - 1) / float(CHUNK)))
+	for cz in chunks:
+		for cx in chunks:
+			var i0 := cx * CHUNK
+			var j0 := cz * CHUNK
+			var i1 := mini(i0 + CHUNK, size - 1)
+			var j1 := mini(j0 + CHUNK, size - 1)
+			var mi := MeshInstance3D.new()
+			mi.name = "Chunk_%d_%d" % [cx, cz]
+			mi.mesh = _build_chunk(i0, j0, i1, j1)
+			mi.material_override = mat
+			mi.visibility_range_end = 700.0
+			root.add_child(mi)
+
+	_build_terrain_collision()
+
+
+func _build_chunk(i0: int, j0: int, i1: int, j1: int) -> ArrayMesh:
+	var cols := i1 - i0 + 1
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for j in range(j0, j1 + 1):
+		for i in range(i0, i1 + 1):
+			var n := _normal(i, j)
+			st.set_normal(n)
+			st.set_color(_vertex_color(i, j, n))
+			st.set_uv(Vector2(float(i), float(j)) / 8.0)
+			st.add_vertex(Vector3(-half + i * step, _h(i, j), -half + j * step))
+	for j in range(j0, j1):
+		for i in range(i0, i1):
+			var a := (j - j0) * cols + (i - i0)
+			var b := a + 1
+			var c := a + cols
+			var d := c + 1
+			st.add_index(a)
+			st.add_index(b)
+			st.add_index(c)
+			st.add_index(b)
+			st.add_index(d)
+			st.add_index(c)
+	return st.commit()
+
+
+func _build_terrain_collision() -> void:
+	var body := StaticBody3D.new()
+	body.name = "TerrainBody"
+	body.collision_layer = 1
+	body.collision_mask = 0
+
+	var hm := HeightMapShape3D.new()
+	hm.map_width = size
+	hm.map_depth = size
+	hm.map_data = heights
+
+	var shape := CollisionShape3D.new()
+	shape.name = "TerrainShape"
+	shape.shape = hm
+	# HeightMapShape3D is centred on its origin and covers (N-1) cells.
+	shape.scale = Vector3(step, 1.0, step)
+	body.add_child(shape)
+	add_child(body)
+
+
+# --- water -------------------------------------------------------------------
+
+func _build_water() -> void:
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(WATER_SIZE, WATER_SIZE)
+
+	water_material = StandardMaterial3D.new()
+	var tint := Color("#3d8fb8")
+	tint.a = 0.75
+	water_material.albedo_color = tint
+	water_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	water_material.roughness = 0.15
+	water_material.metallic = 0.1
+	water_material.uv1_scale = Vector3(60.0, 60.0, 1.0)
+	var normals := load(WATER_PATH) as Texture2D
+	if normals != null:
+		water_material.normal_enabled = true
+		water_material.normal_texture = normals
+
+	var mi := MeshInstance3D.new()
+	mi.name = "Water"
+	mi.mesh = plane
+	mi.material_override = water_material
+	mi.position = Vector3(0.0, water_level, 0.0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+
+# --- props -------------------------------------------------------------------
+
+func _build_props() -> void:
+	var data = JSON.parse_string(FileAccess.get_file_as_bytes(DATA_DIR + "props.json").get_string_from_utf8())
+	if typeof(data) != TYPE_DICTIONARY:
+		return
+	var models: Array = data.get("models", [])
+	var solid: Array = data.get("solid", [])
+	var items: Array = data.get("items", [])
+
+	var groups := {}
+	for item in items:
+		if typeof(item) != TYPE_ARRAY or item.size() < 6:
+			continue
+		var m := int(item[0])
+		if m < 0 or m >= models.size():
+			continue
+		if not groups.has(m):
+			groups[m] = []
+		groups[m].append(item)
+
+	var props_root := Node3D.new()
+	props_root.name = "Props"
+	add_child(props_root)
+	var collision_root := Node3D.new()
+	collision_root.name = "PropCollision"
+	add_child(collision_root)
+	var cells := {}
+
+	for m in groups:
+		var model_name := String(models[m])
+		_build_model_props(model_name, groups[m], solid.has(model_name), props_root, collision_root, cells)
+
+
+func _build_model_props(model_name: String, items: Array, is_solid: bool, props_root: Node3D, collision_root: Node3D, cells: Dictionary) -> void:
+	var path := MODEL_DIR + model_name + ".gltf"
+	if not ResourceLoader.exists(path):
+		return
+	var packed := load(path) as PackedScene
+	if packed == null:
+		return
+
+	var template := packed.instantiate()
+	var mesh_nodes := template.find_children("*", "MeshInstance3D", true, false)
+
+	var transforms: Array[Transform3D] = []
+	for item in items:
+		var basis := Basis(Vector3.UP, float(item[4])).scaled(Vector3.ONE * float(item[5]))
+		transforms.append(Transform3D(basis, Vector3(float(item[1]), float(item[2]), float(item[3]))))
+
+	for node in mesh_nodes:
+		var mi := node as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var rel := _relative_transform(mi, template)
+		var mesh: Mesh = mi.mesh
+
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = transforms.size()
+		for k in transforms.size():
+			mm.set_instance_transform(k, transforms[k] * rel)
+
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "%s_%s" % [model_name, mi.name]
+		mmi.multimesh = mm
+		mmi.visibility_range_end = LOD_TREES if _is_tree(model_name) else LOD_PROPS
+		props_root.add_child(mmi)
+
+	if is_solid:
+		var bounds := AABB()
+		var has_bounds := false
+		for node in mesh_nodes:
+			var mi := node as MeshInstance3D
+			if mi == null or mi.mesh == null:
+				continue
+			var box: AABB = _relative_transform(mi, template) * mi.mesh.get_aabb()
+			if has_bounds:
+				bounds = bounds.merge(box)
+			else:
+				bounds = box
+				has_bounds = true
+		if has_bounds:
+			_add_prop_collision(model_name, bounds, items, collision_root, cells)
+
+	_prop_count += transforms.size()
+	template.free()
+
+
+## Transform of `node` relative to `root`, without relying on global_transform
+## (the template is instantiated off-tree).
+func _relative_transform(node: Node3D, root: Node3D) -> Transform3D:
+	var t := node.transform
+	var p := node.get_parent()
+	while p != null and p != root:
+		if p is Node3D:
+			t = (p as Node3D).transform * t
+		p = p.get_parent()
+	return t
+
+
+func _is_tree(model_name: String) -> bool:
+	return model_name.contains("Tree") or model_name.contains("Pine")
+
+
+func _add_prop_collision(model_name: String, bounds: AABB, items: Array, root: Node3D, cells: Dictionary) -> void:
+	var tree := _is_tree(model_name)
+	if not tree and not model_name.begins_with("Rock"):
+		return
+
+	var radius := clampf(0.12 * maxf(bounds.size.x, bounds.size.z), 0.25, 0.8)
+	var trunk_height := bounds.size.y * 0.6
+	var box_size := bounds.size * 0.85
+
+	for item in items:
+		var pos := Vector3(float(item[1]), float(item[2]), float(item[3]))
+		var rot := float(item[4])
+		var s := float(item[5])
+		var basis := Basis(Vector3.UP, rot)
+
+		var node := CollisionShape3D.new()
+		if tree:
+			var cyl := CylinderShape3D.new()
+			cyl.radius = radius * s
+			cyl.height = trunk_height * s
+			node.shape = cyl
+			node.transform = Transform3D(basis, pos + Vector3(0.0, cyl.height * 0.5, 0.0))
+		else:
+			var box := BoxShape3D.new()
+			box.size = box_size * s
+			node.shape = box
+			node.transform = Transform3D(basis, pos + basis * (bounds.get_center() * s))
+
+		var key := Vector2i(floori(pos.x / COLLISION_CELL), floori(pos.z / COLLISION_CELL))
+		var body: StaticBody3D = cells.get(key)
+		if body == null:
+			body = StaticBody3D.new()
+			body.name = "Props_%d_%d" % [key.x, key.y]
+			body.collision_layer = 1
+			body.collision_mask = 0
+			root.add_child(body)
+			cells[key] = body
+		body.add_child(node)
+
+
+# --- lighting ----------------------------------------------------------------
+
+func _build_lighting() -> void:
+	var sun := DirectionalLight3D.new()
+	sun.name = "Sun"
+	sun.rotation_degrees = Vector3(-50.0, 35.0, 0.0)
+	sun.light_energy = 1.05
+	sun.light_color = Color("#fff1d8")
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 120.0
+	add_child(sun)
+
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color("#6fa8dc")
+	sky_mat.sky_horizon_color = Color("#cfe3f0")
+	sky_mat.ground_horizon_color = Color("#a9bfa0")
+	sky_mat.ground_bottom_color = Color("#4d5a44")
+
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_sky_contribution = 1.0
+	env.ambient_light_energy = 0.45
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 0.9
+	env.tonemap_white = 6.0
+	env.fog_enabled = true
+	env.fog_light_color = Color("#cfe3f0")
+	env.fog_density = 0.0012
+	env.fog_sky_affect = 0.3
+	env.fog_aerial_perspective = 0.4
+
+	var world_env := WorldEnvironment.new()
+	world_env.name = "WorldEnvironment"
+	world_env.environment = env
+	add_child(world_env)
+
+
+# --- border ------------------------------------------------------------------
+
+func _build_border() -> void:
+	var d := half - BORDER_INSET
+	var walls := [
+		[Vector3(0.0, 100.0, d), Vector3(WATER_SIZE, 200.0, 10.0)],
+		[Vector3(0.0, 100.0, -d), Vector3(WATER_SIZE, 200.0, 10.0)],
+		[Vector3(d, 100.0, 0.0), Vector3(10.0, 200.0, WATER_SIZE)],
+		[Vector3(-d, 100.0, 0.0), Vector3(10.0, 200.0, WATER_SIZE)],
+	]
+	for k in walls.size():
+		var wall := StaticBody3D.new()
+		wall.name = "Border_%d" % k
+		wall.collision_layer = 1
+		wall.collision_mask = 0
+		wall.position = walls[k][0]
+
+		var box := BoxShape3D.new()
+		box.size = walls[k][1]
+		var shape := CollisionShape3D.new()
+		shape.shape = box
+		wall.add_child(shape)
+		add_child(wall)
+
+
+# --- places ------------------------------------------------------------------
+
+func place_position(key: String) -> Vector3:
+	var place = places.get(key)
+	if typeof(place) != TYPE_DICTIONARY:
+		return Vector3.ZERO
+	var at: Array = place.get("at", [])
+	if at.size() < 2:
+		return Vector3.ZERO
+	var x := float(at[0])
+	var z := float(at[1])
+	return Vector3(x, height_at(x, z), z)

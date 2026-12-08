@@ -1,0 +1,717 @@
+class_name NPC
+extends CharacterBody3D
+## A villager: capsule body, animated CreatureModel, a billboard name tag that
+## fades in near the player, and an Interactable that starts dialogue.
+##
+## Movement is schedule-driven through `routine` (entries of
+## [hour, place, dx, dz, activity]). When there is no routine the old
+## IDLE/WANDER loop around `home` is used. TALK and GREET always interrupt and
+## the schedule resumes afterwards.
+
+signal talked(npc: NPC)
+
+enum State { IDLE, WANDER, TALK, GREET, TRAVEL, ACT }
+
+const GRAVITY := 24.0
+const WALK_SPEED := 1.4
+const AI_WALK_SPEED := 1.6
+const AI_RUN_SPEED := 3.0
+const TURN_SPEED := 7.0
+const DIALOGUE_TURN_SPEED := 5.0
+const IDLE_TIME_MIN := 2.0
+const IDLE_TIME_MAX := 5.0
+const WANDER_GIVE_UP := 6.0
+const BLOCKED_SPEED := 0.35
+const BLOCKED_GIVE_UP := 0.2
+const GREET_RADIUS := 5.0
+const GREET_FORGET_RADIUS := 6.0
+const GREET_COOLDOWN := 20.0
+const GREET_TIME := 1.4
+const LABEL_RADIUS := 12.0
+const LABEL_FADE_SPEED := 6.0
+
+const ARRIVE_RADIUS := 2.0
+const REPATH_TIME := 2.0
+const RUN_DISTANCE := 40.0
+const TELEPORT_DISTANCE := 120.0
+const TELEPORT_PLAYER_RADIUS := 60.0
+const FAR_UPDATE_DISTANCE := 80.0
+const ACTIVITY_RADIUS := 4.0
+const PATROL_RADIUS := 15.0
+const PATROL_POINTS := 3
+const WORK_MIN := 3.0
+const WORK_MAX := 5.0
+const SLEEP_HOUR := 20
+const WAKE_HOUR := 6
+const SIT_DROP := 0.25
+
+@export var npc_id: String = ""
+@export var display_name: String = ""
+@export var model_path: String = ""
+@export var model_height := 1.75
+@export var tint: Dictionary = {}
+@export var label_color := Color("#ffd58a")
+@export var lines: Array = []
+@export var home: Vector3 = Vector3.ZERO
+@export var wander_radius := 4.0
+@export var greet_anim := "Wave"
+@export var routine: Array = []
+
+var _state: int = State.IDLE
+var _model: CreatureModel = null
+var _label: Label3D = null
+var _sleep_label: Label3D = null
+var _interactable: Interactable = null
+
+var _idle_time := 0.0
+var _wander_time := 0.0
+var _wander_target := Vector3.ZERO
+var _blocked_time := 0.0
+var _greet_time := 0.0
+var _greet_cooldown := 0.0
+var _player_near := false
+
+var _active_key := ""
+var _target := Vector3.ZERO
+var _activity := ""
+var _activity_ready := false
+var _run := false
+var _path := PackedVector3Array()
+var _path_i := 0
+var _repath := 0.0
+var _ai_frame := 0
+var _act_timer := 0.0
+var _act_wait := 0.0
+var _act_target := Vector3.ZERO
+var _patrol_points: Array[Vector3] = []
+var _patrol_index := 0
+var _work_yaw := 0.0
+var _asleep := false
+
+
+func _ready() -> void:
+	collision_layer = 1
+	collision_mask = 1
+	add_to_group("npcs")
+	if home == Vector3.ZERO:
+		home = global_position
+	_build_collision()
+	_build_model()
+	_build_label()
+	_build_sleep_label()
+	_build_interactable()
+	_enter_idle()
+	Events.dialogue_requested.connect(_on_dialogue_requested)
+	Events.dialogue_finished.connect(_on_dialogue_finished)
+
+
+func set_home(pos: Vector3) -> void:
+	home = pos
+	global_position = pos
+
+
+## Update the schedule without moving the body (the director decides about
+## teleports). Every in-flight state is reset so the new schedule takes over.
+func apply_schedule(pos: Vector3, entries: Array) -> void:
+	home = pos
+	routine = entries
+	_path = PackedVector3Array()
+	_path_i = 0
+	_repath = 0.0
+	_active_key = ""
+	_activity_ready = false
+	_activity = ""
+	_reset_pose()
+	_enter_idle()
+
+
+## Hide/show the NPC and stop it simulating while it is off-screen/story-wise
+## absent. Asleep NPCs stay uninteractable even when shown again.
+func set_available(value: bool) -> void:
+	visible = value
+	set_physics_process(value)
+	set_process(value)
+	collision_layer = 1 if value else 0
+	if _interactable != null:
+		_interactable.enabled = value and not _asleep
+		if value:
+			_interactable.prompt_text = "Sleeping" if _asleep else "Talk to " + display_name
+
+
+func _physics_process(delta: float) -> void:
+	_update_label(delta)
+	_greet_cooldown = maxf(0.0, _greet_cooldown - delta)
+
+	var player := Game.player
+	_check_greet(player)
+	velocity.y -= GRAVITY * delta
+
+	match _state:
+		State.TALK:
+			_process_talk(delta, player)
+		State.GREET:
+			_process_greet(delta, player)
+		_:
+			_process_schedule(delta, player)
+
+	move_and_slide()
+	_check_blocked(delta)
+
+
+# --- build -------------------------------------------------------------------
+
+func _build_collision() -> void:
+	var shape := CollisionShape3D.new()
+	shape.name = "Collision"
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.35
+	capsule.height = maxf(model_height, capsule.radius * 2.0)
+	shape.shape = capsule
+	shape.position = Vector3(0.0, model_height * 0.5, 0.0)
+	add_child(shape)
+
+
+func _build_model() -> void:
+	_model = CreatureModel.new()
+	_model.name = "Model"
+	add_child(_model)
+	_model.setup(model_path, model_height, tint)
+	_model.play("Idle")
+
+
+func _build_label() -> void:
+	_label = Label3D.new()
+	_label.name = "NameTag"
+	_label.text = display_name
+	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_label.font_size = 48
+	_label.pixel_size = 0.004
+	_label.outline_size = 10
+	_label.no_depth_test = false
+	_label.position = Vector3(0.0, model_height + 0.2, 0.0)
+	_label.modulate = Color(label_color.r, label_color.g, label_color.b, 0.0)
+	_label.visible = false
+	add_child(_label)
+
+
+func _build_sleep_label() -> void:
+	_sleep_label = Label3D.new()
+	_sleep_label.name = "SleepTag"
+	_sleep_label.text = "z z"
+	_sleep_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_sleep_label.font_size = 64
+	_sleep_label.pixel_size = 0.006
+	_sleep_label.outline_size = 10
+	_sleep_label.modulate = Color(0.85, 0.9, 1.0)
+	_sleep_label.position = Vector3(0.0, model_height + 0.55, 0.0)
+	_sleep_label.visible = false
+	add_child(_sleep_label)
+
+
+func _build_interactable() -> void:
+	_interactable = Interactable.new()
+	_interactable.name = "Interactable"
+	_interactable.position = Vector3(0.0, 1.0, 0.0)
+	_interactable.prompt_text = "Talk to " + display_name
+	_interactable.radius = 2.6
+	add_child(_interactable)
+	_interactable.interacted.connect(_on_interacted)
+
+
+# --- interaction -------------------------------------------------------------
+
+func _on_interacted(_player: Node3D) -> void:
+	talked.emit(self)
+	if get_signal_connection_list("talked").is_empty() and not lines.is_empty():
+		Events.dialogue_requested.emit(lines, self)
+
+
+func _on_dialogue_requested(_lines: Array, source: Node) -> void:
+	if source == self:
+		_enter_talk()
+
+
+func _on_dialogue_finished(source: Node) -> void:
+	if source == self:
+		_enter_idle()
+
+
+# --- state transitions -------------------------------------------------------
+
+func _enter_idle() -> void:
+	_state = State.IDLE
+	_idle_time = randf_range(IDLE_TIME_MIN, IDLE_TIME_MAX)
+	_blocked_time = 0.0
+	_stop()
+	if _model != null:
+		_model.play("Idle")
+
+
+func _enter_wander() -> void:
+	_state = State.WANDER
+	_wander_time = 0.0
+	_blocked_time = 0.0
+	var angle := randf() * TAU
+	var radius := randf_range(minf(1.0, wander_radius), wander_radius)
+	_wander_target = home + Vector3(cos(angle) * radius, 0.0, sin(angle) * radius)
+	if _model != null:
+		_model.play("Walk")
+
+
+func _enter_talk() -> void:
+	_state = State.TALK
+	_stop()
+	if _model != null:
+		_model.play("Idle")
+
+
+func _enter_greet() -> void:
+	_state = State.GREET
+	_greet_time = GREET_TIME
+	_greet_cooldown = GREET_COOLDOWN
+	_stop()
+	if _model != null:
+		_model.play("Idle")
+		if _model.has_anim(greet_anim):
+			_model.play_once(greet_anim, "Idle")
+
+
+func _enter_act() -> void:
+	_state = State.ACT
+	_run = false
+	_activity_ready = false
+	_stop()
+
+
+# --- schedule / movement -----------------------------------------------------
+
+func _process_schedule(delta: float, player: Node3D) -> void:
+	_ai_frame += 1
+	var far := player != null and is_instance_valid(player) \
+			and global_position.distance_to(player.global_position) > FAR_UPDATE_DISTANCE
+	if far and (_ai_frame % 10) != 0:
+		# Still glide along the current path, just skip the expensive decisions.
+		if _state == State.TRAVEL:
+			_advance_path(delta)
+		return
+
+	var entry := _active_entry()
+	if entry.is_empty():
+		# No routine (or no active entry): fall back to the old home loop.
+		if _state != State.IDLE and _state != State.WANDER:
+			_enter_idle()
+		if _state == State.WANDER:
+			_process_wander(delta)
+		else:
+			_process_idle(delta)
+		return
+
+	var key := _entry_key(entry)
+	if key != _active_key:
+		_apply_entry(entry)
+
+	var dist := _flat_distance(_target)
+	if dist > TELEPORT_DISTANCE and _can_teleport(player):
+		global_position = _target
+		_stop()
+		_enter_act()
+		dist = 0.0
+
+	if dist > ARRIVE_RADIUS:
+		_run = dist > RUN_DISTANCE
+		if _state != State.TRAVEL:
+			_state = State.TRAVEL
+			_activity_ready = false
+			_path = PackedVector3Array()
+			_repath = 0.0
+		_repath -= delta
+		if _repath <= 0.0:
+			_build_path()
+		_advance_path(delta)
+	else:
+		_run = false
+		if _state != State.ACT:
+			_enter_act()
+		if not _activity_ready:
+			_begin_activity()
+		_process_activity(delta)
+
+
+func _build_path() -> void:
+	_repath = REPATH_TIME
+	_path_i = 0
+	if Game.nav != null and Game.nav.has_method("find_path"):
+		_path = Game.nav.call("find_path", global_position, _target)
+	else:
+		_path = PackedVector3Array()
+
+
+func _advance_path(delta: float) -> void:
+	if _path.is_empty():
+		_move_toward(_target, delta)
+		return
+
+	while _path_i < _path.size():
+		var p: Vector3 = _path[_path_i]
+		if _flat_distance(p) < 0.7:
+			_path_i += 1
+		else:
+			break
+
+	if _path_i >= _path.size():
+		_stop()
+		if _model != null:
+			_model.play("Idle")
+		return
+
+	_move_toward(_path[_path_i], delta)
+
+
+func _move_toward(pos: Vector3, delta: float) -> void:
+	var flat := Vector3(pos.x - global_position.x, 0.0, pos.z - global_position.z)
+	if flat.length_squared() < 0.0004:
+		_stop()
+		return
+	var dir := flat.normalized()
+	var speed := AI_RUN_SPEED if _run else AI_WALK_SPEED
+	velocity.x = dir.x * speed
+	velocity.z = dir.z * speed
+	_face(dir, delta)
+	if _model != null:
+		if _run and _model.has_anim("Run"):
+			_model.play("Run")
+		else:
+			_model.play("Walk")
+
+
+func _stop() -> void:
+	velocity.x = 0.0
+	velocity.z = 0.0
+
+
+func _flat_distance(pos: Vector3) -> float:
+	return Vector2(pos.x - global_position.x, pos.z - global_position.z).length()
+
+
+func _can_teleport(player: Node3D) -> bool:
+	if player == null or not is_instance_valid(player):
+		return true
+	return global_position.distance_to(player.global_position) > TELEPORT_PLAYER_RADIUS \
+			and _target.distance_to(player.global_position) > TELEPORT_PLAYER_RADIUS
+
+
+# --- schedule data -----------------------------------------------------------
+
+func _active_entry() -> Dictionary:
+	if routine.is_empty():
+		return {}
+
+	var time := float(Game.state.get("time", 9.0))
+	var best: Dictionary = {}
+	var best_hour := -1e20
+	for item in routine:
+		if typeof(item) != TYPE_ARRAY:
+			continue
+		var arr: Array = item
+		if arr.size() < 5:
+			continue
+		var hour := float(arr[0])
+		if hour <= time and hour > best_hour:
+			best_hour = hour
+			best = _make_entry(arr)
+
+	if best.is_empty():
+		# Before the first entry of the day: use the last entry of yesterday.
+		for i in range(routine.size() - 1, -1, -1):
+			var item = routine[i]
+			if typeof(item) == TYPE_ARRAY and (item as Array).size() >= 5:
+				best = _make_entry(item as Array)
+				break
+	return best
+
+
+func _make_entry(arr: Array) -> Dictionary:
+	var place := str(arr[1])
+	var base := Vector3.ZERO
+	if Game.world != null and Game.world.has_method("place_position"):
+		base = Game.world.call("place_position", place)
+	var x := base.x + float(arr[2])
+	var z := base.z + float(arr[3])
+	return {
+		"hour": float(arr[0]),
+		"place": place,
+		"target": Vector3(x, Game.height_at(x, z), z),
+		"activity": str(arr[4]),
+	}
+
+
+func _entry_key(entry: Dictionary) -> String:
+	var p: Vector3 = entry.get("target", Vector3.ZERO)
+	return "%s|%.1f|%.1f|%.1f" % [str(entry.get("activity", "")), p.x, p.y, p.z]
+
+
+func _apply_entry(entry: Dictionary) -> void:
+	_active_key = _entry_key(entry)
+	_target = entry.get("target", Vector3.ZERO)
+	_activity = str(entry.get("activity", "stand"))
+	_activity_ready = false
+	_path = PackedVector3Array()
+	_path_i = 0
+	_repath = 0.0
+	_reset_pose()
+
+
+# --- activities --------------------------------------------------------------
+
+func _begin_activity() -> void:
+	_activity_ready = true
+	_run = false
+	_stop()
+	_reset_pose()
+
+	match _activity:
+		"wander":
+			_act_wait = 0.0
+			_pick_wander_target()
+		"patrol":
+			_build_patrol()
+		"work":
+			_work_yaw = randf() * TAU
+			_act_timer = randf_range(WORK_MIN, WORK_MAX)
+			if _model != null:
+				_model.rotation.y = _work_yaw
+				_model.play("Idle")
+		"sit":
+			if _model != null:
+				_model.position.y = -SIT_DROP
+				_model.play("Idle")
+		_:
+			if _model != null:
+				_model.play("Idle")
+
+
+func _process_activity(delta: float) -> void:
+	_stop()
+
+	match _activity:
+		"wander":
+			_act_wander(delta)
+		"work":
+			_act_work(delta)
+		"patrol":
+			_act_patrol(delta)
+		"sit":
+			if _model != null:
+				_model.position.y = -SIT_DROP
+				_model.play("Idle")
+		"sleep":
+			_act_sleep(delta)
+		_:
+			if _model != null:
+				_model.play("Idle")
+
+
+func _act_wander(delta: float) -> void:
+	if _act_wait > 0.0:
+		_act_wait -= delta
+		if _model != null:
+			_model.play("Idle")
+		return
+	if _flat_distance(_act_target) < 0.6:
+		_act_wait = randf_range(1.0, 3.0)
+		_pick_wander_target()
+		if _model != null:
+			_model.play("Idle")
+		return
+	_move_toward(_act_target, delta)
+
+
+func _pick_wander_target() -> void:
+	var angle := randf() * TAU
+	var radius := randf_range(0.5, ACTIVITY_RADIUS)
+	var x := _target.x + cos(angle) * radius
+	var z := _target.z + sin(angle) * radius
+	_act_target = Vector3(x, Game.height_at(x, z), z)
+
+
+func _act_work(delta: float) -> void:
+	if _model != null:
+		_model.rotation.y = _work_yaw
+	_act_timer -= delta
+	if _act_timer > 0.0:
+		return
+	_act_timer = randf_range(WORK_MIN, WORK_MAX)
+	if _model == null:
+		return
+
+	var options: Array[String] = []
+	for anim in ["Interact", "PickUp", "Punch"]:
+		if _model.has_anim(anim):
+			options.append(anim)
+	if options.is_empty():
+		return
+	_model.play_once(options[randi() % options.size()], "Idle")
+
+
+func _build_patrol() -> void:
+	_patrol_points.clear()
+	_patrol_points.append(_target)
+	for i in PATROL_POINTS:
+		var angle := randf() * TAU
+		var radius := randf_range(4.0, PATROL_RADIUS)
+		var x := _target.x + cos(angle) * radius
+		var z := _target.z + sin(angle) * radius
+		_patrol_points.append(Vector3(x, Game.height_at(x, z), z))
+	_patrol_index = 1
+	_act_target = _patrol_points[_patrol_index]
+	_act_wait = 0.0
+
+
+func _act_patrol(delta: float) -> void:
+	if _act_wait > 0.0:
+		_act_wait -= delta
+		if _model != null:
+			_model.play("Idle")
+		return
+	if _flat_distance(_act_target) < 0.7:
+		_act_wait = randf_range(0.6, 2.0)
+		_patrol_index = (_patrol_index + 1) % _patrol_points.size()
+		_act_target = _patrol_points[_patrol_index]
+		_stop()
+		return
+	_move_toward(_act_target, delta)
+
+
+func _act_sleep(_delta: float) -> void:
+	if _is_night():
+		_set_asleep(true)
+	else:
+		_set_asleep(false)
+		if _model != null:
+			_model.play("Idle")
+
+
+func _set_asleep(value: bool) -> void:
+	if _asleep == value:
+		return
+	_asleep = value
+	if _model != null:
+		_model.visible = not value
+	if _sleep_label != null:
+		_sleep_label.visible = value
+	if _interactable != null:
+		_interactable.enabled = not value
+		_interactable.prompt_text = "Sleeping" if value else "Talk to " + display_name
+
+
+func _reset_pose() -> void:
+	if _model != null:
+		_model.visible = true
+		_model.position.y = 0.0
+	if _sleep_label != null:
+		_sleep_label.visible = false
+	_asleep = false
+	if _interactable != null:
+		_interactable.enabled = true
+		_interactable.prompt_text = "Talk to " + display_name
+
+
+func _is_night() -> bool:
+	var hour := int(fposmod(float(Game.state.get("time", 9.0)), 24.0))
+	return hour < WAKE_HOUR or hour >= SLEEP_HOUR
+
+
+# --- legacy home loop --------------------------------------------------------
+
+func _process_idle(delta: float) -> void:
+	_stop()
+	_idle_time -= delta
+	if _idle_time <= 0.0:
+		_enter_wander()
+
+
+func _process_wander(delta: float) -> void:
+	_wander_time += delta
+	if _wander_time >= WANDER_GIVE_UP:
+		_enter_idle()
+		return
+
+	var to_target := _wander_target - global_position
+	to_target.y = 0.0
+	if to_target.length_squared() < 0.16:
+		_enter_idle()
+		return
+
+	var dir := to_target.normalized()
+	velocity.x = dir.x * WALK_SPEED
+	velocity.z = dir.z * WALK_SPEED
+	_face(dir, delta)
+
+
+# --- talk / greet ------------------------------------------------------------
+
+func _process_talk(delta: float, player: Node3D) -> void:
+	_stop()
+	if player != null and is_instance_valid(player):
+		_face(player.global_position - global_position, delta, DIALOGUE_TURN_SPEED)
+
+
+func _process_greet(delta: float, player: Node3D) -> void:
+	_stop()
+	_greet_time -= delta
+	if player != null and is_instance_valid(player):
+		_face(player.global_position - global_position, delta, DIALOGUE_TURN_SPEED)
+	if _greet_time <= 0.0:
+		_enter_idle()
+
+
+func _check_greet(player: Node3D) -> void:
+	if _asleep or (_activity == "sleep" and _is_night()):
+		_player_near = false
+		return
+	if player == null or not is_instance_valid(player):
+		_player_near = false
+		return
+	var dist := global_position.distance_to(player.global_position)
+	if dist > GREET_FORGET_RADIUS:
+		_player_near = false
+	elif dist <= GREET_RADIUS and not _player_near:
+		_player_near = true
+		if _greet_cooldown <= 0.0 and _state != State.TALK and _state != State.GREET:
+			_enter_greet()
+
+
+func _check_blocked(delta: float) -> void:
+	if _state != State.WANDER:
+		_blocked_time = 0.0
+		return
+	var flat_speed := Vector2(velocity.x, velocity.z).length()
+	if get_slide_collision_count() > 0 and flat_speed < BLOCKED_SPEED:
+		_blocked_time += delta
+		if _blocked_time >= BLOCKED_GIVE_UP:
+			_enter_idle()
+	else:
+		_blocked_time = 0.0
+
+
+func _face(dir: Vector3, delta: float, speed := TURN_SPEED) -> void:
+	if _model == null:
+		return
+	dir.y = 0.0
+	if dir.length_squared() < 0.0001:
+		return
+	var yaw := atan2(dir.x, dir.z)
+	_model.rotation.y = lerp_angle(_model.rotation.y, yaw, clampf(delta * speed, 0.0, 1.0))
+
+
+func _update_label(delta: float) -> void:
+	if _label == null:
+		return
+	var target := 0.0
+	var player := Game.player
+	if player != null and is_instance_valid(player):
+		if global_position.distance_to(player.global_position) <= LABEL_RADIUS:
+			target = 1.0
+	var alpha := move_toward(_label.modulate.a, target, delta * LABEL_FADE_SPEED)
+	_label.modulate = Color(label_color.r, label_color.g, label_color.b, alpha)
+	_label.visible = alpha > 0.001

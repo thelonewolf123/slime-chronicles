@@ -1,0 +1,106 @@
+extends Node3D
+## Root scene. Boot order:
+##   1. World, sky, camera and menus (the title screen floats over the live world)
+##   2. On New Game / Continue: load or reset Game.state, then build every
+##      stateful system in dependency order and hand control to the Story.
+
+var world: World
+var nav: Nav
+var daynight: DayNight
+var rig: CameraRig
+var menus: Menus
+var player: Player
+var hud: HUD
+var dialogue: DialogueUI
+var story: Story
+var kingdom: Kingdom
+var npcs: NPCDirector
+var spawner: Spawner
+
+var _title_orbit := true
+var _orbit_t := 0.0
+
+
+func _ready() -> void:
+	world = World.new()
+	world.name = "World"
+	add_child(world)
+	nav = Nav.new()
+	nav.name = "Nav"
+	add_child(nav)
+	daynight = DayNight.new()
+	daynight.name = "DayNight"
+	add_child(daynight)
+
+	rig = CameraRig.new()
+	rig.name = "CameraRig"
+	add_child(rig)
+
+	menus = Menus.new()
+	menus.name = "Menus"
+	add_child(menus)
+	menus.apply_settings()
+	menus.start_requested.connect(_start)
+	menus.show_title()
+
+
+func _process(delta: float) -> void:
+	if not _title_orbit:
+		return
+	# Slow orbit over Hollowhaven's hollow behind the title screen.
+	_orbit_t += delta * 0.05
+	var c := world.place_position("spawn")
+	rig.global_position = c + Vector3(cos(_orbit_t) * 30.0, 10.0, sin(_orbit_t) * 30.0)
+	rig.yaw = -_orbit_t + PI * 0.5
+	rig.pitch = -0.28
+
+
+func _start(new_game: bool) -> void:
+	if new_game or not Game.load_save():
+		Game.reset()
+	_title_orbit = false
+	menus.apply_settings()
+
+	story = Story.new()
+	story.name = "Story"
+	add_child(story)
+
+	kingdom = Kingdom.new()
+	kingdom.name = "Kingdom"
+	add_child(kingdom)
+
+	player = Player.new()
+	player.name = "Player"
+	player.camera_rig = rig
+	var interactor := Interactor.new()
+	interactor.name = "Interactor"
+	player.add_child(interactor)
+	var forms := Forms.new()
+	forms.name = "Forms"
+	player.add_child(forms)
+	add_child(player)
+	rig.target = player
+
+	var spawn := world.place_position("spawn") + Vector3(0, 1, 0)
+	var pos := spawn
+	if Game.state.position is Array and Game.state.position.size() == 3:
+		pos = Vector3(Game.state.position[0], Game.state.position[1] + 0.5, Game.state.position[2])
+	player.teleport(pos)
+	player.respawn_point = spawn
+
+	npcs = NPCDirector.new()
+	npcs.name = "NPCs"
+	add_child(npcs)
+	spawner = Spawner.new()
+	spawner.name = "Spawner"
+	add_child(spawner)
+
+	hud = HUD.new()
+	add_child(hud)
+	dialogue = DialogueUI.new()
+	add_child(dialogue)
+
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	Events.game_started.emit(new_game)
+	story.start(new_game or not Game.flag("story_started"))
+	Game.set_flag("story_started")

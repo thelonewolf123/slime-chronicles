@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "echo 'Godot web export is prebuilt in site/'",
+  "buildCommand": "echo 'Godot web export is prebuilt in site/'",
+  "outputDirectory": "site",
+  "headers": [
+    { "source": "/(.*)\\.(wasm|pck|js|html)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] },
+    { "source": "/(.*)\\.wasm", "headers": [{ "key": "Content-Type", "value": "application/wasm" }] }
+  ]
+}

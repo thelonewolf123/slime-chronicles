@@ -1,0 +1,136 @@
+{
+ "half": 600,
+ "step": 2,
+ "size": 601,
+ "water": -1.2,
+ "biomes": [
+  "water",
+  "sand",
+  "grass",
+  "forest",
+  "rock",
+  "snow"
+ ],
+ "places": {
+  "spawn": {
+   "name": "Mossy Hollow",
+   "at": [
+    0,
+    0
+   ],
+   "y": 3
+  },
+  "pond": {
+   "name": "Glimmer Pond",
+   "at": [
+    38,
+    -34
+   ],
+   "y": -3
+  },
+  "meadow": {
+   "name": "Boar Meadow",
+   "at": [
+    -40,
+    55
+   ],
+   "y": 10.38
+  },
+  "forestEdge": {
+   "name": "Whisperwood",
+   "at": [
+    150,
+    -110
+   ],
+   "y": -0.13
+  },
+  "village": {
+   "name": "Emberfall",
+   "at": [
+    260,
+    40
+   ],
+   "y": 6
+  },
+  "trailhead": {
+   "name": "Skyreach Trail",
+   "at": [
+    40,
+    -230
+   ],
+   "y": 9.79
+  },
+  "shrine": {
+   "name": "Skyreach Shrine",
+   "at": [
+    -230,
+    -330
+   ],
+   "y": 102
+  },
+  "northRoad": {
+   "name": "Old North Road",
+   "at": [
+    -120,
+    120
+   ],
+   "y": 1.09
+  },
+  "timberhold": {
+   "name": "Timberhold",
+   "at": [
+    -250,
+    150
+   ],
+   "y": 2.5
+  },
+  "hollowGrove": {
+   "name": "Hollow Grove",
+   "at": [
+    -330,
+    40
+   ],
+   "y": 2.74
+  },
+  "fells": {
+   "name": "Greyfell Downs",
+   "at": [
+    40,
+    290
+   ],
+   "y": 7.34
+  },
+  "gloamDen": {
+   "name": "Gloamfang's Den",
+   "at": [
+    -60,
+    340
+   ],
+   "y": 5.15
+  },
+  "cinderfen": {
+   "name": "Cinderfen",
+   "at": [
+    295,
+    -225
+   ],
+   "y": 3.35
+  },
+  "ashSpire": {
+   "name": "Ashen Spire",
+   "at": [
+    340,
+    -130
+   ],
+   "y": 9.34
+  },
+  "wellspring": {
+   "name": "The Hollow Well",
+   "at": [
+    -70,
+    -80
+   ],
+   "y": 6.23
+  }
+ }
+}
