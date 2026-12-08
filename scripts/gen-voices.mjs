@@ -20,12 +20,15 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const outDir = path.join(root, 'public', 'voices')
 const cacheDir = path.join(root, '.voice-cache')
 
-// Every line in every chapter, plus each NPC's idle line.
+// Every line in every chapter, plus each NPC's idle lines (default and per story step).
 const lines = []
 for (const chapter of CHAPTERS) {
   for (const q of chapter.quests) for (const part of [q.intro, q.outro]) for (const l of part || []) lines.push(l)
 }
-for (const npc of Object.values(NPCS)) if (npc.line) lines.push(npc.line)
+for (const npc of Object.values(NPCS)) {
+  if (npc.line) lines.push(npc.line)
+  for (const step of npc.appears || []) if (step.line) lines.push(step.line)
+}
 
 const unique = [...new Map(lines.map((l) => [`${l.speaker}|${l.text}`, l])).values()]
 await rm(outDir, { recursive: true, force: true })
