@@ -9,8 +9,10 @@ const MODEL_DIR := "res://assets/models/nature/"
 const WATER_PATH := "res://assets/waternormals.jpg"
 
 const CHUNK := 60                ## terrain chunk edge in samples (edge rows shared)
-const LOD_TREES := 700.0         ## visibility_range_end for trees
-const LOD_PROPS := 250.0         ## visibility_range_end for everything else
+const PROP_CELL := 128.0          ## prop MultiMesh spatial bucket size in world units
+const RANGE_TREE := 230.0        ## base visibility_range_end for trees
+const RANGE_ROCK := 160.0        ## base visibility_range_end for rocks
+const RANGE_SMALL := 90.0        ## base visibility_range_end for small props
 const COLLISION_CELL := 100.0    ## prop collision bucket size in world units
 const WATER_SIZE := 1200.0
 const BORDER_INSET := 5.0
@@ -27,6 +29,8 @@ var water_material: StandardMaterial3D = null
 
 var _uv_scroll := Vector2.ZERO
 var _prop_count := 0
+var _draw_scale: float = 1.0
+var _props_root: Node3D = null
 
 ## Biome albedo colours, indexed by the byte stored in biome.bin.
 var _biome_colors := PackedColorArray([
@@ -152,6 +156,7 @@ func _build_terrain() -> void:
 			mi.name = "Chunk_%d_%d" % [cx, cz]
 			mi.mesh = _build_chunk(i0, j0, i1, j1)
 			mi.material_override = mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # terrain only receives
 			mi.visibility_range_end = 700.0
 			root.add_child(mi)
 
@@ -256,6 +261,7 @@ func _build_props() -> void:
 	var props_root := Node3D.new()
 	props_root.name = "Props"
 	add_child(props_root)
+	_props_root = props_root
 	var collision_root := Node3D.new()
 	collision_root.name = "PropCollision"
 	add_child(collision_root)
@@ -264,6 +270,17 @@ func _build_props() -> void:
 	for m in groups:
 		var model_name := String(models[m])
 		_build_model_props(model_name, groups[m], solid.has(model_name), props_root, collision_root, cells)
+
+
+func set_draw_distance(distance: float) -> void:
+	_draw_scale = clampf(distance / 700.0, 0.3, 1.5)
+	if _props_root == null:
+		return
+	for child in _props_root.get_children():
+		var gi := child as GeometryInstance3D
+		if gi == null or not gi.has_meta("base_range"):
+			continue
+		gi.visibility_range_end = float(gi.get_meta("base_range")) * _draw_scale
 
 
 func _build_model_props(model_name: String, items: Array, is_solid: bool, props_root: Node3D, collision_root: Node3D, cells: Dictionary) -> void:
@@ -282,6 +299,19 @@ func _build_model_props(model_name: String, items: Array, is_solid: bool, props_
 		var basis := Basis(Vector3.UP, float(item[4])).scaled(Vector3.ONE * float(item[5]))
 		transforms.append(Transform3D(basis, Vector3(float(item[1]), float(item[2]), float(item[3]))))
 
+	var buckets: Dictionary = {}
+	for k in transforms.size():
+		var origin: Vector3 = transforms[k].origin
+		var key := Vector2i(floori(origin.x / PROP_CELL), floori(origin.z / PROP_CELL))
+		if not buckets.has(key):
+			var fresh: Array[Transform3D] = []
+			buckets[key] = fresh
+		var bucket: Array[Transform3D] = buckets[key]
+		bucket.append(transforms[k])
+
+	var base_range: float = RANGE_TREE if _is_tree(model_name) else (RANGE_ROCK if model_name.begins_with("Rock") else RANGE_SMALL)
+	var hides_shadows := base_range == RANGE_SMALL
+
 	for node in mesh_nodes:
 		var mi := node as MeshInstance3D
 		if mi == null or mi.mesh == null:
@@ -289,18 +319,24 @@ func _build_model_props(model_name: String, items: Array, is_solid: bool, props_
 		var rel := _relative_transform(mi, template)
 		var mesh: Mesh = mi.mesh
 
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = mesh
-		mm.instance_count = transforms.size()
-		for k in transforms.size():
-			mm.set_instance_transform(k, transforms[k] * rel)
+		for key in buckets:
+			var cell_transforms: Array[Transform3D] = buckets[key]
 
-		var mmi := MultiMeshInstance3D.new()
-		mmi.name = "%s_%s" % [model_name, mi.name]
-		mmi.multimesh = mm
-		mmi.visibility_range_end = LOD_TREES if _is_tree(model_name) else LOD_PROPS
-		props_root.add_child(mmi)
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = mesh
+			mm.instance_count = cell_transforms.size()
+			for k in cell_transforms.size():
+				mm.set_instance_transform(k, cell_transforms[k] * rel)
+
+			var mmi := MultiMeshInstance3D.new()
+			mmi.name = "%s_%s_%d_%d" % [model_name, mi.name, key.x, key.y]
+			mmi.multimesh = mm
+			mmi.set_meta("base_range", base_range)
+			mmi.visibility_range_end = base_range * _draw_scale
+			if hides_shadows:
+				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			props_root.add_child(mmi)
 
 	if is_solid:
 		var bounds := AABB()
@@ -387,7 +423,7 @@ func _build_lighting() -> void:
 	sun.light_energy = 1.05
 	sun.light_color = Color("#fff1d8")
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 120.0
+	sun.directional_shadow_max_distance = 80.0
 	add_child(sun)
 
 	var sky_mat := ProceduralSkyMaterial.new()

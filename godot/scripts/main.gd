@@ -22,9 +22,21 @@ var _orbit_t := 0.0
 
 
 func _ready() -> void:
+	# Hi-DPI browsers would render the 3D scene at 2x (4x the pixels); render 3D at
+	# CSS resolution and let the HUD stay crisp.
+	if OS.has_feature("web"):
+		var dpr: float = DisplayServer.screen_get_scale()
+		if dpr > 1.0:
+			get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+			get_viewport().scaling_3d_scale = clampf(1.0 / dpr, 0.5, 1.0)
 	world = World.new()
 	world.name = "World"
 	add_child(world)
+	var grass := Grass.new()
+	grass.name = "Grass"
+	world.add_child(grass)
+	var settings: Dictionary = Game.state.get("settings", {})
+	grass.setup(world, Grass.count_for(float(settings.get("draw_distance", 700.0))))
 	nav = Nav.new()
 	nav.name = "Nav"
 	add_child(nav)

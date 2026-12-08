@@ -1025,13 +1025,12 @@ func _apply_shadows(on: bool) -> void:
 func _apply_draw_distance(distance: float) -> void:
 	if Game.world == null or not is_instance_valid(Game.world):
 		return
-	var nodes: Array = []
-	nodes.append_array(Game.world.find_children("*", "MultiMeshInstance3D", true, false))
-	nodes.append_array(Game.world.find_children("*", "MeshInstance3D", true, false))
-	for node in nodes:
-		var geo := node as GeometryInstance3D
-		if geo != null and geo.visibility_range_end > 0.0:
-			geo.visibility_range_end = distance
+	Game.world.set_draw_distance(distance)
+	var grass := Game.world.get_node_or_null("Grass") as Grass
+	if grass != null:
+		var count: int = Grass.count_for(distance)
+		if grass.multimesh == null or grass.multimesh.instance_count != count:
+			grass.set_blade_count(count)
 
 
 func _settings() -> Dictionary:

@@ -36,7 +36,6 @@ var _pool2d_i := 0
 var _paused := false
 
 var _music_player: AudioStreamPlayer
-var _music_playback: AudioStreamGeneratorPlayback
 var _music_time := 0.0
 var _music_linear := 0.35
 var _music_ducked := false
@@ -44,7 +43,6 @@ var _boss: Node = null
 var _boss_active := false
 
 var _ambient_player: AudioStreamPlayer
-var _ambient_playback: AudioStreamGeneratorPlayback
 var _ambient_time := 0.0
 var _wind_brown := 0.0
 var _wind_lp := 0.0
@@ -79,13 +77,10 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	_fill_music()
-	_fill_ambient()
 	_tick_voice()
 	_tick_crickets(delta)
 	if _boss != null and not is_instance_valid(_boss):
-		_boss = null
-		_boss_active = false
+		_on_boss_changed(null)
 
 
 # --- buses -----------------------------------------------------------------
@@ -536,16 +531,26 @@ func _on_paused_changed(paused: bool) -> void:
 # --- ambient wind + crickets ----------------------------------------------
 
 func _start_ambient() -> void:
-	_ambient_player = AudioStreamPlayer.new()
-	_ambient_player.name = "Ambient"
-	_ambient_player.bus = "Ambient"
-	var gen := AudioStreamGenerator.new()
-	gen.mix_rate = MIX_RATE
-	gen.buffer_length = 0.5
-	_ambient_player.stream = gen
-	add_child(_ambient_player)
-	_ambient_player.play()
-	_ambient_playback = _ambient_player.get_stream_playback() as AudioStreamGeneratorPlayback
+	_ambient_player = _loop_player("Ambient", "Ambient", "res://assets/audio/wind.wav", 0.0)
+
+
+## A looping player for a pre-rendered track (see tools/render_audio.gd). Web
+## builds use Web Audio sample playback, which cannot play generator streams.
+func _loop_player(node_name: String, bus: String, path: String, db: float) -> AudioStreamPlayer:
+	var p := AudioStreamPlayer.new()
+	p.name = node_name
+	p.bus = bus
+	p.volume_db = db
+	var wav := load(path) as AudioStreamWAV
+	if wav != null:
+		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		wav.loop_begin = 0
+		wav.loop_end = int(wav.get_length() * float(wav.mix_rate))
+		p.stream = wav
+	add_child(p)
+	if wav != null:
+		p.play()
+	return p
 
 
 func _ambient_sample() -> float:
@@ -559,19 +564,6 @@ func _ambient_sample() -> float:
 	var lfo := 0.6 + 0.4 * sin(_ambient_time * 0.35)
 	return (_wind_lp * 0.6 + _wind_hp * 0.4) * 0.28 * lfo
 
-
-func _fill_ambient() -> void:
-	if _ambient_playback == null:
-		return
-	var frames := _ambient_playback.get_frames_available()
-	if frames <= 0:
-		return
-	var buf := PackedVector2Array()
-	buf.resize(frames)
-	for i in frames:
-		var v := _ambient_sample()
-		buf[i] = Vector2(v, v)
-	_ambient_playback.push_buffer(buf)
 
 
 func _build_cricket() -> void:
@@ -618,25 +610,37 @@ func _is_night() -> bool:
 
 # --- music -----------------------------------------------------------------
 
+var _boss_player: AudioStreamPlayer
+var _music_tween: Tween
+
+
 func _start_music() -> void:
-	_music_player = AudioStreamPlayer.new()
-	_music_player.name = "Music"
-	_music_player.bus = "Music"
-	var gen := AudioStreamGenerator.new()
-	gen.mix_rate = MIX_RATE
-	gen.buffer_length = 0.4
-	_music_player.stream = gen
-	add_child(_music_player)
-	_music_player.play()
-	_music_playback = _music_player.get_stream_playback() as AudioStreamGeneratorPlayback
+	_music_player = _loop_player("Music", "Music", "res://assets/audio/music_calm.wav", 0.0)
+	_boss_player = _loop_player("MusicBoss", "Music", "res://assets/audio/music_boss.wav", -60.0)
+	_boss_player.stop()  # web sample playback ignores stream_paused on loops
 
 
 func _on_boss_changed(enemy: Node) -> void:
 	_boss = enemy
-	_boss_active = enemy != null
-	_music_time = 0.0
+	var active := enemy != null
+	if active == _boss_active:
+		return
+	_boss_active = active
+	_crossfade(_boss_player if active else _music_player, _music_player if active else _boss_player)
 
 
+func _crossfade(to_player: AudioStreamPlayer, from_player: AudioStreamPlayer) -> void:
+	if _music_tween != null and _music_tween.is_valid():
+		_music_tween.kill()
+	if not to_player.playing:
+		to_player.play()
+	_music_tween = create_tween().set_parallel(true)
+	_music_tween.tween_property(to_player, "volume_db", 0.0, 1.2)
+	_music_tween.tween_property(from_player, "volume_db", -60.0, 1.2)
+	_music_tween.chain().tween_callback(from_player.stop)
+
+
+## Offline synthesis used by tools/render_audio.gd to bake the music loops.
 func _music_sample() -> float:
 	_music_time += 1.0 / MIX_RATE
 	var chord_len := 2.0 if _boss_active else 8.0
@@ -665,19 +669,6 @@ func _music_sample() -> float:
 		v += sin(TAU * 880.0 * t) * tick * tick * 0.02
 	return clampf(v, -1.0, 1.0)
 
-
-func _fill_music() -> void:
-	if _music_playback == null:
-		return
-	var frames := _music_playback.get_frames_available()
-	if frames <= 0:
-		return
-	var buf := PackedVector2Array()
-	buf.resize(frames)
-	for i in frames:
-		var v := _music_sample()
-		buf[i] = Vector2(v, v)
-	_music_playback.push_buffer(buf)
 
 
 # --- voices ----------------------------------------------------------------

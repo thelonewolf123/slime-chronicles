@@ -17,7 +17,14 @@ var _one_shot: String = ""
 var _one_shot_full: String = ""
 
 
-func setup(path: String, height: float, tint: Dictionary = {}) -> void:
+## Materials that never get an ink outline (small eye/mouth details).
+const NO_OUTLINE: Array[String] = ["Shine", "Pupil", "Iris", "Mouth"]
+const OUTLINE_WIDTH := 0.006  ## metres at the model's final size
+
+
+## toon = anime cel shading: banded diffuse, toon specular and an inverted-hull
+## ink outline in a darkened shade of each material.
+func setup(path: String, height: float, tint: Dictionary = {}, toon: bool = false) -> void:
 	if not ResourceLoader.exists(path):
 		push_warning("CreatureModel: missing model '%s'" % path)
 		return
@@ -38,6 +45,8 @@ func setup(path: String, height: float, tint: Dictionary = {}) -> void:
 		_instance.position = Vector3(_instance.position.x, -box.position.y * s, _instance.position.z)
 
 	_tint(_instance, tint)
+	if toon:
+		_toon(_instance, _instance.scale.x)
 	_find_player(_instance)
 
 
@@ -149,6 +158,33 @@ func _tint(root: Node3D, tint: Dictionary) -> void:
 				dup.albedo_texture = null
 			else:
 				dup.albedo_color = dup.albedo_color * Color(value)
+			mi.set_surface_override_material(i, dup)
+
+
+func _toon(root: Node3D, model_scale: float) -> void:
+	for mi in _mesh_instances(root):
+		if mi.mesh == null:
+			continue
+		for i in mi.mesh.get_surface_count():
+			var mat := mi.get_active_material(i) as BaseMaterial3D
+			if mat == null:
+				continue
+			var dup := mat.duplicate() as BaseMaterial3D
+			dup.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+			dup.specular_mode = BaseMaterial3D.SPECULAR_TOON
+			dup.roughness = maxf(dup.roughness, 0.55)
+			dup.rim_enabled = true
+			dup.rim = 0.35
+			dup.rim_tint = 0.6
+			if not NO_OUTLINE.has(mat.resource_name):
+				var ink := StandardMaterial3D.new()
+				ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				ink.cull_mode = BaseMaterial3D.CULL_FRONT
+				ink.grow = true
+				ink.grow_amount = OUTLINE_WIDTH / maxf(model_scale, 0.0001)
+				var c := dup.albedo_color
+				ink.albedo_color = Color(c.r * 0.22, c.g * 0.2, c.b * 0.2)
+				dup.next_pass = ink
 			mi.set_surface_override_material(i, dup)
 
 

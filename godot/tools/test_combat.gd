@@ -15,8 +15,12 @@ func _ready() -> void:
 	main.menus._start(true)
 	E.enemy_killed.connect(func(_k, _p): kills += 1)
 	E.player_damaged.connect(func(a): dmg += a)
-	await f(10)
+	# The opening plays after the chapter title card: wait for it, then skip it.
+	for i in 600:
+		if main.dialogue.is_open(): break
+		await f(1)
 	while main.dialogue.is_open(): await tap("advance"); await f(4)
+	print("B input_locked after intro: ", main.player.input_locked)
 	main.story.set_process(false); main.story.set_physics_process(false)
 	G.state.mana_max = 400; G.state.hp_max = 400; G.state.hp = 400; G.unlock_skill("water_bolt")
 	for round in ["slime", "warden"]:
