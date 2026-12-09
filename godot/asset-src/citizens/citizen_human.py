@@ -1,4 +1,6 @@
-"""Human citizen: a 1.75 m frontier adult in a belted tunic, trousers and boots.
+"""Human citizen: a 1.75 m frontier adult in a belted tunic and rolled trousers, barefoot.
+
+Modelled in Sculta (asset-src/citizens/sculta, realistic anatomy); rigged and animated here.
 
 blender -b -P asset-src/citizens/citizen_human.py -- <out.glb> [preview.png] [--blend <path>]
 Run from godot/. Front is -Y; feet on Z=0.
@@ -41,130 +43,15 @@ V = mathutils.Vector
 
 lp.reset()
 
-# Material names are the tint keys for story.mjs (`tint: { Skin: '=#hex' }`).
-skin = lp.mat("Skin", "#d9a27a", roughness=0.75)
-hair = lp.mat("Hair", "#5a3a24", roughness=0.85)
-tunic = lp.mat("Tunic", "#9a6a42", roughness=0.85)
-trouser = lp.mat("Trousers", "#6b5340", roughness=0.85)
-boot = lp.mat("Boots", "#3b2e24", roughness=0.8)
-belt = lp.mat("Belt", "#5a3a24", roughness=0.8)
-eye_white = lp.mat("EyeWhite", "#f6efe2", roughness=0.3)
-eye_dark = lp.mat("EyeDark", "#2a2018", roughness=0.25)
-
-S = dict(smooth=True)
-SUB = dict(smooth=True, subdiv=1)
-
-# --- body: one fused skin -------------------------------------------------------
-HEAD_C, HEAD_R = (0, -0.02, 1.60), (0.105, 0.11, 0.135)
-pieces = [
-    lp.part("sphere", "s_head", HEAD_C, HEAD_R, segments=20, rings=14, **S),
-    lp.part("sphere", "s_jaw", (0, -0.055, 1.52), (0.085, 0.085, 0.075), segments=16, rings=10, **S),
-    lp.part("sphere", "s_nose", (0, -0.128, 1.585), (0.024, 0.032, 0.03), rot=(18, 0, 0), segments=10, rings=8, **S),
-    lp.limb("s_neck", (0, -0.01, 1.40), (0, -0.02, 1.50), 0.052, 0.046, **S),
-    lp.part("sphere", "s_chest", (0, 0, 1.27), (0.155, 0.105, 0.16), segments=18, rings=12, **S),
-    lp.part("sphere", "s_belly", (0, -0.005, 1.09), (0.135, 0.10, 0.13), segments=18, rings=12, **S),
-    lp.part("sphere", "s_pelvis", (0, 0, 0.95), (0.125, 0.095, 0.085), segments=16, rings=10, **S),
-]
-for x in (1, -1):
-    sh, el, wr = V((0.16 * x, 0, 1.40)), V((0.195 * x, -0.005, 1.17)), V((0.215 * x, -0.02, 0.955))
-    pieces += [
-        lp.part("sphere", "s_shoulder", tuple(sh), (0.055, 0.055, 0.055), segments=12, rings=8, **S),
-        lp.limb("s_upper", tuple(sh), tuple(el), 0.05, 0.04, **S),
-        lp.part("sphere", "s_elbow", tuple(el), (0.04, 0.04, 0.04), segments=12, rings=8, **S),
-        lp.limb("s_fore", tuple(el), tuple(wr), 0.04, 0.033, **S),
-        lp.part("sphere", "s_hand", (0.222 * x, -0.035, 0.905), (0.048, 0.045, 0.06), segments=14, rings=10, **S),
-        lp.part("sphere", "s_thumb", (0.20 * x, -0.075, 0.93), (0.02, 0.026, 0.032), rot=(18, 0, 0),
-                segments=10, rings=6, **S),
-    ]
-lp.skin("HumanSkin", pieces, skin, voxel=0.009, smooth_iter=6, tris=2500)
-
-# --- face -----------------------------------------------------------------------
-for x in (1, -1):
-    d = V((0.42 * x, -1.0, 0.15))
-    p = lp.ellipsoid_point(HEAD_C, HEAD_R, d)
-    yaw = math.degrees(math.atan2(d.x, -d.y))
-    n = (p - V(HEAD_C)).normalized()
-    side = "L" if x > 0 else "R"
-    lp.part("sphere", "eye_" + side, tuple(p - n * 0.008), (0.026, 0.014, 0.02), rot=(0, 0, yaw),
-            mat=eye_white, bone="head", segments=12, rings=8, **S)
-    lp.part("sphere", "pupil_" + side, tuple(p + n * 0.004), (0.013, 0.008, 0.014), rot=(0, 0, yaw),
-            mat=eye_dark, bone="head", segments=10, rings=6, **S)
-    bp = lp.ellipsoid_point(HEAD_C, HEAD_R, V((0.40 * x, -1.0, 0.5)))
-    lp.part("sphere", "brow_" + side, tuple(bp), (0.042, 0.012, 0.012), rot=(0, -8 * x, yaw),
-            mat=hair, bone="head", segments=10, rings=6, **S)
-
-# mouth: a small soft line
-lp.part("sphere", "mouth", (0, -0.118, 1.505), (0.032, 0.008, 0.007), mat=eye_dark, bone="head",
-        segments=10, rings=6, **S)
-
-# hair: a simple cap with a short fringe and a nape lock
-lp.part("sphere", "hair_cap", (0, 0.008, 1.655), (0.112, 0.112, 0.10), mat=hair, bone="head",
-        segments=18, rings=12, **S)
-lp.part("sphere", "hair_fringe", (0, -0.085, 1.665), (0.09, 0.045, 0.055), rot=(20, 0, 0),
-        mat=hair, bone="head", segments=14, rings=8, **S)
-lp.part("sphere", "hair_nape", (0, 0.075, 1.545), (0.07, 0.05, 0.07), mat=hair, bone="head",
-        segments=12, rings=8, **S)
-
-# --- clothes --------------------------------------------------------------------
-# tunic: one continuous garment built as a lathe from the shoulders down past the
-# hips. Two shells share the same silhouette (upper bound to the chest, lower to
-# the hips); their seam is hidden under the belt. The hem overlaps the trousers
-# top by ~4 cm, so no bare skin shows at the waist.
-TUNIC_PROFILE = [
-    (0.89, 0.192), (0.95, 0.188), (1.02, 0.176), (1.09, 0.168), (1.16, 0.168),
-    (1.23, 0.174), (1.29, 0.174), (1.34, 0.161), (1.38, 0.135), (1.40, 0.100),
-    (1.41, 0.030),
-]
-
-
-def tunic_radius(z):
-    for (z0, r0), (z1, r1) in zip(TUNIC_PROFILE, TUNIC_PROFILE[1:]):
-        if z0 <= z <= z1:
-            return r0 + (r1 - r0) * (z - z0) / (z1 - z0)
-    return TUNIC_PROFILE[-1][1]
-
-
-def tunic_shell(name, z_bot, z_top, bone, grow=0.0):
-    obj = lp.part("sphere", name, (0, 0, 0), (1, 1, 1), mat=tunic, bone=bone,
-                  segments=14, rings=11, **S)
-
-    def shape(v):
-        t = math.acos(max(-1.0, min(1.0, v.z))) / math.pi  # uniform per ring
-        z = z_top - t * (z_top - z_bot)
-        if abs(v.x) < 1e-9 and abs(v.y) < 1e-9:
-            return V((0.0, 0.0, z))
-        ang = math.atan2(v.y, v.x)
-        r = tunic_radius(z) + grow
-        return V((math.cos(ang) * r, math.sin(ang) * r * 0.76, z))
-
-    lp.deform(obj, shape)
-    return obj
-
-
-tunic_shell("tunic_upper", 1.02, 1.41, "chest")
-tunic_shell("tunic_skirt", 0.89, 1.07, "hips", grow=0.003)
-
-# dark belt ring sitting proud on the tunic at the waist, hiding the shell seam
-lp.part("torus", "belt", (0, 0, 1.05), (1, 0.80, 1), radius=0.181, radius2=0.022, mat=belt,
-        bone="hips", segments=16, **S)
-lp.part("sphere", "buckle", (0, -0.168, 1.05), (0.028, 0.012, 0.026), mat=belt, bone="hips",
-        segments=10, rings=6, **S)
-# simple collar
-lp.part("torus", "collar", (0, -0.005, 1.415), (1, 0.85, 1), radius=0.088, radius2=0.018, mat=tunic,
-        bone="chest", segments=12, **S)
-
-for x in (1, -1):
-    side = "L" if x > 0 else "R"
-    hip = (0.085 * x, 0, 0.95)
-    lp.limb("trouser_thigh_" + side, hip, (0.09 * x, 0, 0.52), 0.085, 0.062, mat=trouser,
-            bone="thigh_" + side, segments=12)
-    lp.limb("trouser_shin_" + side, (0.09 * x, 0, 0.52), (0.09 * x, 0.008, 0.13), 0.062, 0.05,
-            mat=trouser, bone="shin_" + side, segments=12)
-    # boots: shaft + rounded foot, base exactly on Z=0
-    lp.limb("boot_shaft_" + side, (0.09 * x, 0.004, 0.30), (0.09 * x, 0.004, 0.07), 0.062, 0.068,
-            mat=boot, bone="shin_" + side, segments=12)
-    lp.part("sphere", "boot_foot_" + side, (0.09 * x, -0.055, 0.055), (0.07, 0.135, 0.055),
-            mat=boot, bone="foot_" + side, segments=14, rings=10, **S)
+# --- model: sculpted in Sculta ----------------------------------------------------
+# Realistic anatomy (fingers, nails, toes, veins, sculpted face) and the clothes
+# are modelled in Sculta by asset-src/citizens/sculta/ (species_human.py). This
+# script only rigs, weights and animates it. Material names (Skin, Hair, Tunic,
+# Trousers, Belt, Lips, Nails, EyeWhite, Iris, EyeDark) are the tint keys.
+SCULTA_GLB = lp.sculta_asset("human", os.path.join(HERE, "..", "sculta-out", "citizen_human.glb"))
+ARMS = ["upper_arm_L", "upper_arm_R", "forearm_L", "forearm_R"]
+lp.import_sculta(SCULTA_GLB, rigid={"eye_white": "head", "iris": "head", "pupil": "head"},
+                 exclude={n: ARMS for n in ("tunic", "belt", "collar", "trousers")})
 
 # --- rig --------------------------------------------------------------------
 B = [

@@ -51,7 +51,8 @@ func setup(p_citizen_id: int, record: Dictionary) -> void:
 	_model = CreatureModel.new()
 	_model.name = "Model"
 	add_child(_model)
-	_model.setup(path, height, _tint(key), true)
+	# Citizens are realistic Sculta models: physically shaded, no cel bands or ink outline.
+	_model.setup(path, height, _tint(key), false)
 	_model.play("Idle")
 	_anim = "Idle"
 

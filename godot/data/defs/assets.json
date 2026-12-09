@@ -328,7 +328,7 @@
   "citizen_human": {
     "path": "res://assets/models/citizens/citizen_human.glb",
     "category": "citizen",
-    "max_tris": 6000,
+    "max_tris": 90000,
     "anims": [
       "Idle",
       "Walk",
@@ -348,7 +348,7 @@
   "citizen_tollen": {
     "path": "res://assets/models/citizens/citizen_tollen.glb",
     "category": "citizen",
-    "max_tris": 6000,
+    "max_tris": 90000,
     "anims": [
       "Idle",
       "Walk",
@@ -368,7 +368,7 @@
   "citizen_wed": {
     "path": "res://assets/models/citizens/citizen_wed.glb",
     "category": "citizen",
-    "max_tris": 6000,
+    "max_tris": 90000,
     "anims": [
       "Idle",
       "Walk",

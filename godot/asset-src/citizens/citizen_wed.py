@@ -1,4 +1,6 @@
-"""Wed citizen: a 1.85 m slender lichen-grown elder in a long robe.
+"""Wed citizen: a 1.85 m slender lichen-grown elder in a long robe, barefoot.
+
+Modelled in Sculta (asset-src/citizens/sculta, realistic anatomy); rigged and animated here.
 
 blender -b -P asset-src/citizens/citizen_wed.py -- <out.glb> [preview.png] [--blend <path>]
 Run from godot/. Front is -Y; feet on Z=0.
@@ -41,114 +43,14 @@ V = mathutils.Vector
 
 lp.reset()
 
-# Material names are the tint keys for story.mjs (`tint: { Skin: '=#hex' }`).
-skin = lp.mat("Skin", "#a8b88a", roughness=0.8)
-hair = lp.mat("Hair", "#6fa8a0", roughness=0.85)
-tunic = lp.mat("Tunic", "#6fa8a0", roughness=0.85)
-trouser = lp.mat("Trousers", "#4f6e5a", roughness=0.85)
-boot = lp.mat("Boots", "#3b2e24", roughness=0.8)
-lichen = lp.mat("Lichen", "#a8b88a", roughness=0.9)
-eye_white = lp.mat("EyeWhite", "#eef2df", roughness=0.3)
-eye_dark = lp.mat("EyeDark", "#2c3226", roughness=0.25)
-
-S = dict(smooth=True)
-
-# --- body: one fused skin -------------------------------------------------------
-HEAD_C, HEAD_R = (0, -0.015, 1.70), (0.095, 0.10, 0.15)
-pieces = [
-    lp.part("sphere", "s_head", HEAD_C, HEAD_R, segments=20, rings=14, **S),
-    lp.part("sphere", "s_jaw", (0, -0.06, 1.60), (0.072, 0.075, 0.07), segments=16, rings=10, **S),
-    lp.part("sphere", "s_nose", (0, -0.118, 1.685), (0.022, 0.03, 0.034), rot=(14, 0, 0),
-            segments=10, rings=8, **S),
-    lp.limb("s_neck", (0, -0.005, 1.46), (0, -0.01, 1.60), 0.045, 0.04, **S),
-    lp.part("sphere", "s_chest", (0, 0, 1.31), (0.14, 0.095, 0.17), segments=18, rings=12, **S),
-    lp.part("sphere", "s_belly", (0, -0.005, 1.11), (0.12, 0.09, 0.14), segments=18, rings=12, **S),
-    lp.part("sphere", "s_pelvis", (0, 0, 0.96), (0.115, 0.085, 0.09), segments=16, rings=10, **S),
-]
-for x in (1, -1):
-    sh, el, wr = V((0.145 * x, 0, 1.44)), V((0.175 * x, -0.005, 1.20)), V((0.19 * x, -0.02, 0.97))
-    pieces += [
-        lp.part("sphere", "s_shoulder", tuple(sh), (0.045, 0.045, 0.045), segments=12, rings=8, **S),
-        lp.limb("s_upper", tuple(sh), tuple(el), 0.04, 0.033, **S),
-        lp.part("sphere", "s_elbow", tuple(el), (0.033, 0.033, 0.033), segments=12, rings=8, **S),
-        lp.limb("s_fore", tuple(el), tuple(wr), 0.033, 0.028, **S),
-        lp.part("sphere", "s_hand", (0.196 * x, -0.03, 0.925), (0.04, 0.038, 0.055), segments=14,
-                rings=10, **S),
-        lp.part("sphere", "s_thumb", (0.178 * x, -0.063, 0.945), (0.018, 0.024, 0.03), rot=(16, 0, 0),
-                segments=10, rings=6, **S),
-    ]
-lp.skin("WedSkin", pieces, skin, voxel=0.008, smooth_iter=6, tris=1800)
-
-# --- face -----------------------------------------------------------------------
-for x in (1, -1):
-    d = V((0.40 * x, -1.0, 0.10))
-    p = lp.ellipsoid_point(HEAD_C, HEAD_R, d)
-    yaw = math.degrees(math.atan2(d.x, -d.y))
-    n = (p - V(HEAD_C)).normalized()
-    side = "L" if x > 0 else "R"
-    lp.part("sphere", "eye_" + side, tuple(p - n * 0.007), (0.026, 0.014, 0.018), rot=(0, 0, yaw),
-            mat=eye_white, bone="head", segments=12, rings=8, **S)
-    lp.part("sphere", "pupil_" + side, tuple(p + n * 0.004), (0.013, 0.008, 0.012), rot=(0, 0, yaw),
-            mat=eye_dark, bone="head", segments=10, rings=6, **S)
-    bp = lp.ellipsoid_point(HEAD_C, HEAD_R, V((0.38 * x, -1.0, 0.44)))
-    lp.part("sphere", "brow_" + side, tuple(bp), (0.036, 0.011, 0.01), rot=(0, -6 * x, yaw),
-            mat=lichen, bone="head", segments=10, rings=6, **S)
-
-lp.part("sphere", "mouth", (0, -0.108, 1.60), (0.028, 0.008, 0.007), mat=eye_dark, bone="head",
-        segments=10, rings=6, **S)
-
-# --- lichen crown: irregular growths on the crown and temples -------------------
-CROWN = [
-    ("crown_1", (0.00, 0.01, 1.845), (0.065, 0.06, 0.045), 8, hair),
-    ("crown_2", (0.06, 0.04, 1.825), (0.045, 0.05, 0.035), -12, lichen),
-    ("crown_3", (-0.05, 0.05, 1.835), (0.05, 0.045, 0.038), 16, hair),
-    ("crown_4", (0.02, 0.085, 1.80), (0.05, 0.045, 0.032), 0, lichen),
-    ("temple_L", (0.085, 0.01, 1.75), (0.035, 0.04, 0.05), -14, hair),
-    ("temple_R", (-0.085, 0.02, 1.73), (0.032, 0.038, 0.045), 12, lichen),
-]
-for name, loc, scale, tilt, m in CROWN:
-    lp.part("sphere", name, loc, scale, rot=(0, tilt, 0), mat=m, bone="head", segments=10, rings=6, **S)
-
-# lichen growths on the shoulders and upper back
-for x in (1, -1):
-    for n, (dx, dy, dz, s) in enumerate(((0.0, 0.0, 0.045, 0.055), (0.05, 0.01, 0.0, 0.04),
-                                        (-0.03, 0.04, 0.01, 0.035))):
-        lp.part("sphere", "shoulder_lichen_%d_%s" % (n, "L" if x > 0 else "R"),
-                (0.145 * x + dx * x, dy, 1.445 + dz), (s, s * 0.9, s * 0.6),
-                rot=(0, 18 * x, 0), mat=lichen if n % 2 == 0 else hair, bone="chest",
-                segments=8, rings=5, **S)
-for n, (dx, dz, s) in enumerate(((-0.04, 0.05, 0.045), (0.03, 0.07, 0.038), (0.0, 0.03, 0.03))):
-    lp.part("sphere", "back_lichen_%d" % n, (dx, 0.095, 1.28 + dz), (s, s * 0.6, s),
-            mat=lichen if n % 2 == 0 else hair, bone="chest", segments=8, rings=5, **S)
-
-# sparse pale strands at the nape
-lp.part("sphere", "hair_nape", (0, 0.085, 1.61), (0.065, 0.045, 0.09), mat=hair, bone="head",
-        segments=12, rings=8, **S)
-
-# --- clothes: long grown robe ---------------------------------------------------
-lp.part("sphere", "tunic_chest", (0, -0.002, 1.29), (0.152, 0.108, 0.195), mat=tunic, bone="chest",
-        segments=18, rings=12, **S)
-lp.limb("robe_upper", (0, 0, 1.08), (0, 0, 0.90), 0.135, 0.17, mat=tunic, bone="hips",
-        segments=18, **S)
-lp.limb("robe_skirt", (0, 0, 0.92), (0, 0, 0.20), 0.17, 0.235, mat=tunic, bone="hips",
-        segments=20, **S)
-lp.part("torus", "robe_hem", (0, 0, 0.21), (1, 1, 1), radius=0.232, radius2=0.018, mat=trouser,
-        bone="hips", segments=16, **S)
-lp.part("torus", "sash", (0, 0, 1.03), (1, 0.78, 1), radius=0.16, radius2=0.02, mat=trouser,
-        bone="hips", segments=14, **S)
-lp.part("sphere", "sash_knot", (0.055, -0.125, 1.02), (0.035, 0.025, 0.04), mat=trouser, bone="hips",
-        segments=10, rings=6, **S)
-
-for x in (1, -1):
-    side = "L" if x > 0 else "R"
-    lp.limb("trouser_thigh_" + side, (0.08 * x, 0, 0.96), (0.085 * x, 0, 0.52), 0.07, 0.05,
-            mat=trouser, bone="thigh_" + side, segments=12)
-    lp.limb("trouser_shin_" + side, (0.085 * x, 0, 0.52), (0.085 * x, 0.006, 0.12), 0.05, 0.04,
-            mat=trouser, bone="shin_" + side, segments=12)
-    lp.limb("boot_shaft_" + side, (0.085 * x, 0.004, 0.24), (0.085 * x, 0.004, 0.07), 0.052, 0.058,
-            mat=boot, bone="shin_" + side, segments=12)
-    lp.part("sphere", "boot_foot_" + side, (0.085 * x, -0.05, 0.055), (0.058, 0.125, 0.055),
-            mat=boot, bone="foot_" + side, segments=14, rings=10, **S)
+# --- model: sculpted in Sculta ----------------------------------------------------
+# Realistic anatomy and clothes are modelled in Sculta by asset-src/citizens/sculta/
+# (species_wed.py). This script only rigs, weights and animates it. Material names
+# are the tint keys.
+SCULTA_GLB = lp.sculta_asset("wed", os.path.join(HERE, "..", "sculta-out", "citizen_wed.glb"))
+ARMS = ["upper_arm_L", "upper_arm_R", "forearm_L", "forearm_R"]
+lp.import_sculta(SCULTA_GLB, rigid={'eye_white': 'head', 'iris': 'head', 'pupil': 'head'},
+                 exclude={n: ARMS for n in ('tunic', 'belt', 'collar', 'lichen')})
 
 # --- rig --------------------------------------------------------------------
 B = [

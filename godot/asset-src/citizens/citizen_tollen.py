@@ -1,4 +1,6 @@
-"""Tollen citizen: a 1.35 m broad, stocky digger in a leather apron with a copper ear ring.
+"""Tollen citizen: a 1.35 m broad, stocky digger in a leather apron with a copper ear ring, barefoot.
+
+Modelled in Sculta (asset-src/citizens/sculta, realistic anatomy); rigged and animated here.
 
 blender -b -P asset-src/citizens/citizen_tollen.py -- <out.glb> [preview.png] [--blend <path>]
 Run from godot/. Front is -Y; feet on Z=0.
@@ -41,141 +43,14 @@ V = mathutils.Vector
 
 lp.reset()
 
-# Material names are the tint keys for story.mjs (`tint: { Skin: '=#hex' }`).
-skin = lp.mat("Skin", "#8a6a4a", roughness=0.8)
-hair = lp.mat("Hair", "#2e2a2a", roughness=0.9)
-tunic = lp.mat("Tunic", "#6f7378", roughness=0.85)
-trouser = lp.mat("Trousers", "#5a3a24", roughness=0.85)
-boot = lp.mat("Boots", "#3b2e24", roughness=0.8)
-apron = lp.mat("Apron", "#b08a5a", roughness=0.75)
-copper = lp.mat("Copper", "#b87333", roughness=0.35, metallic=0.85)
-eye_white = lp.mat("EyeWhite", "#f6efe2", roughness=0.3)
-eye_dark = lp.mat("EyeDark", "#241a12", roughness=0.25)
-
-S = dict(smooth=True)
-
-# --- body: one fused skin -------------------------------------------------------
-HEAD_C, HEAD_R = (0, -0.015, 1.19), (0.125, 0.12, 0.115)
-pieces = [
-    lp.part("sphere", "s_head", HEAD_C, HEAD_R, segments=20, rings=12, **S),
-    lp.part("sphere", "s_jaw", (0, -0.055, 1.115), (0.10, 0.09, 0.07), segments=16, rings=10, **S),
-    lp.part("sphere", "s_brow", (0, -0.10, 1.235), (0.10, 0.05, 0.035), segments=16, rings=8, **S),
-    lp.part("sphere", "s_nose", (0, -0.135, 1.15), (0.035, 0.04, 0.035), rot=(12, 0, 0),
-            segments=12, rings=8, **S),
-    lp.limb("s_neck", (0, -0.005, 1.02), (0, -0.01, 1.13), 0.075, 0.065, **S),
-    lp.part("sphere", "s_chest", (0, 0, 1.00), (0.21, 0.14, 0.15), segments=18, rings=12, **S),
-    lp.part("sphere", "s_belly", (0, -0.015, 0.83), (0.20, 0.15, 0.13), segments=18, rings=12, **S),
-    lp.part("sphere", "s_pelvis", (0, 0, 0.68), (0.175, 0.125, 0.09), segments=16, rings=10, **S),
-]
-for x in (1, -1):
-    sh, el, wr = V((0.225 * x, 0, 1.04)), V((0.255 * x, -0.01, 0.78)), V((0.265 * x, -0.03, 0.53))
-    pieces += [
-        lp.part("sphere", "s_shoulder", tuple(sh), (0.075, 0.07, 0.065), segments=12, rings=8, **S),
-        lp.limb("s_upper", tuple(sh), tuple(el), 0.065, 0.052, **S),
-        lp.part("sphere", "s_elbow", tuple(el), (0.052, 0.052, 0.052), segments=12, rings=8, **S),
-        lp.limb("s_fore", tuple(el), tuple(wr), 0.055, 0.048, **S),
-        lp.part("sphere", "s_hand", (0.272 * x, -0.045, 0.475), (0.062, 0.052, 0.068), segments=14,
-                rings=10, **S),
-        lp.part("sphere", "s_thumb", (0.245 * x, -0.085, 0.50), (0.025, 0.03, 0.038), rot=(16, 0, 0),
-                segments=10, rings=6, **S),
-    ]
-lp.skin("TollenSkin", pieces, skin, voxel=0.011, smooth_iter=6, tris=2150)
-
-# --- face -----------------------------------------------------------------------
-for x in (1, -1):
-    d = V((0.42 * x, -1.0, 0.05))
-    p = lp.ellipsoid_point(HEAD_C, HEAD_R, d)
-    yaw = math.degrees(math.atan2(d.x, -d.y))
-    n = (p - V(HEAD_C)).normalized()
-    side = "L" if x > 0 else "R"
-    lp.part("sphere", "eye_" + side, tuple(p - n * 0.006), (0.03, 0.015, 0.023), rot=(0, 0, yaw),
-            mat=eye_white, bone="head", segments=12, rings=8, **S)
-    lp.part("sphere", "pupil_" + side, tuple(p + n * 0.005), (0.015, 0.008, 0.016), rot=(0, 0, yaw),
-            mat=eye_dark, bone="head", segments=10, rings=6, **S)
-    # heavy overhanging brow, the Tollen's signature
-    bp = lp.ellipsoid_point(HEAD_C, HEAD_R, V((0.42 * x, -1.0, 0.42)))
-    lp.part("sphere", "brow_" + side, tuple(bp - V((0, 0.005, 0))), (0.058, 0.03, 0.022),
-            rot=(0, -10 * x, yaw), mat=hair, bone="head", segments=12, rings=8, **S)
-
-lp.part("sphere", "mouth", (0, -0.112, 1.075), (0.045, 0.01, 0.009), mat=eye_dark, bone="head",
-        segments=10, rings=6, **S)
-
-# short hair cap, low over the skull
-lp.part("sphere", "hair_cap", (0, 0.012, 1.255), (0.13, 0.115, 0.085), mat=hair, bone="head",
-        segments=16, rings=10, **S)
-lp.part("sphere", "hair_nape", (0, 0.085, 1.13), (0.09, 0.055, 0.075), mat=hair, bone="head",
-        segments=12, rings=8, **S)
-
-# copper ear ring on the left ear
-lp.part("torus", "ear_ring", (0.128, -0.01, 1.13), radius=0.038, radius2=0.009, rot=(0, 90, 0),
-        mat=copper, bone="head", segments=14, **S)
-
-# --- clothes --------------------------------------------------------------------
-# slate tunic over the broad chest; leather apron hangs in front
-lp.part("sphere", "tunic_chest", (0, -0.002, 0.99), (0.225, 0.15, 0.175), mat=tunic, bone="chest",
-        segments=18, rings=12, **S)
-lp.limb("tunic_skirt", (0, 0, 0.80), (0, 0, 0.62), 0.20, 0.215, mat=tunic, bone="hips",
-        segments=16, **S)
-
-# leather work apron: a curved lower panel from the waist to just above the
-# knees, a narrower bib up to mid-chest, and two thin straps over the shoulders.
-def _grid(obj, cuts):
-    import bmesh
-    bm = bmesh.new()
-    bm.from_mesh(obj.data)
-    bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=cuts, use_grid_fill=True)
-    bm.to_mesh(obj.data)
-    bm.free()
-    obj.data.update()
-
-
-apron_panel = lp.part("cube", "apron", (0, -0.225, 0.61), scale=(0.44, 0.04, 0.38), mat=apron,
-                      bone="hips")
-_grid(apron_panel, 4)
-
-
-def _apron_shape(v):
-    t = (v.z - 0.42) / 0.38  # 0 at the hem, 1 at the waist
-    taper = 0.84 + 0.16 * t
-    wrap = 0.075 * (v.x / 0.22) ** 2  # sides curve back around the belly
-    hang = 0.012 * (1.0 - t) ** 2  # hem drifts slightly forward
-    return V((v.x * taper, v.y + wrap + hang, v.z))
-
-
-lp.deform(apron_panel, _apron_shape)
-
-apron_bib = lp.part("cube", "apron_bib", (0, -0.155, 0.89), scale=(0.22, 0.03, 0.24),
-                    mat=apron, bone="spine")
-_grid(apron_bib, 3)
-
-
-def _bib_shape(v):
-    t = (v.z - 0.77) / 0.24
-    return V((v.x, v.y - 0.075 * (1.0 - t) + 0.03 * (v.x / 0.11) ** 2, v.z))
-
-
-lp.deform(apron_bib, _bib_shape)
-
-for x in (1, -1):
-    lp.limb("apron_strap_front", (0.08 * x, -0.17, 1.00), (0.125 * x, -0.07, 1.125),
-            0.015, 0.015, mat=apron, bone="chest", segments=8, smooth=False)
-    lp.limb("apron_strap_shoulder", (0.125 * x, -0.07, 1.125), (0.125 * x, 0.07, 1.125),
-            0.015, 0.015, mat=apron, bone="chest", segments=8, smooth=False)
-    lp.limb("apron_strap_back", (0.125 * x, 0.07, 1.125), (0.10 * x, 0.13, 0.95),
-            0.015, 0.015, mat=apron, bone="chest", segments=8, smooth=False)
-lp.part("sphere", "apron_pocket", (0, -0.248, 0.58), (0.06, 0.014, 0.045), mat=apron,
-        bone="hips", segments=12, rings=8, **S)
-
-for x in (1, -1):
-    side = "L" if x > 0 else "R"
-    lp.limb("trouser_thigh_" + side, (0.10 * x, 0, 0.68), (0.11 * x, 0, 0.38), 0.10, 0.082,
-            mat=trouser, bone="thigh_" + side, segments=12)
-    lp.limb("trouser_shin_" + side, (0.11 * x, 0, 0.38), (0.11 * x, 0.006, 0.12), 0.082, 0.065,
-            mat=trouser, bone="shin_" + side, segments=12)
-    lp.limb("boot_shaft_" + side, (0.11 * x, 0.004, 0.26), (0.11 * x, 0.004, 0.07), 0.078, 0.082,
-            mat=boot, bone="shin_" + side, segments=12)
-    lp.part("sphere", "boot_foot_" + side, (0.11 * x, -0.06, 0.058), (0.082, 0.145, 0.058),
-            mat=boot, bone="foot_" + side, segments=14, rings=10, **S)
+# --- model: sculpted in Sculta ----------------------------------------------------
+# Realistic anatomy and clothes are modelled in Sculta by asset-src/citizens/sculta/
+# (species_tollen.py). This script only rigs, weights and animates it. Material names
+# are the tint keys.
+SCULTA_GLB = lp.sculta_asset("tollen", os.path.join(HERE, "..", "sculta-out", "citizen_tollen.glb"))
+ARMS = ["upper_arm_L", "upper_arm_R", "forearm_L", "forearm_R"]
+lp.import_sculta(SCULTA_GLB, rigid={'eye_white': 'head', 'iris': 'head', 'pupil': 'head', 'ear_ring': 'head'},
+                 exclude={n: ARMS for n in ('tunic', 'belt', 'collar', 'trousers', 'apron')})
 
 # --- rig --------------------------------------------------------------------
 B = [

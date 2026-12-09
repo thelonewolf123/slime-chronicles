@@ -194,6 +194,107 @@ def skin(name, objs, mat, voxel=0.008, smooth_iter=6, smooth_factor=0.5, tris=60
     return obj
 
 
+def sculta_asset(species, out_glb):
+    """Build (or reuse) a Sculta-modelled GLB from asset-src/citizens/sculta.
+
+    The Sculta scripts are the modelling source of truth. The GLB is rebuilt
+    when it is missing or older than any builder file.
+    """
+    import subprocess
+    builder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "citizens", "sculta")
+    srcs = [os.path.join(builder, n) for n in os.listdir(builder) if n.endswith(".py")]
+    stale = (not os.path.exists(out_glb) or
+             os.path.getmtime(out_glb) < max(os.path.getmtime(s) for s in srcs))
+    if stale:
+        subprocess.run(["python3", os.path.join(builder, "anatomy.py"), species], check=True)
+    return out_glb
+
+
+def import_sculta(path, rigid=None, auto=("Skin",), exclude=None):
+    """Import a Sculta GLB as parts.
+
+    rigid: {object name: bone} parts bound to one bone (eyes).
+    auto:  names that get automatic (bone heat) weights in bind().
+    Every other part copies weights from the first auto part (clothes, hair,
+    nails, lips), so it follows the skin it sits on.
+    exclude: {object name: [bone, ...]} skin dominated by these bones is ignored
+    when that part copies weights (a tunic skirt must not follow the hands).
+    """
+    rigid = rigid or {}
+    exclude = exclude or {}
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=os.path.abspath(path))
+    new = [o for o in bpy.data.objects if o not in before]
+    out = {}
+    for o in new:
+        if o.type != "MESH":
+            continue
+        _select_only(o)
+        mw = o.matrix_world.copy()
+        o.parent = None
+        o.matrix_world = mw
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+        if o.name in rigid:
+            o["bone"] = rigid[o.name]
+        elif o.name in auto:
+            # Sculta's boolean seams leave near-duplicate vertices; bone heat
+            # fails to solve on them, so weld them first.
+            import bmesh
+            bm = bmesh.new()
+            bm.from_mesh(o.data)
+            bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0002)
+            bm.to_mesh(o.data)
+            bm.free()
+            o["bone"] = ""
+            o["auto"] = 1
+        else:
+            o["bone"] = ""
+            o["transfer"] = 1
+            o["exclude"] = ",".join(exclude.get(o.name, []))
+        _parts.append(o)
+        out[o.name] = o
+    for o in new:
+        if o.type != "MESH":
+            bpy.data.objects.remove(o)
+    return out
+
+
+def _transfer_weights(src, dst):
+    _select_only(dst)
+    mod = dst.modifiers.new("WeightTransfer", "DATA_TRANSFER")
+    mod.object = src
+    mod.use_vert_data = True
+    mod.data_types_verts = {"VGROUP_WEIGHTS"}
+    mod.vert_mapping = "POLYINTERP_NEAREST"
+    mod.layers_vgroup_select_src = "ALL"
+    mod.layers_vgroup_select_dst = "NAME"
+    bpy.ops.object.datalayout_transfer(modifier=mod.name)
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+
+
+def _proxy_weights(arm, obj, voxel=0.012):
+    """Bone heat on a coarse voxel proxy, then copied to obj (fallback when
+    heat weighting fails on a dense mesh)."""
+    proxy = obj.copy()
+    proxy.data = obj.data.copy()
+    bpy.context.scene.collection.objects.link(proxy)
+    rm = proxy.modifiers.new("Remesh", "REMESH")
+    rm.mode = "VOXEL"
+    rm.voxel_size = voxel
+    _apply_mod(proxy, rm)
+    _select_only(proxy)
+    arm.select_set(True)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.parent_set(type="ARMATURE_AUTO")
+    if not proxy.vertex_groups:
+        raise RuntimeError("automatic weights failed on proxy for " + obj.name)
+    for mod in list(proxy.modifiers):
+        proxy.modifiers.remove(mod)
+    proxy.parent = None
+    _transfer_weights(proxy, obj)
+    bpy.data.objects.remove(proxy)
+
+
 def ellipsoid_point(center, radii, direction):
     """Point on an ellipsoid surface along `direction` from its centre (for
     seating eyes, buttons and studs exactly on a curved surface)."""
@@ -271,12 +372,49 @@ def bind(arm, name="Body"):
         for mod in list(obj.modifiers):
             obj.modifiers.remove(mod)
         obj.parent = None
-        if not obj.vertex_groups:
-            raise RuntimeError("automatic weights failed for " + obj.name)
+        if not obj.vertex_groups or not any(v.groups for v in obj.data.vertices[:2000]):
+            for vg in list(obj.vertex_groups):
+                obj.vertex_groups.remove(vg)
+            print("bone heat failed on %s, using a voxel proxy" % obj.name)
+            _proxy_weights(arm, obj)
+    # parts that follow the skin they sit on (clothes, hair, nails, lips)
+    source = next((p for p in _parts if p.get("auto")), None)
+    for obj in [p for p in _parts if p.get("transfer")]:
+        if source is None:
+            raise RuntimeError("weight transfer needs an auto-weighted skin")
+        skip = [b for b in obj.get("exclude", "").split(",") if b]
+        if not skip:
+            _transfer_weights(source, obj)
+            continue
+        tmp = source.copy()
+        tmp.data = source.data.copy()
+        bpy.context.scene.collection.objects.link(tmp)
+        names = {vg.index: vg.name for vg in tmp.vertex_groups}
+        drop = []
+        for v in tmp.data.vertices:
+            if v.groups:
+                top = max(v.groups, key=lambda g: g.weight)
+                if names[top.group] in skip:
+                    drop.append(v)
+        import bmesh
+        bm = bmesh.new()
+        bm.from_mesh(tmp.data)
+        bm.verts.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=[bm.verts[v.index] for v in drop], context="VERTS")
+        bm.to_mesh(tmp.data)
+        bm.free()
+        _transfer_weights(tmp, obj)
+        bpy.data.objects.remove(tmp)
+        # whatever partial arm influence survived the transfer, drop it
+        for vg in list(obj.vertex_groups):
+            if vg.name in skip:
+                obj.vertex_groups.remove(vg)
+        _select_only(obj)
+        bpy.ops.object.vertex_group_normalize_all(lock_active=False)
     for o in bpy.context.selected_objects:
         o.select_set(False)
     for obj in _parts:
-        if obj.get("auto"):
+        if obj.get("auto") or obj.get("transfer"):
             obj.select_set(True)
             continue
         bone = obj["bone"] or arm.data.bones[0].name

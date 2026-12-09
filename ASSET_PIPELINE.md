@@ -74,3 +74,23 @@ blender -b -P godot/asset-src/<category>/<id>.py -- <out.glb> [preview.png] [--b
 | M7 | The Germ base body and modular trait parts; the Ossuant Mantle |
 | M8 | Thistlehound, Mireback, Gnawling, Ossuant (boss) |
 | M10 | Wending Vale landmark set: the Weir dam, Gnaw Warrens cliffs, Sallow Terrace ruins |
+
+## 7. Sculta modelling (citizens, since 2026-12-09)
+
+Citizens are modelled in **Sculta** (headless Rust CSG/mesh engine, `sculta` CLI 0.4.6, `npm i -g sculta-3d`); Blender only rigs, weights and animates them.
+
+```
+asset-src/citizens/sculta/
+  anatomy.py        builder: emits a Sculta-Pipe script, runs it twice (measure, then decimate to budget), checks every part is closed
+  body.py           parametric anatomy mapped onto each rig's joints: torso, limbs, hands (fingers, knuckles, nails), feet (arch, toes, nails), veins ray-cast onto the skin
+  head.py           sculpted head + neck as ONE radial-displacement loft (sockets, almond lids, nose, lips, ears); hair and lips are offset shells with soft zone edges
+  outfit.py         tunic, belt, collar, trousers, and the shared assembly
+  species_<id>.py   proportions (rig joints, girth), colours, triangle budget, outfit
+  closeup.py        Eevee close-up renders for review
+asset-src/sculta-out/citizen_<id>.{sculta,glb}   generated (the .sculta script is the exact Sculta source)
+```
+
+- `python3 asset-src/citizens/sculta/anatomy.py <id> [--preview] [--only=head,arms,legs,core,clothes]` (about 2 min per citizen).
+- `blender -b -P asset-src/citizens/citizen_<id>.py -- <out.glb> [preview.png]` rebuilds the Sculta GLB first when it is missing or older than the builder, then imports it (`lp.import_sculta`). It welds the near-duplicate vertices that boolean seams leave (bone heat fails without this) and bone-heats the skin. Clothes, hair, lips and nails copy weights from the nearest skin, with arm bones excluded for clothes. Eyes are rigid to `head`.
+- Gotchas in this Sculta build: lists are **not** accepted as meshes (chain `add()`); `loft()` resamples sections to `segs` (default 24, so pass `segs=128`); `load()` is disabled in the CLI sandbox; strict mode rejects voxel-scale self-intersections, so the builder runs `--no-strict` and checks watertight/manifold itself.
+- Budget: about 80k triangles per citizen (`defs-src/assets.mjs`), with Godot mesh LOD on import. Citizens render with `toon = false`.

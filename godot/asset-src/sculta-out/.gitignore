@@ -1,0 +1,7 @@
+# Partial region builds (--only=...) and preview renders are scratch output.
+*_core.*
+*_head.*
+*_arms.*
+*_legs.*
+*_clothes.*
+*.png

@@ -277,3 +277,37 @@ Spec: `docs/specs/m6-engineering.md`.
 - Skeptics cannot yet be won over by demonstration. Wren's fidelity is fixed per concept (Dissonance arrives in M7).
 - The lift-wheel is recorded only and cannot be built in the slice.
 - The Knowledge panel is keyboard and mouse only (no pad binding), with unstyled buttons.
+
+---
+
+## 2026-12-09: Citizens remodelled in Sculta (realistic anatomy)
+
+Asset modelling moves to **Sculta** (see `ASSET_PIPELINE.md` §7). The three citizen models are rebuilt with realistic anatomy; Blender still rigs and animates them, and the rigs and animations are unchanged.
+
+### Built
+- `asset-src/citizens/sculta/`: a Python builder that emits Sculta-Pipe. Anatomy is parametric and mapped onto each rig's joints.
+  - Hands: five jointed fingers with knuckles, a thumb, thenar and hypothenar pads, dorsal knuckles and tendons, and nail plates.
+  - Feet: a lofted foot with heel, medial arch and ball, five jointed toes, and toenails.
+  - Limbs: deltoid, biceps, triceps, forearm and calf masses; malleoli; the Achilles tendon.
+  - Veins: dorsal hand network, cephalic, basilic and median cubital veins, dorsal foot arch, great saphenous. Each is ray-cast onto the skin surface.
+  - Head and neck: one radial-displacement loft. It has eye sockets, almond lids over real eyeballs (white, iris, pupil), brow ridge, cheekbones, nose with alae, lips, chin, jaw angle, SCM and larynx; the ears are fused on. Hair and lips are offset shells with soft zone edges, so the hairline is natural.
+  - Smoothing: forms are voxel-fused, then Catmull-Clark subdivided, fine detail is added, and each region is decimated to budget. The regions are boolean-unioned into one watertight `Skin`.
+- Species (barefoot now, so the toes and foot veins read; Boots are gone):
+  - human: tunic, belt, rolled trousers.
+  - Tollen: broad and stocky, with a curved leather apron and a copper ear ring.
+  - Wed: slender, with a long robe and lichen on the shoulders.
+- `lowpoly.py`: `sculta_asset` (rebuilds when stale), `import_sculta`, weight transfer for clothes, hair, nails and lips (arm bones excluded for clothes), and a voxel-proxy fallback.
+- `citizen_body.gd`: citizens render with `toon = false`.
+- `assets.mjs`: citizen `max_tris` raised from 6000 to 90000. The models are about 82–88k tris each.
+
+### Bugs found and fixed
+- Sculta 0.4.6 does not accept lists as meshes (chained `add()` instead). `loft()` resamples to 24 segments unless given `segs`, which caused faceting.
+- Bone heat failed on the Tollen skin. The cause was near-duplicate vertices left at the boolean seams; they are now welded before weighting. The proxy fallback had fused arms to hips and stretched them.
+- Clothes copied weights from the hands hanging beside the skirt. Arm bones are now excluded and stripped for clothes.
+- Thigh tops showed through the tunic, kneecaps through the trousers, and the shin loft's end cap showed as an ankle ring.
+
+### Known gaps
+- Triangle cost is about 14× the old citizens. `test_live` reported avg 37 fps on an M1 Pro with the new models; no earlier baseline was recorded. The web build has not been profiled.
+- No finger bones: fingers follow the forearm.
+- The Wed robe stays a tube in the Sleep pose.
+- Faces share one sculpt (scaled per species). Lip and hairline edges are slightly jagged after decimation.

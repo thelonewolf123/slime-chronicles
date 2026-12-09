@@ -1,0 +1,20 @@
+{
+ "sha": "60e100b114ebe342676ffe12b6c2c33b5fc8c3fa",
+ "faces": {
+  "belt": 2362,
+  "collar": 1600,
+  "eye_white": 1920,
+  "hair": 61686,
+  "iris": 1456,
+  "lips": 60156,
+  "nails_feet": 7780,
+  "nails_hands": 6512,
+  "pupil": 880,
+  "skin_arms": 35888,
+  "skin_core": 131952,
+  "skin_head": 233584,
+  "skin_legs": 51904,
+  "trousers": 83368,
+  "tunic": 74664
+ }
+}
