@@ -108,9 +108,10 @@ func _apply_found_settlement(world: SimWorld, cmd: SimCommand) -> void:
 	}
 	_spawn_starting_citizens(world, pos)
 	NatureSystem.adopt(world, pos)
-	# M3 places the camp sawpit at founding; M4 turns this into construction.
+	# M4: the camp sawpit is a complete building placed through construction, so
+	# its workshop, site record and events all take the normal path.
 	if bool(cmd.args.get("sawpit", true)):
-		WorkshopSystem.place(world, "sawpit", pos + WorkshopSystem.SAWPIT_OFFSET)
+		ConstructionSystem.place_complete(world, "sawpit", pos + WorkshopSystem.SAWPIT_OFFSET, 0.0)
 	world.emit("settlement_founded", {"pos": Items.arr(pos), "stockpile": stockpile})
 
 
@@ -211,7 +212,7 @@ func tick(world: SimWorld) -> void:
 		if str(record.get("status", "present")) != "present":
 			continue
 		ensure_containers(world, record, id)
-		_update_needs(record, tpd, tph)
+		_update_needs(record, world, tpd, tph)
 		if _update_mood_health(record, world, id, tpd, tph):
 			continue
 		var job_id := int(record.get("job", 0))
@@ -232,7 +233,7 @@ func tick(world: SimWorld) -> void:
 
 # --- needs --------------------------------------------------------------------
 
-func _update_needs(record: Dictionary, tpd: float, tph: float) -> void:
+func _update_needs(record: Dictionary, world: SimWorld, tpd: float, tph: float) -> void:
 	var needs: Dictionary = record.get("needs", {})
 	var activity := str(record.get("activity", "idle"))
 	var food := float(needs.get("food", 0.0))
@@ -243,7 +244,11 @@ func _update_needs(record: Dictionary, tpd: float, tph: float) -> void:
 
 	food -= float(Defs.need("food").get("decay_per_day", 0.0)) * float(DT) / tpd
 	if activity == "sleep":
-		rest += 100.0 / (8.0 * tph) * float(DT)
+		var restore := 100.0 / (8.0 * tph) * float(DT)
+		# A real bed recovers rest 25% faster than the camp ring.
+		if ConstructionSystem.is_bed_site(world, int(record.get("bed", 0))):
+			restore *= 1.25
+		rest += restore
 	else:
 		rest -= float(Defs.need("rest").get("decay_per_day", 0.0)) * float(DT) / tpd
 	if activity == "socialise":
@@ -528,10 +533,15 @@ func _decide(record: Dictionary, world: SimWorld, citizens: Dictionary, id: int,
 			_set_activity(world, record, id, "eat")
 			record["until"] = now + int(ceil(0.5 * tph))
 		"sleep":
-			var sleep_centre := settlement_pos(world)
-			var angle := _spot_angle(str(record.get("key", "")))
-			record["target"] = Items.arr(_qv(Vector3(
-				sleep_centre.x + cos(angle) * SLEEP_RADIUS, sleep_centre.y, sleep_centre.z + sin(angle) * SLEEP_RADIUS)))
+			var bed := ConstructionSystem.free_bed(world, id)
+			if bed != 0:
+				record["target"] = Items.arr(_qv(ConstructionSystem.bed_spot(world, bed, id)))
+			else:
+				record["bed"] = 0
+				var sleep_centre := settlement_pos(world)
+				var angle := _spot_angle(str(record.get("key", "")))
+				record["target"] = Items.arr(_qv(Vector3(
+					sleep_centre.x + cos(angle) * SLEEP_RADIUS, sleep_centre.y, sleep_centre.z + sin(angle) * SLEEP_RADIUS)))
 			record["path"] = []
 			_set_activity(world, record, id, "sleep")
 			if hour >= 21.0 or hour < 6.0:

@@ -30,5 +30,5 @@ func _ready() -> void:
 	var after := {"q": G.state.quest_index, "built": G.state.built, "wood": G.state.resources.wood, "forms": G.state.forms, "pos": main.player.global_position}
 	print("S before ", before)
 	print("S after  ", after)
-	print("S quest=", main.story.current().get("id"), " hearth_node=", main.kingdom.get_child_count() > 0, " ok=", before.q == after.q and before.wood == after.wood and before.pos.distance_to(after.pos) < 2.0)
+	print("S quest=", main.story.current().get("id"), " hearth_node=", (ConstructionSystem.sites_of(Sim.world, "hearth").size() > 0 or not G.state.built.has("hearth")), " ok=", before.q == after.q and before.wood == after.wood and before.pos.distance_to(after.pos) < 2.0)
 	get_tree().quit()

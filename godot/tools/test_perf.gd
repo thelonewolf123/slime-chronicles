@@ -24,7 +24,7 @@ func _ready() -> void:
 	await f(120)
 	print("P all systems:      ", await avg(240))
 	print("P objects=%d nodes=%d" % [Performance.get_monitor(Performance.OBJECT_COUNT), Performance.get_monitor(Performance.OBJECT_NODE_COUNT)])
-	for n in ["Menus", "World", "Nav", "DayNight", "Story", "Kingdom", "Player", "CameraRig", "NPCs", "Spawner"]:
+	for n in ["Menus", "World", "Nav", "DayNight", "Story", "Player", "CameraRig", "NPCs", "Spawner"]:
 		var node = main.get_node_or_null(n)
 		if node: node.process_mode = Node.PROCESS_MODE_DISABLED
 		print("P - %-10s " % n, await avg(120))

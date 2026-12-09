@@ -45,7 +45,7 @@ REAL_DATA="$HOME/Library/Application Support/Godot/app_userdata/Slime Chronicles
 # Problems that make a test fail. Note: deliberately does NOT match a bare
 # "ERROR:", so diagnostics like "ObjectDB instances were leaked" or
 # "resources still in use at exit" are ignored.
-PROBLEM_RE='SCRIPT ERROR|Parse Error|^T FAIL|^C FAIL|failures: [1-9]|failures=[1-9]|ok=false|complete=false'
+PROBLEM_RE='WATCHDOG|SCRIPT ERROR|Parse Error|^T FAIL|^C FAIL|failures: [1-9]|failures=[1-9]|ok=false|complete=false'
 
 PASSED=0
 FAILED=0
@@ -144,8 +144,15 @@ run_godot_test() {
   shift
   log="$LOG_ROOT/$name.log"
   t0=$(now)
-  "$GODOT" --headless "res://tools/$name.tscn" "$@" >"$log" 2>&1
+  # Watchdog: a script that fails to parse never calls quit(), so cap each run.
+  "$GODOT" --headless "res://tools/$name.tscn" "$@" >"$log" 2>&1 &
+  local pid=$!
+  ( sleep "${TEST_TIMEOUT:-600}"; kill "$pid" 2>/dev/null && echo "WATCHDOG: killed after ${TEST_TIMEOUT:-600}s" >>"$log" ) &
+  local watcher=$!
+  wait "$pid"
   rc=$?
+  kill "$watcher" 2>/dev/null
+  wait "$watcher" 2>/dev/null
   t1=$(now)
 
   if [ "$rc" -ne 0 ]; then
@@ -178,6 +185,7 @@ run_godot_test test_citizens_lod
 run_godot_test test_jobs
 run_godot_test test_forestry
 run_godot_test test_timber
+run_godot_test test_construction
 run_godot_test test_nav
 run_godot_test test_save
 

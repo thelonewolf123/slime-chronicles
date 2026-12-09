@@ -44,6 +44,11 @@ const { PEOPLES = {}, CITIZENS = {} } = existsSync(resolve(args.src, 'citizens.m
 const { RECIPES = {}, WORKSHOPS = {} } = existsSync(resolve(args.src, 'recipes.mjs'))
   ? await load('recipes.mjs')
   : {}
+// designs are optional too; fixtures predate construction.
+const hasDesigns = existsSync(resolve(args.src, 'designs.mjs'))
+const { DESIGNS = {}, DESIGN_ALIASES = {} } = hasDesigns
+  ? await load('designs.mjs')
+  : {}
 // version describes the output format, so it always comes from this folder.
 const { DEFS_VERSION } = await import(new URL('./version.mjs', import.meta.url).href)
 
@@ -203,6 +208,70 @@ for (const [id, r] of Object.entries(RECIPES)) {
   need(isStr(r.tool) && (r.tool === '' || toolKinds.has(r.tool)), `${w}: tool ${r.tool}`)
 }
 
+// --- designs ------------------------------------------------------------------
+const PROVIDES_KEYS = ['beds', 'storage_stacks', 'workshop', 'hearth', 'drying']
+
+for (const [id, d] of Object.entries(DESIGNS)) {
+  const w = `design ${id}`
+  need(ID_RE.test(id), `${w}: bad id`)
+  if (!d) { need(false, `${w}: definition`); continue }
+  need(isStr(d.name), `${w}: name`)
+  need(Array.isArray(d.footprint) && d.footprint.length === 2 &&
+    d.footprint.every((v) => isNum(v) && v > 0), `${w}: footprint must be [w, d] > 0`)
+  need(isStr(d.known), `${w}: known`)
+
+  const stages = Array.isArray(d.stages) ? d.stages : []
+  need(stages.length > 0, `${w}: stages must not be empty`)
+  stages.forEach((s, i) => {
+    const sw = `${w} stage ${i}`
+    need(s && isStr(s.name), `${sw}: name`)
+    need(isItemCounts(s && s.materials), `${sw}: materials must map known items to whole units`)
+    need(isNum(s && s.work_hours) && s.work_hours > 0, `${sw}: work_hours must be > 0`)
+    need(s && !!SKILLS[s.skill], `${sw}: skill ${s && s.skill}`)
+  })
+
+  const modelStages = Array.isArray(d.model_stages) ? d.model_stages : []
+  need(modelStages.length === stages.length + 1,
+    `${w}: model_stages must have stages + 1 entries (${stages.length + 1})`)
+  for (const model of modelStages) {
+    need(isStr(model), `${w}: model_stages entries must be ids`)
+    // Assets are authored in parallel, so a missing model only warns. legacy_*
+    // ids are drawn by code and never exist as assets.
+    if (isStr(model) && !model.startsWith('legacy_') && !ASSETS[model]) {
+      console.warn(`warning: design ${id}: model ${model} is not an asset yet`)
+    }
+  }
+
+  const provides = d.provides || {}
+  need(provides && typeof provides === 'object' && !Array.isArray(provides),
+    `${w}: provides must be an object`)
+  for (const [key, value] of Object.entries(provides)) {
+    need(PROVIDES_KEYS.includes(key), `${w}: unknown provides key ${key}`)
+    if (key === 'workshop') {
+      need(typeof value === 'string' && !!WORKSHOPS[value], `${w}: workshop ${value}`)
+    } else if (key === 'hearth' || key === 'drying') {
+      need(value === true, `${w}: ${key} must be true`)
+    } else {
+      need(isInt(value) && value > 0, `${w}: ${key} must be int > 0`)
+    }
+  }
+
+  need(isNum(d.decay_per_day) && d.decay_per_day >= 0, `${w}: decay_per_day must be >= 0`)
+
+  if (d.legacy !== undefined) {
+    const legacy = d.legacy || {}
+    need(Array.isArray(legacy.plot) && legacy.plot.length === 2 && legacy.plot.every(isNum),
+      `${w}: legacy.plot must be [x, z]`)
+    need(isStr(legacy.style), `${w}: legacy.style`)
+  }
+}
+
+for (const [alias, target] of Object.entries(DESIGN_ALIASES)) {
+  need(ID_RE.test(alias), `design alias ${alias}: bad id`)
+  need(!DESIGNS[alias], `design alias ${alias}: shadows a design`)
+  need(!!DESIGNS[target], `design alias ${alias}: target ${target} is not a design`)
+}
+
 // --- tuning -------------------------------------------------------------------
 if (!TUNING || typeof TUNING !== 'object') {
   need(false, 'tuning: missing TUNING object')
@@ -226,7 +295,8 @@ const nAssets = Object.keys(ASSETS).length
 const nCitizens = Object.keys(CITIZENS).length
 const nRecipes = Object.keys(RECIPES).length
 const nWorkshops = Object.keys(WORKSHOPS).length
-const summary = `defs OK v${DEFS_VERSION}: ${nItems} items, ${nSkills} skills, ${nNeeds} needs, ${nAssets} assets, ${nCitizens} citizens, ${nRecipes} recipes, ${nWorkshops} workshops`
+const nDesigns = Object.keys(DESIGNS).length
+const summary = `defs OK v${DEFS_VERSION}: ${nItems} items, ${nSkills} skills, ${nNeeds} needs, ${nAssets} assets, ${nCitizens} citizens, ${nRecipes} recipes, ${nWorkshops} workshops, ${nDesigns} designs`
 
 if (args.check) {
   console.log(summary)
@@ -237,6 +307,9 @@ const outDir = new URL('../data/defs/', import.meta.url)
 mkdirSync(outDir, { recursive: true })
 const write = (name, value) => writeFileSync(new URL(`${name}.json`, outDir), JSON.stringify(value, null, 2) + '\n')
 
+const files = ['items', 'skills', 'needs', 'tuning', 'assets', 'citizens', 'recipes']
+if (hasDesigns) files.push('designs')
+
 write('items', ITEMS)
 write('skills', { skills: SKILLS, max: SKILL_MAX })
 write('needs', { needs: NEEDS, temperament: TEMPERAMENT })
@@ -244,6 +317,7 @@ write('tuning', TUNING)
 write('assets', ASSETS)
 write('citizens', { peoples: PEOPLES, citizens: CITIZENS })
 write('recipes', { recipes: RECIPES, workshops: WORKSHOPS })
-write('manifest', { defs_version: DEFS_VERSION, files: ['items', 'skills', 'needs', 'tuning', 'assets', 'citizens', 'recipes'] })
+if (hasDesigns) write('designs', { designs: DESIGNS, aliases: DESIGN_ALIASES })
+write('manifest', { defs_version: DEFS_VERSION, files })
 
 console.log(summary)

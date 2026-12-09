@@ -12,6 +12,7 @@ static func install() -> void:
 	Sim.register_system(JobSystem.new())
 	Sim.register_system(NatureSystem.new())
 	Sim.register_system(WorkshopSystem.new())
+	Sim.register_system(ConstructionSystem.new())
 
 
 ## Call after new_world() or load_world().

@@ -37,14 +37,44 @@ func _init() -> void:
 		"quarry": Callable(self, "_step_nature"),
 		"supply": Callable(self, "_step_supply"),
 		"craft": Callable(self, "_step_craft"),
+		"deliver": Callable(self, "_step_deliver"),
+		"build": Callable(self, "_step_build"),
+		"repair": Callable(self, "_step_repair"),
 	}
 
 
 func tick(world: SimWorld) -> void:
+	_prune_orphans(world)
 	_check_timeouts(world)
 	_scan_hauls(world)
 	_return_idle_tools(world)
 	_drive(world)
+
+
+## Open jobs that point at an item which no longer exists (eaten, consumed,
+## merged into another stack) can never be claimed, and the owning system will
+## not post a replacement while they exist. Drop them so it re-posts.
+func _prune_orphans(world: SimWorld) -> void:
+	var jobs := world.store("jobs")
+	var items := world.store("items")
+	var dead: Array[int] = []
+	for key in jobs:
+		var job: Dictionary = jobs[key]
+		if str(job.get("status", "open")) != "open":
+			continue
+		var item := int(job.get("item", 0))
+		if item == 0:
+			continue
+		if not items.has(item):
+			dead.append(int(key))
+			continue
+		var holder := int((items[item] as Dictionary).get("reserved", 0))
+		if holder != 0 and holder != int(key):
+			dead.append(int(key))   # reserved by another job: never claimable
+	dead.sort()
+	for job_id in dead:
+		jobs.erase(job_id)
+		world.emit("job_dropped", {"id": job_id, "reason": "item gone"})
 
 
 # --- public helpers ----------------------------------------------------------
@@ -65,8 +95,10 @@ static func create_job(world: SimWorld, kind: String, fields: Dictionary) -> int
 		"tool": str(fields.get("tool", "")),
 		"pos": Items.arr(pos),
 		"item": int(fields.get("item", 0)),
+		"def": str(fields.get("def", "")),
 		"target": int(fields.get("target", 0)),
 		"stage": str(fields.get("stage", "to_item")),
+		"index": int(fields.get("index", 0)),
 		"work": float(fields.get("work", 0.0)),
 		"work_needed": float(fields.get("work_needed", 0.0)),
 		"created": world.clock.tick,
@@ -239,13 +271,13 @@ static func ensure_tool(world: SimWorld, citizen_id: int, tool_kind: String) -> 
 
 
 ## Work-seconds per tick: TICK_SECONDS × power × (0.5 + skill / 20).
-static func work_rate(world: SimWorld, citizen_id: int, skill: String, tool_kind: String, bare_hands_ok: bool) -> float:
+static func work_rate(world: SimWorld, citizen_id: int, skill: String, tool_kind: String, bare_hands_ok: bool, bare_power := 0.35) -> float:
 	var power := 0.0
 	var tool := _held_tool_of_kind(world, citizen_id, tool_kind)
 	if not tool.is_empty():
 		power = float((tool.get("tool", {}) as Dictionary).get("power", 1.0))
 	elif bare_hands_ok:
-		power = 0.35
+		power = bare_power
 	var level := skill_level(world, citizen_id, skill)
 	return Sim.TICK_SECONDS * power * (0.5 + level / 20.0)
 
@@ -499,6 +531,7 @@ func _supply_to_item(world: SimWorld, job_id: int, job: Dictionary, record: Dict
 	if Items.move_to_container(world, item_id, carry, 1) <= 0:
 		release(world, job_id, "pickup_failed")
 		return
+	Items.release(world, item_id)
 	var carried := 0
 	for id in Items.stacks_in(world, carry):
 		if str((items[id] as Dictionary).get("def", "")) == def_id:
@@ -677,6 +710,400 @@ static func _stockpiled_unreserved(world: SimWorld, def_id: String, count: int) 
 				continue
 			total += int(record.get("count", 0))
 	return total >= count
+
+
+# --- deliver (construction materials) ----------------------------------------
+
+## Carries building materials from a stockpile stack into a construction site's
+## container. Like supply, but targeted at a "sites" record. One job carries as
+## many units as the hands hold and the current stage still needs.
+func _step_deliver(world: SimWorld, job_id: int, job: Dictionary, _citizen_id: int, record: Dictionary) -> void:
+	match str(job.get("stage", "to_item")):
+		"to_item":
+			_deliver_to_item(world, job_id, job, record)
+		"to_dest":
+			_deliver_to_dest(world, job_id, job, record)
+		_:
+			release(world, job_id, "bad_stage")
+
+
+func _deliver_to_item(world: SimWorld, job_id: int, job: Dictionary, record: Dictionary) -> void:
+	var items := world.store("items")
+	var item_id := int(job.get("item", 0))
+	if not items.has(item_id):
+		release(world, job_id, "item_gone")
+		return
+	var site_id := int(job.get("target", 0))
+	var sites := world.store("sites")
+	if not sites.has(site_id):
+		release(world, job_id, "target_invalid")
+		return
+	var site: Dictionary = sites[site_id]
+	if str(site.get("state", "")) == "complete" and not ConstructionSystem.needs_repair(world, site_id):
+		release(world, job_id, "target_invalid")
+		return
+	var pos := Items.slot_position(world, item_id)
+	if _flat_dist(Items.vec(record.get("pos", [])), pos) > REACH:
+		_walk_to(world, record, pos)
+		return
+	var carry := int(record.get("carry", 0))
+	var def_id := str((items[item_id] as Dictionary).get("def", ""))
+	if carry == 0 or Items.room_for(world, carry, def_id) <= 0:
+		release(world, job_id, "hands_full")
+		return
+	var need := int(ConstructionSystem.delivery_needs(world, site_id).get(def_id, 0))
+	if need <= 0:
+		release(world, job_id, "not_needed")
+		return
+	var take := mini(need, Items.room_for(world, carry, def_id))
+	if Items.move_to_container(world, item_id, carry, take) <= 0:
+		release(world, job_id, "pickup_failed")
+		return
+	Items.release(world, item_id)
+	var carried := 0
+	for id in Items.stacks_in(world, carry):
+		if str((items[id] as Dictionary).get("def", "")) == def_id:
+			carried = id
+	if carried == 0:
+		release(world, job_id, "pickup_failed")
+		return
+	Items.release(world, carried)
+	job["item"] = carried
+	job["stage"] = "to_dest"
+	job["pos"] = Items.arr(Items.slot_position(world, carried))
+	_walk_to(world, record, Items.vec(site.get("pos", [])))
+
+
+func _deliver_to_dest(world: SimWorld, job_id: int, job: Dictionary, record: Dictionary) -> void:
+	var items := world.store("items")
+	var item_id := int(job.get("item", 0))
+	if not items.has(item_id):
+		complete(world, job_id)
+		return
+	var site_id := int(job.get("target", 0))
+	var sites := world.store("sites")
+	var site_pos := CitizenSystem.settlement_pos(world)
+	var container := 0
+	if sites.has(site_id):
+		var site: Dictionary = sites[site_id]
+		site_pos = Items.vec(site.get("pos", []))
+		container = int(site.get("delivered", 0))
+	if container == 0 or not world.store("containers").has(container):
+		Items.move_to_ground(world, item_id, Items.vec(record.get("pos", [])))
+		complete(world, job_id)
+		return
+	if _flat_dist(Items.vec(record.get("pos", [])), site_pos) > REACH + _container_radius(world, container):
+		_walk_to(world, record, site_pos)
+		return
+	var def_id := str((items[item_id] as Dictionary).get("def", ""))
+	var need := int(ConstructionSystem.delivery_needs(world, site_id).get(def_id, 0))
+	if need > 0:
+		Items.move_to_container(world, item_id, container, need)
+	if items.has(item_id):
+		# Overflow spills where the citizen stands; hauling brings it back.
+		Items.move_to_ground(world, item_id, Items.vec(record.get("pos", [])))
+	complete(world, job_id)
+
+
+# --- build (construction work) ----------------------------------------------
+
+func _step_build(world: SimWorld, job_id: int, job: Dictionary, citizen_id: int, record: Dictionary) -> void:
+	match str(job.get("stage", "to_tool")):
+		"to_tool":
+			_build_to_tool(world, job_id, job, citizen_id, record)
+		"to_site":
+			_build_to_site(world, job_id, job, citizen_id, record)
+		"work":
+			_build_work(world, job_id, job, citizen_id, record)
+		"to_item":
+			_build_to_item(world, job_id, job, citizen_id, record)
+		"to_dest":
+			_build_to_dest(world, job_id, job, citizen_id, record)
+		_:
+			release(world, job_id, "bad_stage")
+
+
+func _build_to_tool(world: SimWorld, job_id: int, job: Dictionary, citizen_id: int, record: Dictionary) -> void:
+	var tool_kind := str(job.get("tool", ""))
+	if tool_kind != "":
+		var status := ensure_tool(world, citizen_id, tool_kind)
+		if status == "fetching":
+			return
+		if status == "none":
+			if _any_tool_exists(world, tool_kind):
+				return   # Busy; wait for it rather than working around it.
+			if not _bare_hands_ok(world, job):
+				release(world, job_id, "no_tool")
+				return
+	job["stage"] = "to_site"
+	_build_to_site(world, job_id, job, citizen_id, record)
+
+
+func _build_to_site(world: SimWorld, job_id: int, job: Dictionary, citizen_id: int, record: Dictionary) -> void:
+	var site_id := int(job.get("target", 0))
+	var site := _build_site(world, site_id)
+	if site.is_empty():
+		release(world, job_id, "target_invalid")
+		return
+	var site_pos := Items.vec(site.get("pos", []))
+	var reach := SITE_REACH + ConstructionSystem.site_radius(world, site_id)
+	if _flat_dist(Items.vec(record.get("pos", [])), site_pos) > reach:
+		_walk_to(world, record, site_pos)
+		return
+	job["stage"] = "work"
+	job["pos"] = Items.arr(site_pos)
+	_build_work(world, job_id, job, citizen_id, record)
+
+
+func _build_work(world: SimWorld, job_id: int, job: Dictionary, citizen_id: int, record: Dictionary) -> void:
+	var site_id := int(job.get("target", 0))
+	var site := _build_site(world, site_id)
+	if site.is_empty():
+		release(world, job_id, "target_invalid")
+		return
+	if int(site.get("stage", 0)) != int(job.get("index", 0)):
+		release(world, job_id, "stage_changed")
+		return
+	if not ConstructionSystem.site_needs(world, site_id).is_empty():
+		# The builder fetches the next batch themselves, so one worker carries
+		# the job through every stage instead of idling between them.
+		job["stage"] = "to_item"
+		_build_to_item(world, job_id, job, citizen_id, record)
+		return
+	var site_pos := Items.vec(site.get("pos", []))
+	var reach := SITE_REACH + ConstructionSystem.site_radius(world, site_id)
+	if _flat_dist(Items.vec(record.get("pos", [])), site_pos) > reach:
+		job["stage"] = "to_site"
+		return
+	var skill := str(job.get("skill", ""))
+	var tool_kind := str(job.get("tool", ""))
+	var rate := work_rate(world, citizen_id, skill, tool_kind, _bare_hands_ok(world, job),
+		ConstructionSystem.BARE_HANDS_POWER)
+	var step := rate * float(DT)
+	job["work"] = float(job.get("work", 0.0)) + step
+	add_wear(world, citizen_id, step / work_seconds_per_hour(world))
+	if float(job.get("work", 0.0)) < _work_needed(job):
+		return
+	if not ConstructionSystem.complete_stage(world, site_id, int(job.get("index", 0))):
+		release(world, job_id, "materials_gone")
+		return
+	if str(site.get("state", "")) == "complete":
+		complete(world, job_id)
+		return
+	_build_next_stage(world, job_id, job, site, site_id)
+
+
+## Carry the same build job into the next stage: new skill/tool/work, and a
+## fresh timeout so a long session is not cut off mid-building.
+func _build_next_stage(world: SimWorld, job_id: int, job: Dictionary, site: Dictionary, site_id: int) -> void:
+	var design := Defs.design(str(site.get("design", "")))
+	var stages: Array = design.get("stages", [])
+	var next := int(site.get("stage", 0))
+	if next < 0 or next >= stages.size():
+		complete(world, job_id)
+		return
+	var stage_def: Dictionary = stages[next]
+	var skill := str(stage_def.get("skill", ""))
+	var hours := float(stage_def.get("work_hours", 1.0))
+	var site_pos := Items.vec(site.get("pos", []))
+	var travel := _flat_dist(CitizenSystem.settlement_pos(world), site_pos)
+	job["index"] = next
+	job["skill"] = skill
+	job["tool"] = str(ConstructionSystem.TOOL_FOR_SKILL.get(skill, ""))
+	job["work"] = 0.0
+	job["work_needed"] = work_seconds(world, hours)
+	job["stage"] = "to_tool"
+	job["claimed_at"] = world.clock.tick
+	job["timeout"] = _timeout_for(world, travel + ConstructionSystem.JOB_TRAVEL_SLACK, hours + 12.0)
+
+
+## Fetch one batch of the site's missing materials. Build jobs call this from
+## "work" when the current stage is short, so the builder keeps the job.
+func _build_to_item(world: SimWorld, job_id: int, job: Dictionary, _citizen_id: int, record: Dictionary) -> void:
+	var site_id := int(job.get("target", 0))
+	var site := _build_site(world, site_id)
+	if site.is_empty():
+		release(world, job_id, "target_invalid")
+		return
+	var missing := ConstructionSystem.site_needs(world, site_id)
+	if missing.is_empty():
+		job["stage"] = "to_site"
+		_build_to_site(world, job_id, job, _citizen_id, record)
+		return
+	var ids: Array = missing.keys()
+	ids.sort()
+	var defs: Array = []
+	for key in ids:
+		defs.append(str(key))
+	var stack := WorkshopSystem._find_stockpiled(world, defs, Items.vec(record.get("pos", [])))
+	if stack == 0:
+		release(world, job_id, "no_materials")
+		return
+	var stack_pos := Items.slot_position(world, stack)
+	if _flat_dist(Items.vec(record.get("pos", [])), stack_pos) > REACH:
+		_walk_to(world, record, stack_pos)
+		return
+	var carry := int(record.get("carry", 0))
+	var def_id := str((world.store("items")[stack] as Dictionary).get("def", ""))
+	if carry == 0 or Items.room_for(world, carry, def_id) <= 0:
+		release(world, job_id, "hands_full")
+		return
+	var need := int(missing.get(def_id, 0))
+	var take := mini(need, Items.room_for(world, carry, def_id))
+	if Items.move_to_container(world, stack, carry, take) <= 0:
+		release(world, job_id, "pickup_failed")
+		return
+	Items.release(world, stack)
+	var carried := 0
+	for id in Items.stacks_in(world, carry):
+		if str((world.store("items")[id] as Dictionary).get("def", "")) == def_id:
+			carried = id
+	if carried == 0:
+		release(world, job_id, "pickup_failed")
+		return
+	Items.release(world, carried)
+	job["item"] = carried
+	job["def"] = def_id
+	job["stage"] = "to_dest"
+	job["pos"] = Items.arr(Items.slot_position(world, carried))
+	_walk_to(world, record, Items.vec(site.get("pos", [])))
+
+
+func _build_to_dest(world: SimWorld, job_id: int, job: Dictionary, citizen_id: int, record: Dictionary) -> void:
+	var items := world.store("items")
+	var item_id := int(job.get("item", 0))
+	if not items.has(item_id):
+		job["item"] = 0
+		job["stage"] = "to_site"
+		return
+	var site_id := int(job.get("target", 0))
+	var site := _build_site(world, site_id)
+	if site.is_empty():
+		Items.move_to_ground(world, item_id, Items.vec(record.get("pos", [])))
+		job["item"] = 0
+		release(world, job_id, "target_invalid")
+		return
+	var container := int(site.get("delivered", 0))
+	var site_pos := Items.vec(site.get("pos", []))
+	if container == 0 or not world.store("containers").has(container):
+		Items.move_to_ground(world, item_id, Items.vec(record.get("pos", [])))
+		job["item"] = 0
+		release(world, job_id, "target_invalid")
+		return
+	if _flat_dist(Items.vec(record.get("pos", [])), site_pos) > REACH + _container_radius(world, container):
+		_walk_to(world, record, site_pos)
+		return
+	var def_id := str((items[item_id] as Dictionary).get("def", ""))
+	var need := int(ConstructionSystem.site_needs(world, site_id).get(def_id, 0))
+	if need > 0:
+		Items.move_to_container(world, item_id, container, need)
+	if items.has(item_id):
+		Items.move_to_ground(world, item_id, Items.vec(record.get("pos", [])))
+	job["item"] = 0
+	job["def"] = ""
+	job["claimed_at"] = world.clock.tick
+	job["stage"] = "to_site"
+	_build_to_site(world, job_id, job, citizen_id, record)
+
+
+## The site a build job works on, or {} when it is gone or finished.
+static func _build_site(world: SimWorld, site_id: int) -> Dictionary:
+	var sites := world.store("sites")
+	if not sites.has(site_id):
+		return {}
+	var site: Dictionary = sites[site_id]
+	if str(site.get("state", "")) == "complete":
+		return {}
+	return site
+
+
+# --- repair (complete buildings worn below 60) ------------------------------
+
+func _step_repair(world: SimWorld, job_id: int, job: Dictionary, citizen_id: int, record: Dictionary) -> void:
+	match str(job.get("stage", "to_tool")):
+		"to_tool":
+			_repair_to_tool(world, job_id, job, citizen_id, record)
+		"to_site":
+			_repair_to_site(world, job_id, job, citizen_id, record)
+		"work":
+			_repair_work(world, job_id, job, citizen_id, record)
+		_:
+			release(world, job_id, "bad_stage")
+
+
+func _repair_to_tool(world: SimWorld, job_id: int, job: Dictionary, citizen_id: int, record: Dictionary) -> void:
+	var tool_kind := str(job.get("tool", ""))
+	if tool_kind != "":
+		var status := ensure_tool(world, citizen_id, tool_kind)
+		if status == "fetching":
+			return
+		if status == "none":
+			if _any_tool_exists(world, tool_kind):
+				return   # Busy; wait for it rather than working around it.
+			if not _bare_hands_ok(world, job):
+				release(world, job_id, "no_tool")
+				return
+	job["stage"] = "to_site"
+	_repair_to_site(world, job_id, job, citizen_id, record)
+
+
+func _repair_to_site(world: SimWorld, job_id: int, job: Dictionary, citizen_id: int, record: Dictionary) -> void:
+	var site_id := int(job.get("target", 0))
+	var site := _repair_site(world, site_id)
+	if site.is_empty():
+		release(world, job_id, "target_invalid")
+		return
+	var site_pos := Items.vec(site.get("pos", []))
+	var reach := SITE_REACH + ConstructionSystem.site_radius(world, site_id)
+	if _flat_dist(Items.vec(record.get("pos", [])), site_pos) > reach:
+		_walk_to(world, record, site_pos)
+		return
+	job["stage"] = "work"
+	job["pos"] = Items.arr(site_pos)
+	_repair_work(world, job_id, job, citizen_id, record)
+
+
+func _repair_work(world: SimWorld, job_id: int, job: Dictionary, citizen_id: int, record: Dictionary) -> void:
+	var site_id := int(job.get("target", 0))
+	var site := _repair_site(world, site_id)
+	if site.is_empty():
+		release(world, job_id, "target_invalid")
+		return
+	var site_pos := Items.vec(site.get("pos", []))
+	var reach := SITE_REACH + ConstructionSystem.site_radius(world, site_id)
+	if _flat_dist(Items.vec(record.get("pos", [])), site_pos) > reach:
+		job["stage"] = "to_site"
+		return
+	if not ConstructionSystem.repair_needs(world, site_id).is_empty():
+		# The materials were pulled away; let deliver jobs refill the site.
+		release(world, job_id, "materials_gone")
+		return
+	var skill := str(job.get("skill", ""))
+	var tool_kind := str(job.get("tool", ""))
+	var rate := work_rate(world, citizen_id, skill, tool_kind, _bare_hands_ok(world, job),
+		ConstructionSystem.BARE_HANDS_POWER)
+	var step := rate * float(DT)
+	job["work"] = float(job.get("work", 0.0)) + step
+	add_wear(world, citizen_id, step / work_seconds_per_hour(world))
+	if float(job.get("work", 0.0)) < _work_needed(job):
+		return
+	if not ConstructionSystem.finish_repair(world, site_id):
+		release(world, job_id, "materials_gone")
+		return
+	complete(world, job_id)
+
+
+## The complete, worn site a repair job works on, or {} when it needs no repair.
+static func _repair_site(world: SimWorld, site_id: int) -> Dictionary:
+	var sites := world.store("sites")
+	if not sites.has(site_id):
+		return {}
+	var site: Dictionary = sites[site_id]
+	if str(site.get("state", "")) != "complete":
+		return {}
+	if not ConstructionSystem.needs_repair(world, site_id):
+		return {}
+	return site
 
 
 # --- fell and quarry ---------------------------------------------------------
@@ -892,8 +1319,13 @@ static func _any_tool_exists(world: SimWorld, tool_kind: String) -> bool:
 
 
 ## Crude work allows bare hands, but only while no such tool exists at all.
+## Build stages allow it for masonry and digging (a pick), never for carpentry.
 static func _bare_hands_ok(world: SimWorld, job: Dictionary) -> bool:
 	var kind := str(job.get("kind", ""))
+	if kind == "build" or kind == "repair":
+		if str(job.get("tool", "")) != "pick":
+			return false
+		return not _any_tool_exists(world, "pick")
 	if kind != "fell" and kind != "quarry":
 		return false
 	return not _any_tool_exists(world, str(job.get("tool", "")))
@@ -977,10 +1409,35 @@ static func _fetch_tool(world: SimWorld, record: Dictionary, citizen_id: int, to
 	if slot == 0:
 		record["tool_fetch"] = 0
 		return false
+	if Items.room_for(world, slot, def_id) <= 0:
+		# A tool of another kind is in the hand: put it back in the store we
+		# are standing at before taking the new one.
+		_stow_slot_tool(world, record, def_id, pos)
+	if Items.room_for(world, slot, def_id) <= 0:
+		Items.release(world, fetch)
+		record["tool_fetch"] = 0
+		return false
 	Items.move_to_container(world, fetch, slot)
 	Items.release(world, fetch)
 	record["tool_fetch"] = 0
 	return false
+
+
+## Move a held tool that is not keep_def into the stockpile under at_pos.
+static func _stow_slot_tool(world: SimWorld, record: Dictionary, keep_def: String, at_pos: Vector3) -> void:
+	var slot := int(record.get("tool_slot", 0))
+	if slot == 0:
+		return
+	var container := Items.stockpile_at(world, at_pos)
+	if container == 0:
+		return
+	var items := world.store("items")
+	for item_id in Items.stacks_in(world, slot):
+		var def_id := str((items[item_id] as Dictionary).get("def", ""))
+		if def_id == keep_def:
+			continue
+		if Items.move_to_container(world, item_id, container) > 0:
+			return
 
 
 static func _nearest_stockpiled_tool(world: SimWorld, record: Dictionary, tool_kind: String) -> int:

@@ -176,6 +176,14 @@ func _ready() -> void:
 	fwd = fwd.normalized()
 
 	await tap_action("stake")
+	var stake_tool = Game.player.get_node_or_null("Stake")
+	if stake_tool != null:
+		stake_tool.choose("stockpile")
+		await f(2)
+		var stake_reason: String = stake_tool.confirm()
+		if stake_reason != "":
+			print("T WARN m1 stockpile stake rejected: %s" % stake_reason)
+	await f(4)
 	check("m1_stockpile_staked", Items.stockpiles(Sim.world).size() >= 1, "stockpiles=%d" % Items.stockpiles(Sim.world).size())
 
 	var stake_ids := Items.stockpiles(Sim.world)
@@ -307,6 +315,63 @@ func _ready() -> void:
 	await f(30)
 	shot("forestry.png")
 
+	# --- M4 construction: stake a lean-to with the tool, citizens build it ---
+	var camp := CitizenSystem.settlement_pos(Sim.world)
+	var camp_store := camp
+	var best_store := INF
+	var containers: Dictionary = Sim.world.store("containers")
+	for container_id in Items.stockpiles(Sim.world):
+		var container: Dictionary = containers[container_id]
+		var at := Items.vec(container.get("pos", []))
+		var dist := at.distance_to(camp)
+		if dist < best_store:
+			best_store = dist
+			camp_store = at
+	Game.grant_stockpiled({"wood": 120, "stone": 60}, camp_store)
+	# The frame still wants logs; the tree felled above left them on the ground,
+	# which the citizens will haul over while they build.
+	var m4_stand := camp + Vector3(28.0, 0.0, 24.0)
+	m4_stand.y = Game.height_at(m4_stand.x, m4_stand.z) + 1.0
+	if Game.player.has_method("teleport"):
+		Game.player.teleport(m4_stand)
+	else:
+		Game.player.global_position = m4_stand
+	await f(30)
+
+	var st = Game.player.get_node("Stake")
+	st.open_picker()
+	st.choose("lean_to")
+	await f(5)
+	check("m4_ghost_shown", st.is_placing(), "placing=%s ghost=%s" % [str(st.is_placing()), str(st.ghost_position)])
+	var m4_reason: String = st.confirm()
+	check(
+		"m4_staked_via_tool",
+		m4_reason == "" and ConstructionSystem.sites_of(Sim.world, "lean_to").size() >= 1,
+		"reason=%s sites=%d" % [m4_reason, ConstructionSystem.sites_of(Sim.world, "lean_to").size()]
+	)
+	for _m4 in 60:
+		Sim.step(270)
+		await get_tree().process_frame
+	check(
+		"m4_built_by_citizens",
+		ConstructionSystem.sites_of(Sim.world, "lean_to", "complete").size() >= 1,
+		"sites=%s" % str(ConstructionSystem.sites_of(Sim.world, "lean_to"))
+	)
+	var bv = main.get_node_or_null("Buildings")
+	check(
+		"m4_building_visible",
+		bv != null and bv.complete_count() >= 2,
+		"view=%s complete=%d" % [str(bv != null), bv.complete_count() if bv != null else -1]
+	)
+	var lean_pos := Game.design_position("lean_to")
+	var lean_view := lean_pos + Vector3(6.0, 1.5, 6.0)
+	if Game.player.has_method("teleport"):
+		Game.player.teleport(lean_view)
+	else:
+		Game.player.global_position = lean_view
+	await f(30)
+	shot("construction.png")
+
 	var stock_before := JSON.stringify(_stock_totals(Sim.world))
 
 	var saved_tick: int = Sim.world.clock.tick
@@ -353,6 +418,11 @@ func _ready() -> void:
 		"m3_stump_persists",
 		continued_state == "stump",
 		"tree=%d state=%s" % [m3_tree, continued_state]
+	)
+	check(
+		"m4_buildings_persist",
+		ConstructionSystem.sites_of(Sim.world, "lean_to", "complete").size() >= 1,
+		"sites=%s" % str(ConstructionSystem.sites_of(Sim.world, "lean_to"))
 	)
 	Sim.speed = 1.0
 	shot("continued.png")

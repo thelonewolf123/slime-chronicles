@@ -13,6 +13,8 @@ var peoples: Dictionary = {}
 var citizens: Dictionary = {}
 var recipes: Dictionary = {}
 var workshops: Dictionary = {}
+var designs: Dictionary = {}
+var design_aliases: Dictionary = {}
 var errors: Array[String] = []
 
 
@@ -37,6 +39,8 @@ func load_all() -> void:
 	citizens = {}
 	recipes = {}
 	workshops = {}
+	designs = {}
+	design_aliases = {}
 
 	var manifest: Dictionary = _read("manifest")
 	version = int(manifest.get("defs_version", 0))
@@ -61,6 +65,9 @@ func load_all() -> void:
 			"recipes":
 				recipes = data.get("recipes", {})
 				workshops = data.get("workshops", {})
+			"designs":
+				designs = data.get("designs", {})
+				design_aliases = data.get("aliases", {})
 	_check()
 	for e in errors:
 		push_error(e)
@@ -110,6 +117,20 @@ func skill(id: String) -> Dictionary: return skills.get(id, {})
 
 
 func need(id: String) -> Dictionary: return needs.get(id, {})
+
+
+## The canonical design id after following aliases ("sawmill" -> "sawpit").
+func design_id(id: String) -> String:
+	var key := id
+	var guard := 0
+	while design_aliases.has(key) and guard < 16:
+		key = str(design_aliases[key])
+		guard += 1
+	return key
+
+
+## A design definition by id or alias, or {} when unknown.
+func design(id: String) -> Dictionary: return designs.get(design_id(id), {})
 
 
 func tune(key: String, fallback: Variant = null) -> Variant: return tuning.get(key, fallback)

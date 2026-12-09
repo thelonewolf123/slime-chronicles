@@ -15,3 +15,4 @@ Measured by `godot/tools/test_live.gd` (windowed, real renderer, 600 frames afte
 | 2026-12-09 | reboot/main, M3 | Apple M1 Pro, GL Compatibility (Metal) | 1280×720 | 31.6–32.9 | 39.8–42.0 | 85–116 | 2,005 | 14,385 | 248 MB |
 
 **M3 note:** the simulation adopts every tree and rock within 60 m of the camp and renders them itself. The first per-node version cost about 4,800 draw calls; batching by model with MultiMesh brought that to about 2,000.
+| 2026-12-09 | reboot/main, M4 | Apple M1 Pro, GL Compatibility (Metal) | 1280×720 | 37.1 | 33.1 | 69 | 2,154 | 14,429 | 249 MB |

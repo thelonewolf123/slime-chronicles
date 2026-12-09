@@ -146,3 +146,30 @@ Spec: `docs/specs/m3-work-logistics.md`.
 - The camp sawpit is placed by a temporary command until M4 construction.
 - The Germ can't fell or quarry itself yet (M7 abilities).
 - Frame rate is still ≈32 FPS on the M1 Pro (see baseline); the M10 optimisation pass is planned.
+
+---
+
+## 2026-12-09: M4 Construction complete
+
+Spec: `docs/specs/m4-construction.md`.
+
+### Built
+- `defs-src/designs.mjs`: slice designs (hearth, lean-to, longhouse with 5 stages, storage shed, drying rack, sawpit), each with staged materials, work-hours, skill, provides and decay. The 8 legacy story buildings are converted to two-stage designs (Frame/Finish) with their legacy plots; `sawmill` is an alias of `sawpit`. Thatch is replaced by planks until M5 provides a source.
+- `ConstructionSystem`: `stake_site` (validates known design, footprint overlap and walkability), `cancel_site` (spills delivered materials), and `place_complete` (system-only: founding and save migration). Deliver and build jobs per stage, completion effects (beds, storage stockpile, workshop, hearth), decay → repair jobs, and below 20 condition the building's functions are suspended. Citizens sleep in free beds (25% faster rest). The Germ can deliver by dropping materials inside a footprint.
+- **The legacy `kingdom.gd` (913 lines) and its plot system are deleted.** Its procedural building art moved unchanged to the view-only `LegacyBuildingArt`. Removed with it: instant purchasing, the timed "production" of wood, stone, food and essence (fake counters), and the decorative population. The legacy story's build quests now complete through real construction (`Events.building_built` is re-emitted from the sim). Old saves' `built` lists become completed buildings at their plots once.
+- Views and tools: `BuildingWorldView` (stage models, a scaffold for legacy designs, progress and needs labels, repair hint, collision). `StakeTool` (B): a picker of known designs plus Stockpile, a translucent ghost that turns red where the sim would refuse, R to rotate, confirm or cancel.
+- Assets: a frontier building kit with 15 stage and final models (longhouse ×5, lean-to ×2, hearth ×2 with emissive embers, storage shed ×3, drying rack ×2, sawpit pit stage, scaffold).
+
+### Tests actually run
+- `test_construction` 12/12: the camp sawpit is a building; stake validation; the longhouse rises through 5 stages consuming exactly its materials; the storage shed creates a stockpile; the player delivers; a **new orphaned-delivery regression** (confirmed to fail without the fix); cancel spills; citizens sleep in the longhouse; decay → repair; suspension below 20; determinism; save continuity.
+- `test_story` (32 legacy quests) completes again, **now through real construction**: every build quest stakes the design, materials are delivered, and citizens build it.
+- `test_live` windowed: lean-to staked through the StakeTool, built by citizens, visible, persists across Continue. Full suite 20/20.
+
+### Bugs found and fixed
+- **An orphaned deliver job blocked a site forever:** its berry stack was eaten after the job was posted, so the job could never be claimed, and no new one was posted while it existed. `JobSystem` now drops open jobs whose item vanished or was reserved elsewhere. Found by adding diagnostics to the story test.
+- `test_story` had a parse error that made Godot hang (it never quits). `run_tests.sh` now has a per-test watchdog (`TEST_TIMEOUT`, default 600 s).
+- Another OpenCode session stalled at the timeout and was stopped with `opencode session delete`.
+
+### Known gaps
+- Designs are all "known from the start"; M6 adds knowledge gating.
+- Food has no production until M5, so in long fast-forwards citizens can starve and leave (correct behaviour; seen in the story diagnostics before the fix).

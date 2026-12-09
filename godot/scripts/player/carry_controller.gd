@@ -5,8 +5,6 @@ extends Node
 
 const PICKUP_RANGE := 2.5
 const DROP_DISTANCE := 1.2
-const STAKE_DISTANCE := 3.5
-const STAKE_RADIUS := 3.0
 const MARK_RANGE := 4.0
 
 
@@ -20,8 +18,8 @@ func _physics_process(_delta: float) -> void:
 		_pickup()
 	elif Input.is_action_just_pressed("drop"):
 		_drop()
-	elif Input.is_action_just_pressed("stake"):
-		_stake()
+	# "stake" (B) belongs to StakeTool now: it opens the build picker and runs
+	# placement. See scripts/player/stake_tool.gd.
 	elif Input.is_action_just_pressed("mark"):
 		_mark()
 
@@ -93,15 +91,6 @@ func _drop() -> void:
 	else:
 		stored = Items.stockpile_at(Sim.world, drop_pos) != 0
 	Events.toast.emit(("Stored %s" if stored else "Dropped %s") % name)
-
-
-func _stake() -> void:
-	var stake_pos := _player_pos() + _forward() * STAKE_DISTANCE
-	var reason := Sim.execute(SimCommand.new("stake_stockpile", {"pos": Items.arr(stake_pos), "radius": STAKE_RADIUS}, -1))
-	if reason != "":
-		Events.toast.emit(reason.capitalize())
-	else:
-		Events.toast.emit("Stockpile staked")
 
 
 ## Toggle the mark on the nearest standing tree or stone outcrop within reach,

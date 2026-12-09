@@ -1,0 +1,590 @@
+{
+  "designs": {
+    "hearth": {
+      "name": "Hearth",
+      "footprint": [
+        2,
+        2
+      ],
+      "known": "start",
+      "stages": [
+        {
+          "name": "Ring of stones",
+          "materials": {
+            "stone": 8
+          },
+          "work_hours": 1,
+          "skill": "masonry"
+        },
+        {
+          "name": "Firebed",
+          "materials": {
+            "firewood": 6
+          },
+          "work_hours": 0.5,
+          "skill": "masonry"
+        }
+      ],
+      "provides": {
+        "hearth": true
+      },
+      "decay_per_day": 0.5,
+      "model_stages": [
+        "hearth_s0",
+        "hearth_s0",
+        "hearth"
+      ]
+    },
+    "lean_to": {
+      "name": "Lean-to",
+      "footprint": [
+        4,
+        3
+      ],
+      "known": "start",
+      "stages": [
+        {
+          "name": "Frame",
+          "materials": {
+            "log": 2
+          },
+          "work_hours": 1.5,
+          "skill": "carpentry"
+        },
+        {
+          "name": "Roof",
+          "materials": {
+            "plank": 8
+          },
+          "work_hours": 1.5,
+          "skill": "carpentry"
+        }
+      ],
+      "provides": {
+        "beds": 2
+      },
+      "decay_per_day": 1,
+      "model_stages": [
+        "lean_to_s0",
+        "lean_to_s0",
+        "lean_to"
+      ]
+    },
+    "longhouse": {
+      "name": "Longhouse",
+      "footprint": [
+        9,
+        6
+      ],
+      "known": "start",
+      "stages": [
+        {
+          "name": "Footings",
+          "materials": {
+            "stone": 10
+          },
+          "work_hours": 3,
+          "skill": "masonry"
+        },
+        {
+          "name": "Frame",
+          "materials": {
+            "log": 6
+          },
+          "work_hours": 4,
+          "skill": "carpentry"
+        },
+        {
+          "name": "Walls",
+          "materials": {
+            "plank": 24
+          },
+          "work_hours": 5,
+          "skill": "carpentry"
+        },
+        {
+          "name": "Roof frame",
+          "materials": {
+            "plank": 12
+          },
+          "work_hours": 3,
+          "skill": "carpentry"
+        },
+        {
+          "name": "Thatch",
+          "materials": {
+            "plank": 10
+          },
+          "work_hours": 3,
+          "skill": "carpentry"
+        }
+      ],
+      "provides": {
+        "beds": 8
+      },
+      "decay_per_day": 0.8,
+      "model_stages": [
+        "longhouse_s0",
+        "longhouse_s1",
+        "longhouse_s2",
+        "longhouse_s3",
+        "longhouse_s3",
+        "longhouse"
+      ]
+    },
+    "storage_shed": {
+      "name": "Storage Shed",
+      "footprint": [
+        5,
+        4
+      ],
+      "known": "start",
+      "stages": [
+        {
+          "name": "Floor",
+          "materials": {
+            "plank": 10
+          },
+          "work_hours": 2,
+          "skill": "carpentry"
+        },
+        {
+          "name": "Walls",
+          "materials": {
+            "plank": 14
+          },
+          "work_hours": 2.5,
+          "skill": "carpentry"
+        },
+        {
+          "name": "Roof",
+          "materials": {
+            "plank": 8
+          },
+          "work_hours": 2,
+          "skill": "carpentry"
+        }
+      ],
+      "provides": {
+        "storage_stacks": 30
+      },
+      "decay_per_day": 0.6,
+      "model_stages": [
+        "storage_shed_s0",
+        "storage_shed_s0",
+        "storage_shed_s1",
+        "storage_shed"
+      ]
+    },
+    "drying_rack": {
+      "name": "Drying Rack",
+      "footprint": [
+        3,
+        2
+      ],
+      "known": "start",
+      "stages": [
+        {
+          "name": "Posts",
+          "materials": {
+            "log": 2
+          },
+          "work_hours": 1,
+          "skill": "carpentry"
+        },
+        {
+          "name": "Rails",
+          "materials": {
+            "plank": 4
+          },
+          "work_hours": 0.5,
+          "skill": "carpentry"
+        }
+      ],
+      "provides": {
+        "drying": true
+      },
+      "decay_per_day": 1,
+      "model_stages": [
+        "drying_rack_s0",
+        "drying_rack_s0",
+        "drying_rack"
+      ]
+    },
+    "sawpit": {
+      "name": "Sawpit",
+      "footprint": [
+        5,
+        4
+      ],
+      "known": "start",
+      "stages": [
+        {
+          "name": "Pit",
+          "materials": {
+            "stone": 4
+          },
+          "work_hours": 2,
+          "skill": "digging"
+        },
+        {
+          "name": "Trestles",
+          "materials": {
+            "log": 2,
+            "plank": 4
+          },
+          "work_hours": 2,
+          "skill": "carpentry"
+        }
+      ],
+      "provides": {
+        "workshop": "sawpit"
+      },
+      "decay_per_day": 0.5,
+      "model_stages": [
+        "sawpit_s0",
+        "sawpit_s0",
+        "sawpit"
+      ]
+    },
+    "lodge": {
+      "name": "Burrow Lodge",
+      "footprint": [
+        8,
+        6
+      ],
+      "known": "start",
+      "stages": [
+        {
+          "name": "Frame",
+          "materials": {
+            "plank": 12
+          },
+          "work_hours": 1.2,
+          "skill": "carpentry"
+        },
+        {
+          "name": "Finish",
+          "materials": {
+            "plank": 8
+          },
+          "work_hours": 1,
+          "skill": "carpentry"
+        }
+      ],
+      "provides": {},
+      "decay_per_day": 0,
+      "model_stages": [
+        "scaffold",
+        "scaffold",
+        "legacy_house"
+      ],
+      "legacy": {
+        "plot": [
+          -14,
+          8
+        ],
+        "style": "house"
+      }
+    },
+    "quarry": {
+      "name": "Quarry",
+      "footprint": [
+        7,
+        7
+      ],
+      "known": "start",
+      "stages": [
+        {
+          "name": "Frame",
+          "materials": {
+            "plank": 12
+          },
+          "work_hours": 1.2,
+          "skill": "carpentry"
+        },
+        {
+          "name": "Finish",
+          "materials": {
+            "plank": 8
+          },
+          "work_hours": 1,
+          "skill": "carpentry"
+        }
+      ],
+      "provides": {},
+      "decay_per_day": 0,
+      "model_stages": [
+        "scaffold",
+        "scaffold",
+        "legacy_quarry"
+      ],
+      "legacy": {
+        "plot": [
+          18,
+          -12
+        ],
+        "style": "quarry"
+      }
+    },
+    "garden": {
+      "name": "Moss Gardens",
+      "footprint": [
+        9,
+        7
+      ],
+      "known": "start",
+      "stages": [
+        {
+          "name": "Frame",
+          "materials": {
+            "plank": 6,
+            "stone": 3
+          },
+          "work_hours": 1,
+          "skill": "carpentry"
+        },
+        {
+          "name": "Finish",
+          "materials": {
+            "plank": 4,
+            "stone": 2
+          },
+          "work_hours": 1,
+          "skill": "carpentry"
+        }
+      ],
+      "provides": {},
+      "decay_per_day": 0,
+      "model_stages": [
+        "scaffold",
+        "scaffold",
+        "legacy_farm"
+      ],
+      "legacy": {
+        "plot": [
+          -16,
+          -10
+        ],
+        "style": "farm"
+      }
+    },
+    "cottages": {
+      "name": "Cottages",
+      "footprint": [
+        10,
+        6
+      ],
+      "known": "start",
+      "stages": [
+        {
+          "name": "Frame",
+          "materials": {
+            "plank": 18,
+            "stone": 9
+          },
+          "work_hours": 2.7,
+          "skill": "carpentry"
+        },
+        {
+          "name": "Finish",
+          "materials": {
+            "plank": 12,
+            "stone": 6
+          },
+          "work_hours": 1.8,
+          "skill": "carpentry"
+        }
+      ],
+      "provides": {},
+      "decay_per_day": 0,
+      "model_stages": [
+        "scaffold",
+        "scaffold",
+        "legacy_house"
+      ],
+      "legacy": {
+        "plot": [
+          -6,
+          20
+        ],
+        "style": "house"
+      }
+    },
+    "den": {
+      "name": "Pack Den",
+      "footprint": [
+        8,
+        8
+      ],
+      "known": "start",
+      "stages": [
+        {
+          "name": "Frame",
+          "materials": {
+            "plank": 12,
+            "stone": 12,
+            "berries": 9
+          },
+          "work_hours": 3.3,
+          "skill": "carpentry"
+        },
+        {
+          "name": "Finish",
+          "materials": {
+            "plank": 8,
+            "stone": 8,
+            "berries": 6
+          },
+          "work_hours": 2.2,
+          "skill": "carpentry"
+        }
+      ],
+      "provides": {},
+      "decay_per_day": 0,
+      "model_stages": [
+        "scaffold",
+        "scaffold",
+        "legacy_den"
+      ],
+      "legacy": {
+        "plot": [
+          8,
+          24
+        ],
+        "style": "den"
+      }
+    },
+    "market": {
+      "name": "Market Square",
+      "footprint": [
+        12,
+        8
+      ],
+      "known": "start",
+      "stages": [
+        {
+          "name": "Frame",
+          "materials": {
+            "plank": 24,
+            "stone": 18,
+            "berries": 12
+          },
+          "work_hours": 5.4,
+          "skill": "carpentry"
+        },
+        {
+          "name": "Finish",
+          "materials": {
+            "plank": 16,
+            "stone": 12,
+            "berries": 8
+          },
+          "work_hours": 3.6,
+          "skill": "carpentry"
+        }
+      ],
+      "provides": {},
+      "decay_per_day": 0,
+      "model_stages": [
+        "scaffold",
+        "scaffold",
+        "legacy_market"
+      ],
+      "legacy": {
+        "plot": [
+          4,
+          -22
+        ],
+        "style": "market"
+      }
+    },
+    "watchtower": {
+      "name": "Watchtower",
+      "footprint": [
+        5,
+        5
+      ],
+      "known": "start",
+      "stages": [
+        {
+          "name": "Frame",
+          "materials": {
+            "plank": 21,
+            "stone": 24
+          },
+          "work_hours": 4.5,
+          "skill": "carpentry"
+        },
+        {
+          "name": "Finish",
+          "materials": {
+            "plank": 14,
+            "stone": 16
+          },
+          "work_hours": 3,
+          "skill": "carpentry"
+        }
+      ],
+      "provides": {},
+      "decay_per_day": 0,
+      "model_stages": [
+        "scaffold",
+        "scaffold",
+        "legacy_tower"
+      ],
+      "legacy": {
+        "plot": [
+          -24,
+          -24
+        ],
+        "style": "tower"
+      }
+    },
+    "sanctum": {
+      "name": "Well Sanctum",
+      "footprint": [
+        9,
+        9
+      ],
+      "known": "start",
+      "stages": [
+        {
+          "name": "Frame",
+          "materials": {
+            "stone": 36,
+            "marrow_shard": 18
+          },
+          "work_hours": 5.4,
+          "skill": "carpentry"
+        },
+        {
+          "name": "Finish",
+          "materials": {
+            "stone": 24,
+            "marrow_shard": 12
+          },
+          "work_hours": 3.6,
+          "skill": "carpentry"
+        }
+      ],
+      "provides": {},
+      "decay_per_day": 0,
+      "model_stages": [
+        "scaffold",
+        "scaffold",
+        "legacy_sanctum"
+      ],
+      "legacy": {
+        "plot": [
+          26,
+          26
+        ],
+        "style": "sanctum"
+      }
+    }
+  },
+  "aliases": {
+    "sawmill": "sawpit"
+  }
+}

@@ -693,8 +693,8 @@ func _on_died() -> void:
 func _respawn() -> void:
 	var pos := respawn_point
 	var built: Array = Game.state.get("built", [])
-	if built.has("hearth") and Game.kingdom != null:
-		pos = Game.kingdom.plot_position("hearth")
+	if built.has("hearth"):
+		pos = Game.design_position("hearth")
 	teleport(pos)
 	Game.state.hp = float(Game.state.get("hp_max", 100.0))
 	Game.state.mana = float(Game.state.get("mana_max", 60.0))

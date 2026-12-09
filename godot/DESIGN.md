@@ -9,7 +9,7 @@ Everything is built in code. There are no hand-made .tscn files except `scenes/m
 | `Inputs` | scripts/core/inputs.gd | Input actions; `Inputs.label(action)`, `Inputs.prompt(action, text)`, `Inputs.mode` |
 | `Events` | scripts/core/events.gd | Global signal bus (read it for every signal) |
 | `Data` | scripts/core/data.gd | Content from data/story/story.json: `Data.quests`, `Data.enemy(kind)`, `Data.npc(id)`, `Data.building(id)`, `Data.form(id)`, `Data.skill(id)`, `Data.places`, `Data.resolve_lines(lines)` |
-| `Game` | scripts/core/game.gd | Save state `Game.state` and helpers; refs `Game.player`, `Game.world`, `Game.nav`, `Game.story`, `Game.kingdom` |
+| `Game` | scripts/core/game.gd | Save state `Game.state` and helpers; refs `Game.player`, `Game.world`, `Game.nav`, `Game.story`; `Game.kingdom_centre()`, `Game.design_position(design)` |
 | `Audio` | scripts/core/audio.gd | SFX/music/voice (listens to Events.sfx and Events.dialogue_line_shown) |
 
 ## Physics layers
@@ -28,7 +28,8 @@ Everything is built in code. There are no hand-made .tscn files except `scenes/m
 - `Enemy` (scripts/enemy/enemy.gd): `configure(kind)`, `take_hit(amount, element, from)`, `hp`, `max_hp`, `state`, `is_boss`.
 - `Devourable` (scripts/core/devourable.gd): `kind`, `display_name`, `look`, `color`, `id`, `heal`, `mana`, `resources`.
 - `Story` (scripts/story/story.gd): quest runtime. `current() -> Dictionary`, `marker() -> Vector3` (Vector3.INF if none).
-- `Kingdom` (scripts/story/kingdom.gd): plots, buildings, production, citizens.
+- `BuildingWorldView` (scripts/view/building_world_view.gd): draws finished sites; legacy designs use `LegacyBuildingArt.build(style, w, d)`.
+- `LegacyBuildingArt` (scripts/view/legacy_building_art.gd): the old Kingdom's procedural building meshes, as static builders.
 - `HUD`, `DialogueUI`, `Menus` (scripts/ui/*).
 
 ## Content (data/story/story.json)

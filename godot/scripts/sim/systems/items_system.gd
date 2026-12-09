@@ -96,6 +96,14 @@ func _validate_drop(world: SimWorld, cmd: SimCommand) -> String:
 func _apply_drop(world: SimWorld, cmd: SimCommand) -> void:
 	var item_id := int(cmd.args.get("item", 0))
 	var pos := Items.vec(cmd.args.get("pos", []))
+	var items := world.store("items")
+	var site := ConstructionSystem.site_at(world, pos)
+	if site != 0 and items.has(item_id):
+		var def_id := str((items[item_id] as Dictionary).get("def", ""))
+		var want := int(ConstructionSystem.site_needs(world, site).get(def_id, 0))
+		var container := ConstructionSystem.site_container(world, site)
+		if want > 0 and container != 0:
+			Items.move_to_container(world, item_id, container, want)
 	var stockpile := Items.stockpile_at(world, pos)
 	if stockpile != 0:
 		Items.move_to_container(world, item_id, stockpile)

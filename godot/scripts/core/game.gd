@@ -11,7 +11,6 @@ var player: Node3D = null        ## set by the player on _ready
 var world = null                 ## the World node (terrain height queries)
 var nav = null                   ## Nav (pathfinding) — set by main
 var story = null                 ## Story (quest runtime) — set by main
-var kingdom = null               ## Kingdom (nation building) — set by main
 
 const LEGACY_ITEMS := {"wood": "plank", "stone": "stone", "food": "berries", "essence": "marrow_shard"}
 
@@ -22,6 +21,8 @@ func _ready() -> void:
 		if arg.begins_with("--save-root="):
 			use_save_root(arg.trim_prefix("--save-root="))
 	SimSetup.install()
+	if not Sim.sim_event.is_connected(_on_sim_event):
+		Sim.sim_event.connect(_on_sim_event)
 	reset()
 
 
@@ -173,6 +174,75 @@ func record_devour(kind: String, id := "") -> void:
 
 func height_at(x: float, z: float) -> float:
 	return world.height_at(x, z) if world else 0.0
+
+
+## The settlement's centre, from the story's kingdom place (legacy name).
+func kingdom_centre() -> Vector3:
+	if world == null:
+		return Vector3.ZERO
+	var place := "spawn"
+	if Data.raw.has("kingdom"):
+		var kingdom: Dictionary = Data.raw.get("kingdom", {})
+		place = String(kingdom.get("place", "spawn"))
+	return world.place_position(place)
+
+
+## Where a design is (or will be): its complete site, else any site, else the
+## legacy plot offset from the kingdom centre, else the centre itself.
+func design_position(design: String) -> Vector3:
+	var id := Defs.design_id(design)
+	if Sim.world != null:
+		var complete := ConstructionSystem.sites_of(Sim.world, id, "complete")
+		var any := complete if not complete.is_empty() else ConstructionSystem.sites_of(Sim.world, id)
+		if not any.is_empty():
+			var sites := Sim.world.store("sites")
+			if sites.has(any[0]):
+				return Items.vec((sites[any[0]] as Dictionary).get("pos", []))
+
+	var legacy: Dictionary = Defs.design(id).get("legacy", {})
+	var plot: Array = legacy.get("plot", [])
+	if plot.size() >= 2:
+		var centre := kingdom_centre()
+		var x := centre.x + float(plot[0])
+		var z := centre.z + float(plot[1])
+		return Vector3(x, height_at(x, z), z)
+	return kingdom_centre()
+
+
+## Old saves list buildings by id but have no sites. Place a complete site for
+## each one that is not already represented, at its legacy plot. Idempotent:
+## sites already present (complete or under construction) are left alone.
+func migrate_legacy_buildings() -> void:
+	if Sim.world == null:
+		return
+	for raw_id in state.get("built", []):
+		var id := String(raw_id)
+		if Defs.design(id).is_empty():
+			continue
+		var design := Defs.design_id(id)
+		if not ConstructionSystem.sites_of(Sim.world, design).is_empty():
+			continue
+		_cmd("place_complete", {
+			"design": design,
+			"pos": Items.arr(design_position(design)),
+			"rot": 0.0,
+		})
+	state.flags["buildings_migrated"] = true
+
+
+## Sim -> legacy bridge: a finished building becomes a legacy build event and a
+## state.built entry, so the story and old save shape keep working.
+func _on_sim_event(event: Dictionary) -> void:
+	if str(event.get("type", "")) != "building_built":
+		return
+	var design := Defs.design_id(str(event.get("design", "")))
+	if design.is_empty():
+		return
+	Events.building_built.emit(design)
+	var built: Array = state.get("built", [])
+	if not built.has(design):
+		built.append(design)
+
 
 
 func add_resources(res: Dictionary, at: Variant = null) -> void:

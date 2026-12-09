@@ -79,13 +79,91 @@ func _do(q: Dictionary) -> void:
 			for e in es: e.take_hit(99999.0, "physical", e.global_position)
 			await f(60)
 		"build":
-			var b = Data.building(q.target)
-			G.grant_stockpiled({"wood": 200, "stone": 200, "food": 200, "essence": 200}, G.player.global_position + Vector3(4, 0, 0))
-			await f(5)
-			p.teleport(main.kingdom.plot_position(q.target) + Vector3(0, 1, 2.5)); await f(20)
-			var best = null
-			for it in get_tree().get_nodes_in_group("interactables"):
-				if it.is_visible_in_tree() and it.enabled and it.global_position.distance_to(main.kingdom.plot_position(q.target)) < 4.0: best = it
-			if best: best.interact(p)
-			else: print("Q no plot interactable for ", q.target)
-			await f(90)
+			await _build_quest(str(q.target))
+			await f(10)
+
+
+## Satisfy a build quest through real construction: materials into the camp
+## stockpile, stake the design at its plot, then fast-forward the simulation.
+func _build_quest(target: String) -> void:
+	var design := Defs.design_id(target)
+	var camp: Vector3 = main.world.place_position("spawn") + Vector3(-12, 0, 8)
+	G.grant_stockpiled({"wood": 200, "stone": 200, "food": 200, "essence": 200}, camp)
+	await f(3)
+	var stockpile := Items.stockpile_at(Sim.world, camp)
+	if stockpile == 0:
+		stockpile = int(Sim.world.flags.get("settlement", {}).get("stockpile", 0))
+	_top_up(stockpile, design)
+	if not _stake(design, G.design_position(design)):
+		print("Q build could not stake ", design)
+		return
+
+	var done := [false]
+	var on_built := func(id: String) -> void:
+		if Defs.design_id(id) == design:
+			done[0] = true
+	E.building_built.connect(on_built)
+	var limit: int = 6 * int(Sim.world.clock.ticks_per_day)
+	var stepped := 0
+	while not done[0] and stepped < limit:
+		Sim.step(600)
+		stepped += 600
+		await get_tree().physics_frame
+	E.building_built.disconnect(on_built)
+	if not done[0]:
+		print("Q build timed out for ", design, " after ", stepped, " ticks")
+		for sid in ConstructionSystem.sites_of(Sim.world, design):
+			var site: Dictionary = Sim.world.store("sites")[sid]
+			print("Q   site ", sid, " state=", site.get("state"), " stage=", site.get("stage"), " work=", site.get("work"), " needs=", ConstructionSystem.site_needs(Sim.world, sid))
+		var kinds := {}
+		for jid in Sim.world.store("jobs"):
+			var job: Dictionary = Sim.world.store("jobs")[jid]
+			var k := "%s/%s/%s" % [job.get("kind"), job.get("status"), job.get("stage", "")]
+			kinds[k] = int(kinds.get(k, 0)) + 1
+		print("Q   jobs ", kinds)
+		var acts := {}
+		for cid in CitizenSystem.present(Sim.world):
+			var a := str(Sim.world.store("citizens")[cid].get("activity"))
+			acts[a] = int(acts.get(a, 0)) + 1
+		print("Q   citizens ", acts, " stock=", Items.stockpile_totals(Sim.world))
+
+
+## Enough of each stage material in the stockpile for this design (plus slack).
+func _top_up(stockpile: int, design: String) -> void:
+	if stockpile == 0:
+		return
+	var need: Dictionary = {}
+	for stage in Defs.design(design).get("stages", []):
+		var materials: Dictionary = stage.get("materials", {})
+		for def_id in materials:
+			need[def_id] = int(need.get(def_id, 0)) + int(materials[def_id])
+	for def_id in need:
+		var want := int(need[def_id]) + 10
+		var have := Items.total_in(Sim.world, stockpile, String(def_id))
+		if have < want:
+			Sim.execute(SimCommand.new("spawn_in_container", {
+				"container": stockpile, "def": str(def_id), "count": want - have,
+			}, 0))
+
+
+## Stake at the preferred spot, falling back to nearby walkable ground when the
+## plot is blocked (the camp stockpile sits on the lodge's legacy plot).
+func _stake(design: String, at: Vector3) -> bool:
+	var candidates: Array[Vector3] = [at]
+	for radius in [3.0, 6.0, 9.0, 12.0]:
+		for i in 8:
+			var angle := TAU * float(i) / 8.0
+			candidates.append(at + Vector3(cos(angle) * radius, 0.0, sin(angle) * radius))
+	for spot in candidates:
+		var pos := Vector3(spot.x, main.world.height_at(spot.x, spot.z), spot.z)
+		var cmd := SimCommand.new("stake_site", {
+			"design": design, "pos": Items.arr(pos), "rot": 0.0,
+		}, -1)
+		var why := Sim.validate(cmd)
+		if why != "":
+			if spot == at:
+				print("Q stake rejected at plot for ", design, ": ", why)
+			continue
+		if Sim.execute(cmd) == "":
+			return true
+	return false

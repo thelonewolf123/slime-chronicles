@@ -112,8 +112,7 @@ func _begin(quest: Dictionary, resumed := false) -> void:
 			return
 
 	if str(quest.get("type", "")) == "build":
-		var built: Array = Game.state.get("built", [])
-		if built.has(str(quest.get("target", ""))):
+		if _has_built(str(quest.get("target", ""))):
 			_complete(quest)
 			return
 
@@ -456,9 +455,18 @@ func _on_building_built(building_id: String) -> void:
 		return
 	if str(quest.get("type", "")) != "build":
 		return
-	if str(quest.get("target", "")) != building_id:
+	if Defs.design_id(str(quest.get("target", ""))) != Defs.design_id(building_id):
 		return
 	_complete(quest)
+
+
+## True when the design (or an alias) already sits in state.built.
+func _has_built(design: String) -> bool:
+	var wanted := Defs.design_id(design)
+	for id in Game.state.get("built", []):
+		if Defs.design_id(String(id)) == wanted:
+			return true
+	return false
 
 
 # --- reach checks -----------------------------------------------------------
@@ -528,10 +536,7 @@ func marker() -> Vector3:
 			return Vector3.INF
 
 		"build":
-			var target := str(quest.get("target", ""))
-			if Game.kingdom != null and Game.kingdom.has_method("plot_position"):
-				return Game.kingdom.call("plot_position", target)
-			return Vector3.INF
+			return Game.design_position(str(quest.get("target", "")))
 
 	return Vector3.INF
 

@@ -13,7 +13,6 @@ var player: Player
 var hud: HUD
 var dialogue: DialogueUI
 var story: Story
-var kingdom: Kingdom
 var npcs: NPCDirector
 var spawner: Spawner
 
@@ -78,10 +77,6 @@ func _start(new_game: bool) -> void:
 	story.name = "Story"
 	add_child(story)
 
-	kingdom = Kingdom.new()
-	kingdom.name = "Kingdom"
-	add_child(kingdom)
-
 	player = Player.new()
 	player.name = "Player"
 	player.camera_rig = rig
@@ -94,6 +89,9 @@ func _start(new_game: bool) -> void:
 	var carry := CarryController.new()
 	carry.name = "Carry"
 	player.add_child(carry)
+	var stake := StakeTool.new()
+	stake.name = "Stake"
+	player.add_child(stake)
 	add_child(player)
 	rig.target = player
 
@@ -103,7 +101,8 @@ func _start(new_game: bool) -> void:
 		pos = Vector3(Game.state.position[0], Game.state.position[1] + 0.5, Game.state.position[2])
 	player.teleport(pos)
 	player.respawn_point = spawn
-	Game.found_settlement(kingdom.centre + Vector3(-12, 0, 8))
+	Game.found_settlement(Game.kingdom_centre() + Vector3(-12, 0, 8))
+	Game.migrate_legacy_buildings()
 	Game.migrate_legacy_resources(player.global_position + Vector3(3, 0, 0))
 
 	npcs = NPCDirector.new()
@@ -128,6 +127,10 @@ func _start(new_game: bool) -> void:
 	var workshops := WorkshopWorldView.new()
 	workshops.name = "Workshops"
 	add_child(workshops)
+
+	var buildings := BuildingWorldView.new()
+	buildings.name = "Buildings"
+	add_child(buildings)
 
 	hud = HUD.new()
 	add_child(hud)

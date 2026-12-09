@@ -78,7 +78,7 @@
 
 **Acceptance:** 🎮 mark trees, then watch citizens fell, haul, saw and stockpile planks with no further input. A distant stockpile visibly slows the chain (logistics matters). `test_jobs_hauling`, `test_forestry`, `test_timber_chain`.
 
-## M4: Construction · L
+## M4: Construction · L ✅ (2026-12-09)
 **Goal:** buildings rise through work.
 - `BlueprintDef` stages; `Site`; delivery requests; build jobs scaled by skill and tool; maintenance and decay → repair jobs.
 - **Stake** tool (ghost preview, only designs someone knows). The player can carry materials and work.

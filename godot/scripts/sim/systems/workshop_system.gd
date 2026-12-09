@@ -94,6 +94,8 @@ func _keep_workshops_supplied(world: SimWorld) -> void:
 	for key in keys:
 		var workshop_id := int(key)
 		var workshop: Dictionary = workshops[key]
+		if bool(workshop.get("suspended", false)):
+			continue
 		var recipe: Dictionary = Defs.recipes.get(str(workshop.get("recipe", "")), {})
 		if recipe.is_empty():
 			continue
@@ -204,7 +206,10 @@ static func _has_job(world: SimWorld, kind: String, target_id: int) -> bool:
 static func _has_sawpit(world: SimWorld) -> bool:
 	var workshops := world.store("workshops")
 	for key in workshops:
-		if str((workshops[key] as Dictionary).get("kind", "")) == "sawpit":
+		var workshop: Dictionary = workshops[key]
+		if bool(workshop.get("suspended", false)):
+			continue
+		if str(workshop.get("kind", "")) == "sawpit":
 			return true
 	return false
 
@@ -237,7 +242,10 @@ static func recipe_of(world: SimWorld, workshop_id: int) -> String:
 	var workshops := world.store("workshops")
 	if not workshops.has(workshop_id):
 		return ""
-	return str((workshops[workshop_id] as Dictionary).get("recipe", ""))
+	var workshop: Dictionary = workshops[workshop_id]
+	if bool(workshop.get("suspended", false)):
+		return ""
+	return str(workshop.get("recipe", ""))
 
 
 ## Remove the recipe inputs: from the workshop's input container, or from the

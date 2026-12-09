@@ -28,7 +28,7 @@ func _ready() -> void:
 		if not G.state.built.has(b): G.state.built.append(b)
 	G.state.forms = ["slime","warden","rootmaw","wolf"]; G.state.resources = {"wood": 84, "stone": 40, "food": 22, "essence": 9}
 	main.story.debug_jump("c4_ash")
-	main.kingdom.queue_free(); var k = Kingdom.new(); main.add_child(k); main.kingdom = k
+	G.migrate_legacy_buildings()
 	for i in 30: await get_tree().process_frame
 	while main.dialogue.is_open():
 		Input.action_press("advance"); await get_tree().process_frame; Input.action_release("advance")

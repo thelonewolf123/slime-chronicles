@@ -151,6 +151,166 @@
       "Iron"
     ]
   },
+  "hearth_s0": {
+    "path": "res://assets/models/buildings/hearth_s0.glb",
+    "category": "building",
+    "max_tris": 700,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "Stone"
+    ]
+  },
+  "hearth": {
+    "path": "res://assets/models/buildings/hearth.glb",
+    "category": "building",
+    "max_tris": 1000,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "Stone"
+    ]
+  },
+  "lean_to_s0": {
+    "path": "res://assets/models/buildings/lean_to_s0.glb",
+    "category": "building",
+    "max_tris": 700,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "Rope"
+    ]
+  },
+  "lean_to": {
+    "path": "res://assets/models/buildings/lean_to.glb",
+    "category": "building",
+    "max_tris": 900,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "Rope"
+    ]
+  },
+  "longhouse_s0": {
+    "path": "res://assets/models/buildings/longhouse_s0.glb",
+    "category": "building",
+    "max_tris": 900,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "Stone"
+    ]
+  },
+  "longhouse_s1": {
+    "path": "res://assets/models/buildings/longhouse_s1.glb",
+    "category": "building",
+    "max_tris": 1200,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "Stone"
+    ]
+  },
+  "longhouse_s2": {
+    "path": "res://assets/models/buildings/longhouse_s2.glb",
+    "category": "building",
+    "max_tris": 2400,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "Stone"
+    ]
+  },
+  "longhouse_s3": {
+    "path": "res://assets/models/buildings/longhouse_s3.glb",
+    "category": "building",
+    "max_tris": 2400,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "Stone"
+    ]
+  },
+  "longhouse": {
+    "path": "res://assets/models/buildings/longhouse.glb",
+    "category": "building",
+    "max_tris": 5000,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "Thatch"
+    ]
+  },
+  "storage_shed_s0": {
+    "path": "res://assets/models/buildings/storage_shed_s0.glb",
+    "category": "building",
+    "max_tris": 700,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "TimberDark"
+    ]
+  },
+  "storage_shed_s1": {
+    "path": "res://assets/models/buildings/storage_shed_s1.glb",
+    "category": "building",
+    "max_tris": 1200,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "TimberDark"
+    ]
+  },
+  "storage_shed": {
+    "path": "res://assets/models/buildings/storage_shed.glb",
+    "category": "building",
+    "max_tris": 2500,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "TimberDark"
+    ]
+  },
+  "drying_rack_s0": {
+    "path": "res://assets/models/buildings/drying_rack_s0.glb",
+    "category": "building",
+    "max_tris": 500,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "Rope"
+    ]
+  },
+  "drying_rack": {
+    "path": "res://assets/models/buildings/drying_rack.glb",
+    "category": "building",
+    "max_tris": 700,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "Cloth"
+    ]
+  },
+  "sawpit_s0": {
+    "path": "res://assets/models/buildings/sawpit_s0.glb",
+    "category": "building",
+    "max_tris": 600,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "Soil"
+    ]
+  },
+  "scaffold": {
+    "path": "res://assets/models/buildings/scaffold.glb",
+    "category": "building",
+    "max_tris": 400,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "Rope"
+    ]
+  },
   "goblin": {
     "path": "res://assets/models/characters/goblin.glb",
     "category": "creature",
