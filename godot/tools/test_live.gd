@@ -155,6 +155,10 @@ func _ready() -> void:
 
 	main.menus._start(true)
 	await f(30)
+	# A new game starts before the settlers arrive (Chapter III); the colony
+	# checks below need the camp, so found it now.
+	G.ensure_settlement(true)
+	await f(5)
 	check("sim_world_created", Sim.world != null and Sim.running, "world=%s running=%s" % [str(Sim.world != null), str(Sim.running)])
 
 	await measure_perf()

@@ -94,3 +94,11 @@ asset-src/sculta-out/citizen_<id>.{sculta,glb}   generated (the .sculta script i
 - `blender -b -P asset-src/citizens/citizen_<id>.py -- <out.glb> [preview.png]` rebuilds the Sculta GLB first when it is missing or older than the builder, then imports it (`lp.import_sculta`). It welds the near-duplicate vertices that boolean seams leave (bone heat fails without this) and bone-heats the skin. Clothes, hair, lips and nails copy weights from the nearest skin, with arm bones excluded for clothes. Eyes are rigid to `head`.
 - Gotchas in this Sculta build: lists are **not** accepted as meshes (chain `add()`); `loft()` resamples sections to `segs` (default 24, so pass `segs=128`); `load()` is disabled in the CLI sandbox; strict mode rejects voxel-scale self-intersections, so the builder runs `--no-strict` and checks watertight/manifold itself.
 - Budget: about 80k triangles per citizen (`defs-src/assets.mjs`), with Godot mesh LOD on import. Citizens render with `toon = false`.
+
+### 7.1 Other Sculta assets
+| Asset | Source | Output | Notes |
+|---|---|---|---|
+| Slime | `godot/asset-src/slime/slime.sculta` | `assets/models/slime/slime.glb` | Parts `body` and `core`. The body is deformed at runtime by `SlimeBody` (soft-body shader), so keep it smooth and evenly tessellated. |
+| Bell tower, well, fence | `godot/asset-src/village/*.sculta` | `assets/models/village/*.glb` | Emberfall set dressing, placed by `VILLAGES` in `story-src/story.mjs`. |
+
+Build any of them with `sculta eval --strict --json --scene --out <glb> <file>.sculta`, then `godot --headless --import`. Sculta comments start with `#`; `//` is a syntax error.

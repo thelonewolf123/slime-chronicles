@@ -354,6 +354,27 @@ func migrate_legacy_resources(pos: Vector3) -> void:
 	Events.toast.emit("Your stores now sit in a stockpile")
 
 
+## Where the camp is founded, relative to the kingdom centre.
+const SETTLEMENT_OFFSET := Vector3(-12, 0, 8)
+
+
+## True once the story has reached the point where settlers arrive
+## (story.json kingdom.founded_after). Before that the hollow is wilderness.
+func settlement_due() -> bool:
+	var kingdom: Dictionary = Data.raw.get("kingdom", {})
+	var after := str(kingdom.get("founded_after", ""))
+	if after.is_empty():
+		return true
+	var index := Data.quest_index(after)
+	return index < 0 or int(state.get("quest_index", 0)) > index
+
+
+## Found the camp if the story has reached it (or always, with force).
+func ensure_settlement(force := false) -> void:
+	if force or settlement_due():
+		found_settlement(kingdom_centre() + SETTLEMENT_OFFSET)
+
+
 ## Found the settlement once, at pos. A no-op when there is no world or one is
 ## already founded (e.g. while continuing a save).
 func found_settlement(pos: Vector3) -> void:

@@ -311,3 +311,28 @@ Asset modelling moves to **Sculta** (see `ASSET_PIPELINE.md` §7). The three cit
 - No finger bones: fingers follow the forearm.
 - The Wed robe stays a tube in the Sleep pose.
 - Faces share one sculpt (scaled per species). Lip and hairline edges are slightly jagged after decimation.
+
+---
+
+## 2026-12-09: Opening-chapter polish: Sage of Solitude, Emberfall, jelly slime, controller, voices
+
+Player report: odd colonists in the intro, Lyra's outro starting from across the map, Emberfall still grassland, a plain sphere for a slime, rough controller handling, and unnatural voices. The player also asked for Echo to become a sage skill, granted because the hero died a virgin at 32.
+
+### Fixed / built
+- **Colony timing:** the colony (citizens, camp stores, sawpit) used to be founded at Mossy Hollow on a new game. Now it is founded when the herders agree to come (`KINGDOM.founded_after: 'c3_refugees'`, `Game.ensure_settlement()`). The colony HUD panel is hidden until then.
+- **Outros wait for their speaker:** a quest whose outro is spoken by someone standing in the world (an NPC) now waits until the player is within 9 m of them. While it waits, the objective reads "Talk to Lyra" and the marker points at her. Further kills no longer start it early. A save taken while waiting resumes correctly.
+- **Emberfall:** added `VILLAGES` in story.mjs. The world clears props in a 44 m radius, flattens the core and lays brown soil with a ragged edge and trodden paths, so no grass grows there. The village has four longhouses, sheds, lean-tos, drying racks and a hearth with live fire, a Sculta bell tower and well, a split-rail fence with gates, and chimney smoke. Colony buildings now also paint soil and clear grass under their footprint (`World.paint_soil`, grass clear sources).
+- **Slime:** new Sculta model (`asset-src/slime/slime.sculta`) with a glowing core and `SlimeBody` soft-body physics. Fourteen spring nodes respond to acceleration, ground contact (flatten and bulge), landings, hits and shot recoil, plus idle breathing. A vertex shader deforms the surface and rebuilds the normals; the eyes ride the surface and blink. Uniform arrays did not update on the Compatibility renderer, so the shader uses constant node directions and 14 plain uniforms.
+- **Controller:** radial stick deadzone with a response curve, a turn boost at full tilt, slower pitch, light smoothing, RT to fire (hold to keep firing), LT to lock on, right-stick flick to switch targets, aim assist (13° cone, line of sight), camera auto-follow behind the direction of travel, and rumble on hits, landings and shots.
+- **Sage of Solitude:** replaces Echo in all 41 lines (the speaker is "Sage"). The opening now states Haru's age (32) and the "thirty untouched years make a wizard" joke. The Well and Ysolde beats were rewritten to fit a skill, and the epilogue gets a closing Sage line. "Great Sage", "Unique Skill" and the Notice/Answer speech tics were avoided under NAMING_BIBLE rule 4 (no borrowed terminology).
+- **Voices:** all 176 lines were regenerated.
+  - Before: loudness ranged from −12.6 to −24.9 LUFS across clips, Echo spoke at about 1.7 words/s, and clips started and ended hard on the speech.
+  - Now: each line's direction includes the line it answers, with a conversational-pace instruction. Loudness is normalized to −16 LUFS, with a 70 ms lead-in, a fade and a 0.22 s tail. The Sage has a subtle inner-voice room effect.
+
+### Tests
+- `tools/test_intro`: empty opening, Sage opening, Lyra's outro waits and plays on approach, Emberfall soil/level/cleared/buildings, colony founded after c3_refugees, soft-body slime, stick curve, triggers and hold-to-fire. Added to `run_tests.sh`.
+- `test_story` walks to a waiting outro's speaker; `test_live` founds the camp explicitly.
+
+### Known gaps
+- Emberfall's buildings reuse the colony models (longhouse, sheds); the village has no unique art yet.
+- Aim assist and camera follow are tuned by numbers, not yet by hands-on play with a pad.

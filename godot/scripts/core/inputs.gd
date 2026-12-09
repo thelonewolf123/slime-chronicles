@@ -4,6 +4,19 @@ extends Node
 ## gives the matching button label for any action (see label()).
 
 const DEADZONE := 0.2
+## Per-action deadzones. Sticks get a small one here and a proper radial
+## deadzone + response curve in code (move_vector / stick_look); triggers need
+## a firm half-pull so resting fingers don't fire.
+const ACTION_DEADZONE := {
+	"move_forward": 0.08, "move_back": 0.08, "move_left": 0.08, "move_right": 0.08,
+	"look_left": 0.05, "look_right": 0.05, "look_up": 0.05, "look_down": 0.05,
+	"attack": 0.45, "lock_on": 0.45,
+}
+const STICK_DEADZONE := 0.14     ## radial, rescaled so motion starts smoothly
+const LOOK_EXPONENT := 1.8       ## fine aim near centre, fast turns at the edge
+const LOOK_BOOST := 1.7          ## extra turn speed after holding full tilt
+const LOOK_BOOST_DELAY := 0.22
+const LOOK_PITCH_SCALE := 0.62   ## vertical look is slower than horizontal
 
 # action -> [keys..., mouse buttons as "mb:N", joypad buttons as "jb:N",
 #            joypad axes as "ja:AXIS:SIGN"]
@@ -18,11 +31,11 @@ const BINDINGS := {
 	"look_down": ["ja:3:1"],
 	"jump": [KEY_SPACE, "jb:0"],                 # A / Cross
 	"dash": [KEY_SHIFT, "jb:1"],                 # B / Circle
-	"attack": ["mb:1", KEY_J, "jb:2"],           # X / Square
+	"attack": ["mb:1", KEY_J, "jb:2", "ja:5:1"],  # X / Square, or RT / R2 (hold to keep firing)
 	"interact": [KEY_F, "jb:3"],                 # Y / Triangle
 	"skill": [KEY_E, "jb:10"],                  # RB / R1
 	"burst": [KEY_Q, "jb:9"],                   # LB / L1
-	"lock_on": ["mb:2", "jb:8"],                 # R3 (right stick click)
+	"lock_on": ["mb:2", "jb:8", "ja:4:1"],       # LT / L2 (or R3)
 	"form_cycle": [KEY_R, "jb:4"],               # View / Create
 	"menu": [KEY_ESCAPE, "jb:6"],                # Menu / Options
 	"journal": [KEY_TAB, KEY_K, "jb:11"],        # D-pad up
@@ -44,12 +57,12 @@ const LABELS := {
 		"form_cycle": "R", "menu": "Esc", "journal": "Tab", "advance": "Space",
 		"pickup": "G", "drop": "X", "stake": "B", "mark": "M", "lens": "L", "knowledge": "N"},
 	"xbox": {"move_forward": "L-Stick", "look": "R-Stick", "jump": "A", "dash": "B",
-		"attack": "X", "interact": "Y", "skill": "RB", "burst": "LB", "lock_on": "R3",
+		"attack": "RT", "interact": "Y", "skill": "RB", "burst": "LB", "lock_on": "LT",
 		"form_cycle": "View", "menu": "Menu", "journal": "D-Pad Up", "advance": "A",
 		"pickup": "D-Pad Down", "drop": "D-Pad Left", "stake": "D-Pad Right",
 		"mark": "D-Pad Up+", "lens": "L3", "knowledge": "N"},
 	"playstation": {"move_forward": "L-Stick", "look": "R-Stick", "jump": "✕", "dash": "○",
-		"attack": "□", "interact": "△", "skill": "R1", "burst": "L1", "lock_on": "R3",
+		"attack": "R2", "interact": "△", "skill": "R1", "burst": "L1", "lock_on": "L2",
 		"form_cycle": "Create", "menu": "Options", "journal": "D-Pad Up", "advance": "✕",
 		"pickup": "D-Pad Down", "drop": "D-Pad Left", "stake": "D-Pad Right",
 		"mark": "D-Pad Up+", "lens": "L3", "knowledge": "N"},
@@ -72,7 +85,7 @@ func _build() -> void:
 	for action in table:
 		if InputMap.has_action(action):
 			InputMap.erase_action(action)
-		InputMap.add_action(action, DEADZONE)
+		InputMap.add_action(action, float(ACTION_DEADZONE.get(action, DEADZONE)))
 		for b in table[action]:
 			InputMap.action_add_event(action, _event(b))
 
@@ -147,8 +160,59 @@ func prompt(action: String, text: String) -> String:
 
 
 ## Camera look input for this frame from the right stick (radians), already scaled.
+var _look_vel := Vector2.ZERO
+var _full_tilt := 0.0
+
+
 func stick_look(delta: float) -> Vector2:
-	var v := Input.get_vector("look_left", "look_right", "look_up", "look_down")
+	var raw := Vector2(
+		Input.get_action_raw_strength("look_right") - Input.get_action_raw_strength("look_left"),
+		Input.get_action_raw_strength("look_down") - Input.get_action_raw_strength("look_up"))
+	var v := shape_stick(raw, LOOK_EXPONENT)
 	if invert_y:
 		v.y = -v.y
-	return v * stick_sensitivity * delta
+	# Holding the stick at the edge ramps turn speed up (quick 180s) without
+	# making small corrections twitchy.
+	if raw.length() > 0.95:
+		_full_tilt += delta
+	else:
+		_full_tilt = 0.0
+	var boost := 1.0 + (LOOK_BOOST - 1.0) * clampf((_full_tilt - LOOK_BOOST_DELAY) / 0.35, 0.0, 1.0)
+	var want := Vector2(v.x * boost, v.y * LOOK_PITCH_SCALE) * stick_sensitivity
+	# Light smoothing: removes stick jitter, keeps the camera responsive.
+	_look_vel = _look_vel.lerp(want, 1.0 - exp(-20.0 * delta))
+	if want == Vector2.ZERO and _look_vel.length() < 0.02:
+		_look_vel = Vector2.ZERO
+	return _look_vel * delta
+
+
+## True while the right stick is being used to look.
+func is_looking() -> bool:
+	return _look_vel.length() > 0.05
+
+
+## Movement vector with a radial deadzone, rescaled so it starts at zero and
+## keeps analogue speed (walk on a light tilt, run on a full one).
+func move_vector() -> Vector2:
+	var raw := Vector2(
+		Input.get_action_raw_strength("move_right") - Input.get_action_raw_strength("move_left"),
+		Input.get_action_raw_strength("move_back") - Input.get_action_raw_strength("move_forward"))
+	if mode == "keyboard":
+		return raw.limit_length(1.0)
+	return shape_stick(raw, 1.25)
+
+
+static func shape_stick(raw: Vector2, exponent: float) -> Vector2:
+	var m := raw.length()
+	if m < STICK_DEADZONE:
+		return Vector2.ZERO
+	var t := clampf((m - STICK_DEADZONE) / (1.0 - STICK_DEADZONE), 0.0, 1.0)
+	return raw / m * pow(t, exponent)
+
+
+## Controller rumble (no-op on keyboard): weak/strong motor 0..1, seconds.
+func rumble(weak: float, strong: float, duration: float) -> void:
+	if mode != "gamepad":
+		return
+	for device in Input.get_connected_joypads():
+		Input.start_joy_vibration(device, weak, strong, duration)

@@ -18,7 +18,7 @@
 const C = 'res://assets/models/characters/'
 
 export const SPEAKERS = {
-  Echo: '#9fe8ff', Haru: '#5fd0ff', Lyra: '#ffc98a', 'Elder Bram': '#e3d2ff', Marta: '#ffb38a',
+  Sage: '#9fe8ff', Haru: '#5fd0ff', Lyra: '#ffc98a', 'Elder Bram': '#e3d2ff', Marta: '#ffb38a',
   Nettle: '#c8e6a0', Pell: '#ffe08a', Gloamfang: '#b9b0ff', Vesper: '#ff9f6e', Ysolde: '#fff0b8',
   'The Hollow King': '#e8c46a', Narrator: '#d8d8e0', 'Stone Warden': '#c9ccd2', Rootmaw: '#d99a4e',
 }
@@ -100,7 +100,30 @@ export const ROAMERS = [
 
 // --- the nation ------------------------------------------------------------------
 export const RESOURCES = { wood: 'Timber', stone: 'Stone', food: 'Food', essence: 'Essence' }
-export const KINGDOM = { name: 'Hollowhaven', place: 'spawn' }
+// Hand-built villages. The world clears props inside `clear`, flattens the
+// ground within `flatten` (blending out to `clear`) and lays bare brown soil to
+// a ragged edge around `soil`; `paths` are trodden-earth strips from the centre
+// [angle in degrees from +X towards +Z, length]. Buildings: [model, x, z,
+// yaw degrees, scale?] relative to the place. NPC routine spots stay open.
+const MD = 'res://assets/models/'
+export const VILLAGES = {
+  emberfall: { place: 'village', clear: 44, flatten: 34, soil: 36, smoke: [[-12, 11.6, -16], [3, 1.2, -3], [0, 5.4, -23], [-22, 5.4, 4]],
+    paths: [[200, 46], [270, 44], [90, 40], [345, 38]],
+    buildings: [
+      [MD + 'buildings/longhouse.glb', 0, -23, 0], [MD + 'buildings/longhouse.glb', -22, 4, 90],
+      [MD + 'buildings/longhouse.glb', 21, 17, -35], [MD + 'buildings/longhouse.glb', -15, 25, 20],
+      [MD + 'buildings/storage_shed.glb', 19, -15, -60], [MD + 'buildings/storage_shed.glb', -27, -10, 70],
+      [MD + 'buildings/lean_to.glb', 27, 3, -90], [MD + 'buildings/lean_to.glb', 6, 25, 180], [MD + 'buildings/lean_to.glb', -19, -22, 40],
+      [MD + 'buildings/hearth.glb', 3, -3, 15, 1.3], [MD + 'buildings/drying_rack.glb', 12, 9, 30], [MD + 'buildings/drying_rack.glb', -12, -7, -20],
+      [MD + 'village/bell_tower.glb', -12, -16, 10], [MD + 'village/well.glb', 3, 10, 0],
+    ],
+    // Split-rail fence around the edge with gaps where the paths leave.
+    fence: { radius: 33, model: MD + 'village/fence.glb', gaps: [200, 270, 90, 345] } },
+}
+
+// founded_after: the settlers (and the colony sim) arrive once this quest is done;
+// before that Mossy Hollow is empty wilderness, as the opening chapters describe.
+export const KINGDOM = { name: 'Hollowhaven', place: 'spawn', founded_after: 'c3_refugees' }
 // plot: offset from the kingdom centre. produce: resources per `every` seconds.
 export const BUILDINGS = {
   hearth: { name: 'The Hearthstone', plot: [0, 0], cost: {}, size: [5, 5], style: 'hearth', desc: 'The first fire of a new home. Monsters who share it are bound to you.' },
@@ -181,7 +204,10 @@ export const NPCS = {
 const ring = (cx, cz, n, r) => Array.from({ length: n }, (_, i) => [Math.round(cx + Math.cos((i / n) * 6.283 + 0.4) * r), Math.round(cz + Math.sin((i / n) * 6.283 + 0.4) * r)])
 
 // --- chapters ------------------------------------------------------------------------
-const E = (t) => ({ s: 'Echo', t })
+// The Sage of Solitude: a skill Haru was granted on dying a virgin at 32 (the
+// old joke says thirty untouched years make a wizard; he overshot). It speaks
+// in his head: analytical, deadpan, quietly fond of him.
+const E = (t) => ({ s: 'Sage', t })
 const H = (t) => ({ s: 'Haru', t })
 const N = (t) => ({ s: 'Narrator', t })
 const L = (t) => ({ s: 'Lyra', t })
@@ -196,38 +222,41 @@ export const CHAPTERS = [
         objective: 'Move with your new body',
         intro: [
           N("Haru Takeda's last shift ended at 2:14 a.m., with a delivery list half-finished and a truck horn that went on far too long."),
+          N('He was thirty-two. He had never been kissed, never been on a second date, and never once missed a delivery window.'),
           N('Then: cold. Wet. A hollow full of moss, and a sky he did not recognise.'),
-          E('Oh. You are awake. Good. I was beginning to think I had given this body to someone who would never use it.'),
+          E('Reincarnation complete. Age at previous death: thirty-two. Romantic history: none on record.'),
+          E('The old saying holds that thirty untouched years make a wizard. You kept going. Skill acquired: [Sage of Solitude].'),
           H('Who said that? Where am I? Why can\'t I feel my hands?'),
           E('You do not have hands. You have a membrane, a core, and roughly four litres of very determined water. You are a slime.'),
-          E('I am Echo. This body was mine, for a long time. I wore it thin. You arrived just as I was letting go, so I let go into you.'),
-          E('Try moving. Lean the way you want to go. Bodies like ours are mostly opinion.'),
+          E('And I am the Sage of Solitude. Every quiet evening you ever spent alone, condensed into a mind that lives in yours. I analyse. I advise. I judge very little.'),
+          H('So my loneliness turned into a superpower.'),
+          E('It turned into a very attentive roommate. Try moving. Lean the way you want to go. This body runs on intention.'),
         ],
         outro: [] },
       { id: 'c1_moss', title: 'Taste of a New World', type: 'devour', target: 'glowmoss', count: 4,
         objective: 'Devour glowmoss in the hollow (hold F)',
         pickups: [{ kind: 'glowmoss', spots: ring(0, 0, 6, 14) }],
         intro: [
-          E('See the moss that glows? It is full of mana. Get close and hold on to it. Let it in.'),
+          E('Analysis: the glowing moss is saturated with mana. Get close and hold on to it. Let it in.'),
           H('You want me to eat moss.'),
-          E('I want you to devour it. There is a difference. Eating ends in your stomach. Devouring ends in you.'),
+          E('Devour it. There is a difference. Eating ends in your stomach. Devouring ends in you. Also, you no longer have a stomach.'),
         ],
         outro: [
-          E('There. Feel that? Every thing you devour, you understand a little. Moss understands water. So, now, do you.'),
+          E('Absorption complete. Everything you devour, you understand a little. Moss understands water. So, now, do you.'),
           E('Water mana compressed. You can fire it now: [Aqua Bolt]. Press attack.'),
           H('I just shot water out of my face.'),
-          E('Out of your everything. You do not have a face either. The eyes are a courtesy.'),
+          E('Out of your everything. You do not have a face either. I render the eyes for your comfort.'),
         ],
         reward: { skills: ['water_bolt'] } },
       { id: 'c1_wolves', title: 'Teeth in the Meadow', type: 'kill', target: 'wolf', count: 3, at: 'meadow',
         objective: 'Something is howling in Boar Meadow. Go and see.',
         spawns: [{ enemy: 'wolf', at: 'meadow', offset: [0, 0], count: 3, spread: 6 }],
         intro: [
-          E('Listen. South of here. That is not wind.'),
+          E('Sound detected, south of here. Several canids, and they are excited. That is not wind.'),
           L('— get BACK, you mangy — somebody! Anybody!'),
-          E('A human. Cornered. Wolves do not usually hunt this close to the hollow. Something is pushing them.'),
+          E('And one human, cornered. Wolves do not usually hunt this close to the hollow. Something is pushing them.'),
           H('I am a puddle. What am I supposed to do?'),
-          E('You are a puddle that shoots. Go.'),
+          E('You are a puddle that shoots. Recommended action: go.'),
         ],
         outro: [
           L('...Did a slime just save my life?'),
@@ -250,18 +279,18 @@ export const CHAPTERS = [
       { id: 'c1_crystals', title: 'The Stilled Winds', type: 'devour', target: 'windcrystal', count: 3,
         objective: 'Devour the wind crystals along the Skyreach Trail',
         pickups: [{ kind: 'windcrystal', spots: [[10, -270], [-90, -300], [-170, -345]] }],
-        intro: [E('Three crystals, scattered up the trail. They hum. You will hear them before you see them.')],
+        intro: [E('Three crystals, scattered up the trail, all humming at the same pitch. You will hear them before you see them.')],
         outro: [
           E('Wind mana integrated: [Gale Step]. Dash on the wind, and hold jump in the air to glide.'),
           H('I can fly.'),
-          E('You can fall slowly and with confidence. Do not let it go to your membrane.'),
+          E('You can fall slowly and with confidence. Please do not let it go to your membrane.'),
         ],
         reward: { skills: ['gale_step'], mana_max: 20 } },
       { id: 'c1_shrine', title: 'The Warden of Skyreach', type: 'kill', target: 'stone_warden', count: 1, at: 'shrine',
         objective: 'Reach Skyreach Shrine and silence what guards it',
         spawns: [{ enemy: 'stone_warden', at: 'shrine', offset: [0, -6], count: 1, boss: true }],
         intro: [
-          E('The crystals were not scattered by accident. Something at the shrine pushed them out.'),
+          E('Inference: the crystals were not scattered by accident. Something at the shrine pushed them out.'),
           N('At the summit, a statue that is not a statue turns its head.'),
           { s: 'Stone Warden', t: 'The wind belongs to the crown. The crown says: no one passes.' },
           H('What crown? There\'s no king here.'),
@@ -269,7 +298,7 @@ export const CHAPTERS = [
         ],
         outro: [
           E('Its core is still warm. Devour it, and you will understand stone the way you understand water.'),
-          E('And something else. The Warden\'s shape is recorded in you now. Form unlocked: [Stone Warden]. Press form cycle to wear it.'),
+          E('Additionally, the Warden\'s shape is now on record. Form unlocked: [Stone Warden]. Press form cycle to wear it.'),
           E('Shapes cost essence. Wear one too long and it will throw you off. Choose when to be heavy.'),
           E('Earth mana surging: [Earthshatter]. Press burst.'),
         ],
@@ -311,15 +340,15 @@ export const CHAPTERS = [
         pickups: [{ kind: 'amberroot', spots: [[-210, 165], [-282, 169], [-218, 123]] }],
         intro: [E('Amberroot is bitter and stubborn. Rot cannot hold where it grows. Neither, it turns out, can doubt.')],
         outro: [
-          E('Fire mana analysed from the root\'s warmth: [Foxfire Burst]. Press skill.'),
+          E('Fire mana extracted from the root\'s warmth: [Foxfire Burst]. Press skill.'),
           M('You glow a little now. Orange. Suits you.'),
         ],
         reward: { skills: ['flame_burst'] } },
       { id: 'c2_grove', title: 'Hollow Grove', type: 'kill', target: 'rotling', count: 5, at: 'hollowGrove',
         objective: 'Burn back the rotlings in Hollow Grove',
         spawns: [{ enemy: 'rotling', at: 'hollowGrove', offset: [0, 0], count: 5, spread: 10 }],
-        intro: [E('Rotlings. They are not animals. They are the rot, walking. Fire, Haru. Lots of it.')],
-        outro: [E('They are coming from deeper in. Follow the purple.')] },
+        intro: [E('Rotlings. Not animals. The rot itself, walking. Recommendation: fire, Haru. Lots of it.')],
+        outro: [E('Their trail leads deeper in. Follow the purple.')] },
       { id: 'c2_rootmaw', title: 'Rootmaw', type: 'kill', target: 'rootmaw', count: 1, at: 'hollowGrove',
         objective: 'Destroy the heart of the rot',
         spawns: [{ enemy: 'rootmaw', at: 'hollowGrove', offset: [12, 10], count: 1, boss: true }],
@@ -329,8 +358,8 @@ export const CHAPTERS = [
           E('Somebody made this. Somebody fed it the hunger on purpose.'),
         ],
         outro: [
-          E('Its heart remembers being a grove-beast, before. Form unlocked: [Rootmaw]. It charges like a falling tree, and turns like one too.'),
-          E('And under the hunger, a mark. A crown, pressed into the root. The same crown the Warden served.'),
+          E('Its heart remembers being a grove-beast. Form unlocked: [Rootmaw]. It charges like a falling tree, and turns like one too.'),
+          E('And beneath the hunger, a mark. A crown, pressed into the root. The same crown the Warden served.'),
         ],
         reward: { form: 'rootmaw', hp_max: 25 } },
       { id: 'c2_report', title: 'Green Wood', type: 'talk', target: 'marta',
@@ -362,8 +391,8 @@ export const CHAPTERS = [
         objective: 'Light the old hearthstone in Mossy Hollow (press F at the glowing plot)',
         intro: [E('There is a stone in the hollow, older than Emberfall. People cooked on it once. Light it, and a place becomes a home.')],
         outro: [
-          E('Can you feel it? The hearth is bound to you. Anyone who shares its warmth is bound to you, too, if they choose to be.'),
-          E('Monsters especially. They feel that sort of thing. Build, and they will come.'),
+          E('The hearth is bound to you now. Anyone who shares its warmth is bound to you too, if they choose to be.'),
+          E('Monsters especially. They notice that sort of thing. Build, and they will come.'),
           { s: 'Nettle', t: 'Well. It is warm. I will grant it that.' },
           { s: 'Pell', t: 'Can we call it Hollowhaven? Please? I have been thinking about it the whole walk.' },
         ],
@@ -437,7 +466,7 @@ export const CHAPTERS = [
         intro: [{ s: 'Pell', t: 'Haru! It is snowing! Except it is grey. And warm. Come look!' }],
         outro: [
           { s: 'Pell', t: 'It tastes like a campfire. Do not tell Gran I tasted it.' },
-          E('Ash. From the east. Cinderfen is burning, and fens do not burn on their own.'),
+          E('Ash, carried from the east. Cinderfen is burning, and fens do not burn on their own.'),
         ] },
       { id: 'c4_fen', title: 'Cinderfen', type: 'kill', target: 'hollowed', count: 5, at: 'cinderfen',
         objective: 'Find the source of the ash in Cinderfen',
@@ -481,17 +510,17 @@ export const CHAPTERS = [
         outro: [L('The Watch is up. I can see the Well from here. It is glowing.')] },
       { id: 'c5_well', title: 'The Hollow Well', type: 'reach', at: 'wellspring', radius: 12,
         objective: 'Descend to the Hollow Well',
-        intro: [E('This is where I began, Haru. Before I was a slime, I was a drop in that well. I never told you.')],
+        intro: [E('This body\'s oldest memory begins here, Haru. Before it was a slime, it was a drop in that well. I only just found the record.')],
         outro: [
           N('Chains of black glass, wrapped around a figure made of patient light.'),
-          { s: 'Ysolde', t: 'You came. Echo said you would. Echo was always the hopeful one.' },
+          { s: 'Ysolde', t: 'You came. And you carry a voice inside you, a patient one, grown out of a lonely life. Lonely people make the best listeners.' },
           { s: 'Ysolde', t: 'These chains are the King\'s hunger, made solid. Nothing can break them. Something can devour them.' },
           { s: 'Ysolde', t: 'When I am free he wakes. I am sorry. That was always the price.' },
         ] },
       { id: 'c5_free', title: 'Drink the Dark', type: 'kill', target: 'hollowed', count: 6, at: 'wellspring',
         objective: 'Hold the Well while you devour the chains',
         spawns: [{ enemy: 'hollowed', at: 'wellspring', offset: [0, 0], count: 6, spread: 14 }],
-        intro: [E('The chains are calling his servants. Hold them off. I will do the devouring; you do the not-dying.')],
+        intro: [E('The chains are calling his servants. Hold them off. I will handle the devouring; you handle the not-dying.')],
         outro: [
           { s: 'Ysolde', t: 'Free. Light, it has been so long.' },
           { s: 'Ysolde', t: 'And now he comes.' },
@@ -515,7 +544,7 @@ export const CHAPTERS = [
         objective: 'Build the Well Sanctum, so Ysolde has a home',
         intro: [
           E('His crown is just a crown now. You could wear it. You could devour it and be him, a little.'),
-          E('Or you could put it in a box and never open the box. I would like that better.'),
+          E('Or you could put it in a box and never open the box. I would advise the box.'),
           { s: 'Ysolde', t: 'I have nowhere to go, slime. The Well was my prison and my home.' },
           H('Hollowhaven has room. It is sort of the point of it.'),
         ],
@@ -524,6 +553,7 @@ export const CHAPTERS = [
           N('Wolves sleep by the hearth. Herders argue in the market. Pell is up to nine hundred stones.'),
           E('You never did finish that delivery schedule, Haru.'),
           H('I think I finished a better one.'),
+          E('For the record: thirty-two years alone, and then a nation of friends within two springs. The old saying never mentioned that part.'),
           N('Thank you for playing Slime Chronicles.'),
         ],
         reward: { flag: 'game_complete' } },

@@ -34,6 +34,9 @@ func _ready() -> void:
 	var grass := Grass.new()
 	grass.name = "Grass"
 	world.add_child(grass)
+	var villages := VillageView.new()
+	villages.name = "Villages"
+	world.add_child(villages)
 	var settings: Dictionary = Game.state.get("settings", {})
 	grass.setup(world, Grass.count_for(float(settings.get("draw_distance", 700.0))))
 	nav = Nav.new()
@@ -101,7 +104,10 @@ func _start(new_game: bool) -> void:
 		pos = Vector3(Game.state.position[0], Game.state.position[1] + 0.5, Game.state.position[2])
 	player.teleport(pos)
 	player.respawn_point = spawn
-	Game.found_settlement(Game.kingdom_centre() + Vector3(-12, 0, 8))
+	# The colony (citizens, camp stores, sawpit) only exists once the story
+	# brings settlers; a save that already has one keeps it.
+	Game.ensure_settlement()
+	Events.quest_started.connect(func(_q: Dictionary) -> void: Game.ensure_settlement())
 	Game.migrate_legacy_buildings()
 	Game.migrate_legacy_resources(player.global_position + Vector3(3, 0, 0))
 

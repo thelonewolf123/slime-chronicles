@@ -6,6 +6,9 @@ extends Node
 const ENEMY_PATH := "res://scripts/enemy/enemy.gd"
 const DEVOURABLE_PATH := "res://scripts/core/devourable.gd"
 const CARD_TIME := 3.2
+## A quest's closing conversation with someone standing in the world only
+## starts once the player is this close to them (flat metres).
+const OUTRO_TALK_RANGE := 9.0
 
 var _queue: Array[Dictionary] = []
 var _active: Dictionary = {}
@@ -14,6 +17,10 @@ var _spawned: Array[Node] = []
 var _active_quest_id := ""
 var _completing_id := ""
 var _started := false
+## Quest whose objective is done but whose outro waits for the player to walk
+## up to the character who speaks it (see _complete).
+var _pending_outro: Dictionary = {}
+var _pending_npc := ""
 
 
 func _ready() -> void:
@@ -100,6 +107,8 @@ func _begin(quest: Dictionary, resumed := false) -> void:
 		return
 
 	_clear_spawned()
+	_pending_outro = {}
+	_pending_npc = ""
 	_active_quest_id = str(quest.get("id", ""))
 
 	if quest.has("skip_if"):
@@ -127,6 +136,14 @@ func _begin(quest: Dictionary, resumed := false) -> void:
 
 	Events.quest_started.emit(quest)
 
+	# A save taken while the outro was waiting: the objective is already met.
+	var kind := str(quest.get("type", ""))
+	if resumed and (kind == "kill" or kind == "devour") \
+			and int(Game.state.get("quest_progress", 0)) >= int(quest.get("count", 1)):
+		_ready_id = str(quest.get("id", ""))
+		_complete(quest)
+		return
+
 	_spawn_enemies(quest, false)
 	_spawn_pickups(quest)
 
@@ -149,12 +166,34 @@ func _after_intro(quest: Dictionary) -> void:
 			_complete(quest)
 
 
-func _complete(quest: Dictionary, skip_outro := false) -> void:
+func _complete(quest: Dictionary, skip_outro := false, speaker_reached := false) -> void:
 	if not _is_current(quest):
 		return
 	var quest_id := str(quest.get("id", ""))
 	if _completing_id == quest_id:
 		return
+	# Already done and waiting for the player to reach the speaker: extra
+	# kills/devours must not start the outro early.
+	if not _pending_outro.is_empty() and not speaker_reached:
+		return
+
+	# Somebody in the world speaks the outro (Lyra after the wolves, say):
+	# don't start the conversation from across the map. Point the player at
+	# them and play it once they are close.
+	if not skip_outro and not speaker_reached:
+		var npc_id := _outro_npc(quest)
+		var npc := _find_npc(npc_id) if npc_id != "" else null
+		if npc != null and not _player_within(npc.global_position, OUTRO_TALK_RANGE):
+			_pending_outro = quest
+			_pending_npc = npc_id
+			var waiting := quest.duplicate()
+			waiting["type"] = "talk"
+			waiting["target"] = npc_id
+			waiting["objective"] = "Talk to %s" % npc.display_name
+			Events.quest_started.emit(waiting)
+			return
+	_pending_outro = {}
+	_pending_npc = ""
 	_completing_id = quest_id
 
 	Events.quest_completed.emit(quest)
@@ -474,6 +513,9 @@ func _has_built(design: String) -> bool:
 func _physics_process(_delta: float) -> void:
 	if not _started:
 		return
+	if not _pending_outro.is_empty():
+		_tick_pending_outro()
+		return
 	var quest := current()
 	if quest.is_empty():
 		return
@@ -502,12 +544,55 @@ func _dialogue_open() -> bool:
 	return false
 
 
+## The first character in the quest's outro who is standing in the world (an
+## NPC), or "" when the outro is only narration and the inner voice.
+func _outro_npc(quest: Dictionary) -> String:
+	var names := {}
+	var npcs: Dictionary = Data.raw.get("npcs", {})
+	for id in npcs:
+		names[str((npcs[id] as Dictionary).get("name", id))] = str(id)
+	for line in Data.resolve_lines(quest.get("outro", [])):
+		var speaker := str((line as Dictionary).get("speaker", ""))
+		if names.has(speaker):
+			return str(names[speaker])
+	return ""
+
+
+func _player_within(at: Vector3, radius: float) -> bool:
+	if Game.player == null or not is_instance_valid(Game.player):
+		return true
+	var p := Game.player.global_position
+	return Vector2(p.x - at.x, p.z - at.z).length() <= radius
+
+
+func _tick_pending_outro() -> void:
+	if _pending_outro.is_empty() or _dialogue_open():
+		return
+	if not _is_current(_pending_outro):
+		_pending_outro = {}
+		_pending_npc = ""
+		return
+	var npc := _find_npc(_pending_npc)
+	if npc == null or _player_within(npc.global_position, OUTRO_TALK_RANGE):
+		var quest := _pending_outro
+		_complete(quest, false, true)
+
+
+## True while a finished quest waits for the player to reach its speaker.
+func outro_pending() -> bool:
+	return not _pending_outro.is_empty()
+
+
 # --- marker -----------------------------------------------------------------
 
 func marker() -> Vector3:
 	var quest := current()
 	if quest.is_empty():
 		return Vector3.INF
+	if not _pending_outro.is_empty():
+		var waiting := _find_npc(_pending_npc)
+		if waiting != null:
+			return waiting.global_position
 
 	match str(quest.get("type", "")):
 		"talk":

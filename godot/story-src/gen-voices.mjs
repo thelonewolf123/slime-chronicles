@@ -16,10 +16,27 @@ const outDir = path.join(godot, 'assets', 'voices')
 const cacheDir = path.join(godot, '..', '.voice-cache')
 const story = JSON.parse(await readFile(path.join(godot, 'data', 'story', 'story.json'), 'utf8'))
 
+// Every line keeps the line spoken just before it in the same scene, so the
+// delivery can react to it instead of reading each sentence cold.
 const lines = []
-for (const ch of story.chapters) for (const q of ch.quests) for (const l of [...(q.intro || []), ...(q.outro || [])]) lines.push(l)
+for (const ch of story.chapters) for (const q of ch.quests) for (const scene of [q.intro || [], q.outro || []])
+  scene.forEach((l, i) => lines.push({ ...l, prev: i > 0 ? scene[i - 1] : null }))
 for (const n of Object.values(story.npcs)) { lines.push(n.line); for (const a of n.appears) if (a.line) lines.push(a.line) }
 const unique = [...new Map(lines.map((l) => [`${l.s}|${l.t}`, l])).values()]
+
+// Shared direction: conversational, acted, at a natural speaking rate.
+const NATURAL = 'Perform it like a voice actor in a scene, talking to someone, not reading aloud. Natural conversational pace (around 150 words per minute), relaxed breathing, real pauses only where a person would pause, contractions and rhythm of everyday speech.'
+const direction = (l, cast) => {
+  let d = `${cast.instructions} ${NATURAL}`
+  if (l.prev) d += ` This line answers ${l.prev.s}, who just said: "${l.prev.t.replace(/[[\]]/g, '')}"`
+  return d
+}
+// The inner voices sit "inside the head": a little closer and roomier.
+const FX = { Sage: 'highpass=f=90,aecho=0.85:0.55:28|46:0.18|0.10', Narrator: 'highpass=f=70' }
+// Level every clip to the same loudness, add a breath of lead-in and a soft tail
+// so lines neither jump in volume nor start/stop on a hard edge.
+const post = (speaker) => [FX[speaker], 'adelay=70', 'loudnorm=I=-16:TP=-1.5:LRA=9', 'afade=t=in:d=0.03', 'apad=pad_dur=0.22']
+  .filter(Boolean).join(',')
 
 await rm(outDir, { recursive: true, force: true })
 await mkdir(outDir, { recursive: true })
@@ -28,9 +45,9 @@ let fresh = 0
 for (const [i, l] of unique.entries()) {
   const cast = CAST[l.s]
   if (!cast) throw new Error(`No voice for speaker "${l.s}"`)
-  const r = await speak(l.t.replace(/[[\]]/g, ''), { voice: cast.voice, instructions: cast.instructions }, cacheDir)
+  const r = await speak(l.t.replace(/[[\]]/g, ''), { voice: cast.voice, instructions: direction(l, cast) }, cacheDir)
   const name = path.basename(r.file).replace(/\.\w+$/, '.mp3')
-  await run('ffmpeg', ['-v', 'error', '-y', '-i', r.file, '-ac', '1', '-b:a', '56k', path.join(outDir, name)])
+  await run('ffmpeg', ['-v', 'error', '-y', '-i', r.file, '-af', post(l.s), '-ar', '24000', '-ac', '1', '-b:a', '64k', path.join(outDir, name)])
   manifest[`${l.s}|${l.t}`] = name
   if (!r.cached) fresh++
   console.log(`${String(i + 1).padStart(3)}/${unique.length} ${r.cached ? 'cached' : 'new   '} ${l.s}: ${l.t.slice(0, 50)}`)

@@ -96,6 +96,7 @@ func _sync_site(site_id: int, site: Dictionary) -> void:
 		add_child(root)
 		_nodes[site_id] = root
 		_place(root, site)
+		_clear_ground(root, design)
 
 	var previous: Dictionary = _states.get(site_id, {})
 	if str(previous.get("model", "")) != model_key:
@@ -186,6 +187,27 @@ func _make_model(key: String, _site: Dictionary, design: Dictionary) -> Node3D:
 	box.mesh = mesh
 	box.position = Vector3(0.0, 1.0, 0.0)
 	return box
+
+
+## Buildings stand on bare, trodden soil: paint it under the footprint and
+## keep grass from growing through the floor.
+var _grass_rects: Dictionary = {}
+
+func _clear_ground(root: Node3D, design: Dictionary) -> void:
+	var fp := _footprint(design)
+	var at := root.global_position
+	var world = Game.world
+	if world != null and world.has_method("paint_soil"):
+		world.paint_soil(at, maxf(fp.x, fp.y) * 0.5 + 1.5)
+	var half := maxf(fp.x, fp.y) * 0.5 + 1.0
+	_grass_rects[root.get_instance_id()] = Rect2(at.x - half, at.z - half, half * 2.0, half * 2.0)
+	_push_grass()
+
+
+func _push_grass() -> void:
+	var grass := get_tree().root.find_child("Grass", true, false) if is_inside_tree() else null
+	if grass != null and grass.has_method("set_clear_rects"):
+		grass.set_clear_rects(_grass_rects.values(), "buildings")
 
 
 func _place(root: Node3D, site: Dictionary) -> void:
@@ -287,7 +309,9 @@ func _clear() -> void:
 func _free(site_id: int) -> void:
 	var node: Node = _nodes.get(site_id)
 	if node != null and is_instance_valid(node):
+		_grass_rects.erase(node.get_instance_id())
 		node.queue_free()
+		_push_grass()
 	_nodes.erase(site_id)
 	_states.erase(site_id)
 

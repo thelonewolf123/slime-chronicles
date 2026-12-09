@@ -1,5 +1,5 @@
 // Validate story.mjs and write godot/data/story/story.json.
-import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import * as S from './story.mjs'
 
 const meta = JSON.parse(readFileSync(new URL('../data/world/meta.json', import.meta.url)))
@@ -34,12 +34,13 @@ for (const [id, n] of Object.entries(S.NPCS)) {
     for (const r of a.routine || []) need(places[r[1]], `npc ${id}: routine place ${r[1]}`) }
 }
 for (const [k, e] of Object.entries(S.ENEMIES)) { if (e.drops) need(S.COLLECTIBLES[e.drops], `enemy ${k}: drops ${e.drops}`); if (e.adds) need(S.ENEMIES[e.adds], `enemy ${k}: adds`) }
+for (const [id, v] of Object.entries(S.VILLAGES)) { need(places[v.place], `village ${id}: place ${v.place}`); for (const b of v.buildings) need(existsSync(new URL('../' + b[0].replace('res://', ''), import.meta.url)), `village ${id}: model ${b[0]}`) }
 for (const r of S.ROAMERS) { need(S.ENEMIES[r.enemy], `roamer ${r.enemy}`); need(places[r.at], `roamer place ${r.at}`) }
 if (errs.length) { console.error(errs.join('\n')); process.exit(1) }
 
 const out = { speakers: S.SPEAKERS, skills: S.SKILLS, forms: S.FORMS, form_rules: S.FORM_RULES, enemies: S.ENEMIES,
   collectibles: S.COLLECTIBLES, kill_resources: S.KILL_RESOURCES, resource_nodes: S.RESOURCE_NODES, roamers: S.ROAMERS,
-  resources: S.RESOURCES, kingdom: S.KINGDOM, buildings: S.BUILDINGS, npcs: S.NPCS, chapters: S.CHAPTERS }
+  resources: S.RESOURCES, kingdom: S.KINGDOM, villages: S.VILLAGES, buildings: S.BUILDINGS, npcs: S.NPCS, chapters: S.CHAPTERS }
 mkdirSync(new URL('../data/story/', import.meta.url), { recursive: true })
 writeFileSync(new URL('../data/story/story.json', import.meta.url), JSON.stringify(out))
 const q = S.CHAPTERS.reduce((n, c) => n + c.quests.length, 0)

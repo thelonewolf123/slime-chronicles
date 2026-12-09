@@ -62,10 +62,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		pitch = clampf(pitch - motion.relative.y * Inputs.mouse_sensitivity, MIN_PITCH, MAX_PITCH)
 
 
+var _idle_look := 0.0
+
+
 func _process(delta: float) -> void:
 	var look := Inputs.stick_look(delta)
 	yaw += look.x
 	pitch = clampf(pitch - look.y, MIN_PITCH, MAX_PITCH)
+	_auto_follow(delta)
 
 	if lock_target != null and is_instance_valid(lock_target):
 		var to_target := lock_target.global_position - global_position
@@ -84,6 +88,32 @@ func _process(delta: float) -> void:
 
 	rotation = Vector3(pitch, yaw, 0.0)
 	_update_shake(delta)
+
+
+## On a controller, when the player is running and has left the right stick
+## alone for a moment, swing gently in behind the direction of travel (never
+## when running towards the camera) and ease the pitch back to the default.
+func _auto_follow(delta: float) -> void:
+	if Inputs.mode != "gamepad" or (lock_target != null and is_instance_valid(lock_target)):
+		_idle_look = 0.0
+		return
+	if Inputs.is_looking():
+		_idle_look = 0.0
+		return
+	_idle_look += delta
+	if _idle_look < 0.7 or target == null or not (target is CharacterBody3D):
+		return
+	var v := (target as CharacterBody3D).velocity
+	var flat := Vector2(v.x, v.z)
+	if flat.length() < 2.0:
+		return
+	var want := atan2(-v.x, -v.z)
+	var diff := angle_difference(yaw, want)
+	if absf(diff) > deg_to_rad(115.0):
+		return
+	var rate := 0.9 * clampf(flat.length() / 7.5, 0.3, 1.5)
+	yaw = lerp_angle(yaw, want, 1.0 - exp(-rate * delta))
+	pitch = lerpf(pitch, -0.32, 1.0 - exp(-0.8 * delta))
 
 
 ## Camera-relative ground direction pointing "into" the screen.

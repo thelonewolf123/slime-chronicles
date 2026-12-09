@@ -51,11 +51,19 @@ var _biome_colors := PackedColorArray([
 	Color("#4f6e35"),  # 3 forest
 	Color("#8a8580"),  # 4 rock
 	Color("#eef2f5"),  # 5 snow
+	Color("#7a5a3c"),  # 6 soil: cleared, bare earth under villages and buildings
+	Color("#93765a"),  # 7 path: packed, trodden earth
 ])
+const BIOME_SOIL := 6
+const BIOME_PATH := 7
+
+## Circles (x, z, radius) where baked props are not placed: village clearings.
+var _clearings: Array[Vector3] = []
 
 
 func _ready() -> void:
 	_load_data()
+	_apply_villages()
 	Game.world = self
 	_build_terrain()
 	_build_water()
@@ -145,6 +153,9 @@ func _vertex_color(i: int, j: int, normal: Vector3) -> Color:
 
 # --- terrain -----------------------------------------------------------------
 
+var _chunks: Array[MeshInstance3D] = []
+
+
 func _build_terrain() -> void:
 	var root := Node3D.new()
 	root.name = "Terrain"
@@ -167,6 +178,8 @@ func _build_terrain() -> void:
 			mi.name = "Chunk_%d_%d" % [cx, cz]
 			mi.mesh = _build_chunk(i0, j0, i1, j1)
 			mi.material_override = mat
+			mi.set_meta("cells", Rect2i(i0, j0, i1 - i0, j1 - j0))
+			_chunks.append(mi)
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # terrain only receives
 			mi.visibility_range_end = 700.0
 			root.add_child(mi)
@@ -271,6 +284,8 @@ func _build_props() -> void:
 			continue
 		var m := int(item[0])
 		if m < 0 or m >= models.size():
+			continue
+		if _in_clearing(float(item[1]), float(item[3])):
 			continue
 		if not groups.has(m):
 			groups[m] = []
@@ -579,6 +594,104 @@ func _build_border() -> void:
 
 
 # --- places ------------------------------------------------------------------
+
+# --- villages and cleared ground ---------------------------------------------
+
+## Village clearings from story.json "villages": flatten the ground, lay bare
+## soil with a ragged edge, trodden paths, and keep baked trees/bushes out.
+## Runs on the raw grids before terrain, collision and grass are built.
+func _apply_villages() -> void:
+	var villages: Dictionary = Data.raw.get("villages", {})
+	for id in villages:
+		var v: Dictionary = villages[id]
+		var place = places.get(str(v.get("place", "")))
+		if typeof(place) != TYPE_DICTIONARY:
+			continue
+		var at: Array = (place as Dictionary).get("at", [0, 0])
+		var cx := float(at[0])
+		var cz := float(at[1])
+		var clear := float(v.get("clear", 40.0))
+		var flat := float(v.get("flatten", clear * 0.75))
+		var soil := float(v.get("soil", flat))
+		_clearings.append(Vector3(cx, cz, clear))
+
+		# Ground level: mean height across the village core.
+		var sum := 0.0
+		var n := 0
+		for dz in range(-12, 13, 4):
+			for dx in range(-12, 13, 4):
+				sum += height_at(cx + dx, cz + dz)
+				n += 1
+		var level := sum / float(n)
+
+		var paths: Array = v.get("paths", [])
+		var r_cells := int(ceil((clear + 12.0) / step))
+		var ci := int(round((cx + half) / step))
+		var cj := int(round((cz + half) / step))
+		for j in range(maxi(0, cj - r_cells), mini(size, cj + r_cells + 1)):
+			for i in range(maxi(0, ci - r_cells), mini(size, ci + r_cells + 1)):
+				var x := -half + i * step
+				var z := -half + j * step
+				var d := Vector2(x - cx, z - cz).length()
+				var idx := j * size + i
+				if d < clear:
+					var t := smoothstep(flat, clear, d)
+					heights[idx] = lerpf(level + _ground_noise(x, z) * 0.12, heights[idx], t)
+				var ang := atan2(z - cz, x - cx)
+				var edge := soil + sin(ang * 5.0 + 1.3) * 2.2 + sin(ang * 11.0) * 1.1 + (_ground_noise(x, z) - 0.5) * 3.0
+				if d < edge and biome_data[idx] != 0:
+					biome_data[idx] = BIOME_SOIL
+				for path in paths:
+					var a := deg_to_rad(float(path[0]))
+					var length := float(path[1])
+					var dir := Vector2(cos(a), sin(a))
+					var rel := Vector2(x - cx, z - cz)
+					var along := clampf(rel.dot(dir), 0.0, length)
+					var off := (rel - dir * along).length()
+					var width := 2.6 + sin(along * 0.35) * 0.5
+					if along > 6.0 and off < width and biome_data[idx] != 0:
+						biome_data[idx] = BIOME_PATH
+
+
+## Cheap deterministic 0..1 value noise for ragged edges and ground relief.
+func _ground_noise(x: float, z: float) -> float:
+	return 0.5 + 0.25 * sin(x * 0.37 + z * 0.11) + 0.25 * sin(z * 0.29 - x * 0.17 + 1.7)
+
+
+func _in_clearing(x: float, z: float) -> bool:
+	for c in _clearings:
+		if Vector2(x - c.x, z - c.y).length() < c.z:
+			return true
+	return false
+
+
+## Bare the ground under something built at runtime (a colony building): soil
+## inside `radius`, then rebuild the terrain chunks it touches.
+func paint_soil(center: Vector3, radius: float) -> void:
+	var r_cells := int(ceil((radius + 2.0) / step))
+	var ci := int(round((center.x + half) / step))
+	var cj := int(round((center.z + half) / step))
+	var changed := false
+	for j in range(maxi(0, cj - r_cells), mini(size, cj + r_cells + 1)):
+		for i in range(maxi(0, ci - r_cells), mini(size, ci + r_cells + 1)):
+			var x := -half + i * step
+			var z := -half + j * step
+			var ang := atan2(z - center.z, x - center.x)
+			var edge := radius + sin(ang * 4.0 + center.x) * 0.6 + (_ground_noise(x, z) - 0.5) * 1.2
+			var idx := j * size + i
+			if Vector2(x - center.x, z - center.z).length() < edge \
+					and biome_data[idx] != 0 and biome_data[idx] != BIOME_PATH:
+				if biome_data[idx] != BIOME_SOIL:
+					biome_data[idx] = BIOME_SOIL
+					changed = true
+	if not changed:
+		return
+	var touched := Rect2i(ci - r_cells, cj - r_cells, r_cells * 2 + 1, r_cells * 2 + 1)
+	for mi in _chunks:
+		var cells: Rect2i = mi.get_meta("cells")
+		if cells.grow(1).intersects(touched):
+			mi.mesh = _build_chunk(cells.position.x, cells.position.y, cells.end.x, cells.end.y)
+
 
 func place_position(key: String) -> Vector3:
 	var place = places.get(key)

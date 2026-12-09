@@ -247,11 +247,18 @@ func _process(_delta: float) -> void:
 ## At most MAX_CLEAR are used; called by views when the sim's areas change.
 const MAX_CLEAR := 64
 
-func set_clear_rects(rects: Array) -> void:
+## Each caller (fields, buildings, ...) owns its own list; they are merged.
+var _clear_sources: Dictionary = {}
+
+func set_clear_rects(rects: Array, source := "fields") -> void:
 	if _material == null:
 		return
+	_clear_sources[source] = rects.duplicate()
+	var all: Array = []
+	for key in _clear_sources:
+		all.append_array(_clear_sources[key])
 	var packed: Array[Vector4] = []
-	for r in rects:
+	for r in all:
 		if packed.size() >= MAX_CLEAR:
 			break
 		var rect: Rect2 = r

@@ -1,0 +1,11 @@
+# Village well: stone ring, timber gallows, little gable roof, rope and bucket.
+ring = pipe(0.95, 0.7, 0.95) | move(0, 0, 0.475) | add(pipe(1.0, 0.68, 0.12) | move(0, 0, 0.96))
+  | mat("stone", color=(0.56, 0.54, 0.5), roughness=0.92)
+water = cyl(0.7, 0.1, z0=0.25) | mat("water", color=(0.2, 0.35, 0.42), roughness=0.1)
+frame = box(0.18, 0.18, 2.3, at=(-0.95, 0, 1.15)) | add(box(0.18, 0.18, 2.3, at=(0.95, 0, 1.15)))
+  | add(cyl(0.07, 2.1, axis=x, at=(0, 0, 1.85)))
+  | mat("timber", color=(0.42, 0.29, 0.18), roughness=0.85)
+roof = extrude2d([(-0.95, 0), (0.95, 0), (0, 0.65)], -0.75, 0.75) | rot(90, 0, 90) | move(0, 0, 2.25)
+  | mat("shingle", color=(0.33, 0.22, 0.17), roughness=0.9)
+bucket = cyl(0.03, 0.9, at=(0, 0, 1.4)) | add(cone(0.16, 0.2, 0.28, at=(0, 0, 0.92)))
+  | mat("bucket", color=(0.5, 0.36, 0.22), roughness=0.8)

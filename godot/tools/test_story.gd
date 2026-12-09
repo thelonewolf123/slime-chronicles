@@ -28,6 +28,7 @@ func _ready() -> void:
 		stuck += 1
 		if stuck > 900: print("Q STUCK at ", q.id, " progress ", G.state.quest_progress); break
 		await _do(q)
+		await _walk_to_pending_outro()
 	print("Q finished: complete=%s flags=%s forms=%s built=%s" % [G.flag("game_complete"), G.state.flags.keys(), G.state.forms, G.state.built])
 	print("Q skills=", G.state.skills, " hp_max=", G.state.hp_max)
 	get_tree().quit()
@@ -81,6 +82,16 @@ func _do(q: Dictionary) -> void:
 		"build":
 			await _build_quest(str(q.target))
 			await f(10)
+
+
+## Outros spoken by someone in the world wait until the player is near them.
+func _walk_to_pending_outro() -> void:
+	if not main.story.outro_pending():
+		return
+	print("Q   outro waits for its speaker; walking over")
+	var at: Vector3 = main.story.marker()
+	main.player.teleport(at + Vector3(0, 0.6, 2.5))
+	await f(20)
 
 
 ## Satisfy a build quest through real construction: materials into the camp

@@ -47,9 +47,8 @@ var move_speed := DEFAULT_MOVE_SPEED
 var jump_velocity := DEFAULT_JUMP_VELOCITY
 
 var body: Node3D = null
-var _material: StandardMaterial3D = null
+var slime: SlimeBody = null
 var _scale_vel := Vector3.ZERO
-var _walked := 0.0
 
 var _dead := false
 var _coyote := 0.0
@@ -119,69 +118,10 @@ func _build_visual() -> void:
 	body = Node3D.new()
 	body.name = "Body"
 	add_child(body)
-
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.6
-	sphere.height = 1.1
-	sphere.radial_segments = 32
-	sphere.rings = 16
-
-	_material = StandardMaterial3D.new()
-	_material.albedo_color = Color(BODY_COLOR.r, BODY_COLOR.g, BODY_COLOR.b, 0.82)
-	_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_material.roughness = 0.15
-	_material.metallic = 0.0
-	_material.rim_enabled = true
-	_material.rim_tint = 0.25
-	_material.rim = 0.5
-	_material.emission_enabled = true
-	_material.emission = EMISSION_COLOR
-	_material.emission_energy_multiplier = 0.25
-
-	var mesh := MeshInstance3D.new()
-	mesh.name = "Slime"
-	mesh.mesh = sphere
-	mesh.material_override = _material
-	mesh.position = Vector3(0.0, COLLISION_RADIUS, 0.0)
-	body.add_child(mesh)
-
-	var eye_mat := StandardMaterial3D.new()
-	eye_mat.albedo_color = Color("#101014")
-	eye_mat.roughness = 0.08
-	eye_mat.metallic = 0.0
-
-	var glint_mat := StandardMaterial3D.new()
-	glint_mat.albedo_color = Color.WHITE
-	glint_mat.emission_enabled = true
-	glint_mat.emission = Color.WHITE
-	glint_mat.emission_energy_multiplier = 1.5
-	glint_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-
-	var sides := [-1.0, 1.0]
-	for side: float in sides:
-		var eye := MeshInstance3D.new()
-		eye.name = "EyeR" if side > 0.0 else "EyeL"
-		var eye_mesh := SphereMesh.new()
-		eye_mesh.radius = 0.07
-		eye_mesh.height = 0.14
-		eye_mesh.radial_segments = 16
-		eye_mesh.rings = 8
-		eye.mesh = eye_mesh
-		eye.material_override = eye_mat
-		eye.position = Vector3(0.2 * side, 0.77, -0.52)
-		body.add_child(eye)
-
-		var glint := MeshInstance3D.new()
-		glint.name = "Glint"
-		var glint_mesh := SphereMesh.new()
-		glint_mesh.radius = 0.018
-		glint_mesh.height = 0.036
-		glint_mesh.radial_segments = 8
-		glint_mesh.rings = 4
-		glint.mesh = glint_mesh
-		glint.material_override = glint_mat
-		glint.position = Vector3(0.02 * side, 0.03, -0.071)
-		eye.add_child(glint)
+	# The Sculta-modelled slime with soft-body jelly physics (slime_body.gd).
+	slime = SlimeBody.new()
+	slime.name = "Slime"
+	body.add_child(slime)
 
 
 func _physics_process(delta: float) -> void:
@@ -203,7 +143,7 @@ func _physics_process(delta: float) -> void:
 
 	var skill_gale := _has_skill("gale_step")
 	var forms := _forms()
-	var slime := forms == null or bool(forms.call("is_slime"))
+	var is_slime := forms == null or bool(forms.call("is_slime"))
 
 	if Input.is_action_just_pressed("jump") and not input_locked and not _dead:
 		_jump_buffer = JUMP_BUFFER
@@ -214,7 +154,7 @@ func _physics_process(delta: float) -> void:
 	if not input_locked and not _dead:
 		# Only the slime owns the base attacks; other shapes handle their own
 		# attack/skill through Forms.
-		if slime and not _morphing():
+		if is_slime and not _morphing():
 			_handle_dash(skill_gale)
 			_handle_attack()
 			_handle_skill()
@@ -228,7 +168,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		var move_input := Vector2.ZERO
 		if not input_locked and not _dead:
-			move_input = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+			move_input = Inputs.move_vector()
 
 		var wish := Vector3.ZERO
 		if camera_rig != null and is_instance_valid(camera_rig):
@@ -272,7 +212,7 @@ func _physics_process(delta: float) -> void:
 				g = GRAVITY_FALL
 			velocity.y -= g * delta
 
-			if skill_gale and slime and not input_locked and not _dead:
+			if skill_gale and is_slime and not input_locked and not _dead:
 				if Input.is_action_pressed("jump") and velocity.y < 0.0:
 					velocity.y = maxf(velocity.y, GLIDE_FALL)
 		elif velocity.y < 0.0:
@@ -281,8 +221,9 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 
 	if was_air and is_on_floor() and fall_speed > 6.0 and not _dead:
-		body.scale = Vector3(1.25, 0.7, 1.25)
-		_scale_vel = Vector3.ZERO
+		if slime != null:
+			slime.land(fall_speed)
+		Inputs.rumble(0.2, clampf((fall_speed - 6.0) / 20.0, 0.0, 0.5), 0.12)
 		Events.sfx.emit("land", global_position)
 
 	if not _dead and global_position.y < -40.0:
@@ -298,27 +239,14 @@ func _process(delta: float) -> void:
 
 
 func _animate_body(delta: float) -> void:
-	if body == null:
+	if body == null or _dead:
 		return
-	if _dead:
-		return
-
-	var speed := Vector2(velocity.x, velocity.z).length()
-	if is_on_floor() and speed > 0.5:
-		_walked += speed * delta
-
-	var target := Vector3.ONE
-	if not is_on_floor():
-		target = Vector3(0.9, 1.15, 0.9)
-	elif speed > 0.5:
-		var bob := sin(_walked * 2.4) * 0.05
-		target = Vector3(1.0 - bob * 0.5, 1.0 + bob, 1.0 - bob * 0.5)
-
-	# Semi-implicit spring, integrated in fixed substeps for stability.
+	# Motion, landings and hits wobble the jelly itself (SlimeBody); the body
+	# node's scale is only used by morph/death tweens, so ease it back to one.
 	var remaining := delta
 	while remaining > 0.0:
 		var dt := minf(1.0 / 120.0, remaining)
-		var acc := (target - body.scale) * SCALE_K - _scale_vel * SCALE_DAMPING
+		var acc := (Vector3.ONE - body.scale) * SCALE_K - _scale_vel * SCALE_DAMPING
 		_scale_vel += acc * dt
 		body.scale += _scale_vel * dt
 		remaining -= dt
@@ -348,7 +276,8 @@ func _handle_dash(skill_gale: bool) -> void:
 func _handle_attack() -> void:
 	if not _has_skill("water_bolt") or _attack_cool > 0.0:
 		return
-	if not Input.is_action_just_pressed("attack"):
+	# Hold to keep firing at the skill's cooldown (RT on a pad, LMB, J).
+	if not Input.is_action_pressed("attack"):
 		return
 	if not Game.spend_mana(_skill_num("water_bolt", "mana", ATTACK_COST)):
 		Events.toast.emit("Not enough mana")
@@ -378,7 +307,10 @@ func _handle_attack() -> void:
 		bolt.reset_physics_interpolation()
 
 	Events.sfx.emit("shoot", spawn)
+	Inputs.rumble(0.18, 0.0, 0.06)
 	body.rotation.y = atan2(-dir.x, -dir.z)
+	if slime != null:
+		slime.hit(spawn + dir * 0.5, 0.25)   # a little recoil wobble
 
 
 ## Aqua Bolt flies in a straight line:
@@ -395,6 +327,8 @@ func _aim_direction(origin: Vector3) -> Vector3:
 			var cam: Camera3D = camera_rig.camera
 			var cam_dir := -cam.global_transform.basis.z
 			var target := _enemy_under_crosshair(cam.global_position, cam_dir)
+			if target == null and Inputs.mode == "gamepad":
+				target = _aim_assist_target(cam.global_position, cam_dir)
 			if target != null:
 				return (_aim_point(target) - origin).normalized()
 			var flat := Vector3(cam_dir.x, 0.0, cam_dir.z)
@@ -412,6 +346,40 @@ func _aim_point(target: Node3D) -> Vector3:
 	if mh != null:
 		h = float(mh)
 	return target.global_position + Vector3(0.0, h * 0.5, 0.0)
+
+
+## Controller aim assist: the living enemy closest to the centre of the view
+## within a narrow cone (and in range, with line of sight).
+const AIM_ASSIST_DEG := 13.0
+const AIM_ASSIST_RANGE := 45.0
+
+func _aim_assist_target(from: Vector3, dir: Vector3) -> Node3D:
+	var best: Node3D = null
+	var best_angle := deg_to_rad(AIM_ASSIST_DEG)
+	var flat_dir := Vector3(dir.x, 0.0, dir.z).normalized()
+	for node in get_tree().get_nodes_in_group("enemies"):
+		var e := node as Node3D
+		if e == null or not is_instance_valid(e):
+			continue
+		var hp: Variant = node.get("hp")
+		if hp != null and float(hp) <= 0.0:
+			continue
+		var to := _aim_point(e) - global_position
+		if to.length() > AIM_ASSIST_RANGE:
+			continue
+		var flat := Vector3(to.x, 0.0, to.z).normalized()
+		var angle := flat_dir.angle_to(flat)
+		if angle < best_angle and _clear_shot(e):
+			best_angle = angle
+			best = e
+	return best
+
+
+func _clear_shot(e: Node3D) -> bool:
+	var space := get_world_3d().direct_space_state
+	var from := global_position + Vector3(0, 0.6, 0)
+	var q := PhysicsRayQueryParameters3D.create(from, _aim_point(e), 1)
+	return space.intersect_ray(q).is_empty()
 
 
 func _enemy_under_crosshair(from: Vector3, dir: Vector3) -> Node3D:
@@ -619,7 +587,21 @@ func _morphing() -> bool:
 
 # --- lock-on ----------------------------------------------------------------
 
+var _switch_cool := 0.0
+
 func _handle_lock_on() -> void:
+	_switch_cool = maxf(0.0, _switch_cool - get_physics_process_delta_time())
+	if camera_rig != null and is_instance_valid(camera_rig) and camera_rig.lock_target != null \
+			and not input_locked and not _dead and _switch_cool <= 0.0:
+		# Flick the right stick (or move the mouse hard) to hop to the next
+		# enemy on that side while locked on.
+		var flick := Input.get_action_raw_strength("look_right") - Input.get_action_raw_strength("look_left")
+		if absf(flick) > 0.8:
+			var next := _side_enemy(camera_rig.lock_target, signf(flick))
+			if next != null:
+				camera_rig.lock_target = next
+				Inputs.rumble(0.25, 0.0, 0.05)
+			_switch_cool = 0.35
 	if not Input.is_action_just_pressed("lock_on") or input_locked or _dead:
 		return
 	if camera_rig == null or not is_instance_valid(camera_rig):
@@ -662,6 +644,29 @@ func _nearest_front_enemy() -> Node3D:
 	return best
 
 
+func _side_enemy(current: Node3D, side: float) -> Node3D:
+	var right := camera_rig.right_flat()
+	var best: Node3D = null
+	var best_score := INF
+	for node in get_tree().get_nodes_in_group("enemies"):
+		var e := node as Node3D
+		if e == null or e == current or not is_instance_valid(e):
+			continue
+		var hp: Variant = node.get("hp")
+		if hp != null and float(hp) <= 0.0:
+			continue
+		if global_position.distance_to(e.global_position) > 30.0:
+			continue
+		var lateral := (e.global_position - current.global_position).dot(right) * side
+		if lateral <= 0.5:
+			continue
+		var score := lateral + current.global_position.distance_to(e.global_position) * 0.3
+		if score < best_score:
+			best_score = score
+			best = e
+	return best
+
+
 func _tick_lock_on() -> void:
 	if camera_rig == null or not is_instance_valid(camera_rig):
 		return
@@ -690,22 +695,40 @@ func _regen(delta: float) -> void:
 
 func _on_damaged(_amount: float) -> void:
 	Events.sfx.emit("hurt", global_position)
-	if _material == null:
+	Inputs.rumble(0.45, 0.7, 0.18)
+	if slime == null:
 		return
 	_flash = 0.15
-	_material.emission = Color("#ff2a2a")
-	_material.emission_energy_multiplier = 2.5
+	slime.set_emission(Color("#ff2a2a"), 2.5)
+	var from := global_position - (-body.global_transform.basis.z) * 2.0
+	var near := _nearest_threat()
+	if near != null:
+		from = near.global_position
+	slime.hit(from, 1.0)
 	if camera_rig != null and is_instance_valid(camera_rig):
 		camera_rig.shake(0.25)
+
+
+func _nearest_threat() -> Node3D:
+	var best: Node3D = null
+	var best_d := 6.0
+	for e in get_tree().get_nodes_in_group("enemies"):
+		var n := e as Node3D
+		if n == null:
+			continue
+		var d := n.global_position.distance_to(global_position)
+		if d < best_d:
+			best_d = d
+			best = n
+	return best
 
 
 func _tick_flash(delta: float) -> void:
 	if _flash <= 0.0:
 		return
 	_flash = maxf(0.0, _flash - delta)
-	if _flash <= 0.0 and _material != null:
-		_material.emission = EMISSION_COLOR
-		_material.emission_energy_multiplier = 0.25
+	if _flash <= 0.0 and slime != null:
+		slime.set_emission(EMISSION_COLOR, 0.25)
 
 
 func _on_died() -> void:
@@ -737,11 +760,9 @@ func _respawn() -> void:
 	if body != null:
 		body.scale = Vector3.ONE
 	_scale_vel = Vector3.ZERO
-	_walked = 0.0
 	_flash = 0.0
-	if _material != null:
-		_material.emission = EMISSION_COLOR
-		_material.emission_energy_multiplier = 0.25
+	if slime != null:
+		slime.set_emission(EMISSION_COLOR, 0.25)
 	_dead = false
 	input_locked = false
 	Events.player_respawned.emit()

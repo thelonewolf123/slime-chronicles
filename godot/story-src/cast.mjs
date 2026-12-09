@@ -1,8 +1,8 @@
 // Voice cast for the Godot story: one TTS voice and delivery per speaker.
 export const CAST = {
   Narrator: { voice: 'Iapetus', instructions: 'A storybook narrator: calm, warm and slightly wry, low and intimate. Unhurried, with a small dramatic pause before the punchline.' },
-  Echo: { voice: 'Kore', instructions: 'The fading memory of the slime who wore this body before: gentle, ancient and quietly amused, like an old friend speaking from inside your head. Even pacing, dry humour, tender underneath.' },
-  Haru: { voice: 'Puck', instructions: 'A young Japanese delivery driver reborn as a slime: expressive, flustered and incredulous, quick comedic reactions, then sincere and steady when it matters.' },
+  Sage: { voice: 'Sadaltager', instructions: 'The Sage of Solitude, a wise inner voice living in the hero\'s head: calm, clear and precise, with bone-dry deadpan humour and a quiet fondness underneath. Speaks like a brilliant friend thinking out loud, crisp and confident, never robotic, never slow.' },
+  Haru: { voice: 'Puck', instructions: 'A thirty-two-year-old Japanese delivery driver reborn as a slime: expressive, flustered and incredulous, quick comedic reactions, then sincere and steady when it matters.' },
   Lyra: { voice: 'Leda', instructions: 'A spirited young hunter: bright, confident and teasing, quick-witted, warm underneath. Heroine energy without shouting.' },
   'Elder Bram': { voice: 'Charon', instructions: 'An old village elder: deep, slow, gravelly and kind, with the weight of many years and a dry sense of humour.' },
   Marta: { voice: 'Gacrux', instructions: 'A tough, practical lumber-camp foreman in her fifties: brisk, gruff and dry-witted, a little suspicious at first, warm underneath. Used to shouting over a sawmill.' },

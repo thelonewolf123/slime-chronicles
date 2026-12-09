@@ -1,0 +1,12 @@
+# The slime: a soft teardrop with a broad, settled base and a little curled
+# peak, plus the glowing core that floats inside it. Z-up, metres, base at z=0.
+# The in-game shader deforms the body (soft-body jiggle); keep it smooth and
+# evenly tessellated so the deformation reads as jelly, not facets.
+body = revolve([(0.0, 0.0), (0.40, 0.0), (0.53, 0.025), (0.605, 0.09), (0.635, 0.19), (0.635, 0.31), (0.61, 0.44), (0.56, 0.57), (0.48, 0.70), (0.38, 0.82), (0.27, 0.92), (0.165, 1.0), (0.085, 1.055), (0.03, 1.09), (0.0, 1.1)], segs=96)
+  | subsurf(levels=1)
+  | smooth(angle=80)
+  | mat("slime", color=(0.37, 0.82, 1.0), roughness=0.08)
+core = sphere(0.15, segs=40) | scale(1.0, 1.0, 0.9) | move(0, 0.02, 0.42)
+  | add(sphere(0.07, segs=24, at=(0.04, 0.0, 0.47)))
+  | smooth(angle=80)
+  | mat("core", color=(0.75, 0.97, 1.0), emissive=(0.55, 0.95, 1.0), emissive_strength=3.0)

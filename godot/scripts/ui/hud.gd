@@ -440,11 +440,17 @@ func _tick_overlays() -> void:
 	if _boss_panel != null:
 		_boss_panel.visible = not hidden and _boss_enemy != null and is_instance_valid(_boss_enemy)
 	if _resources_panel != null:
-		_resources_panel.visible = not hidden
+		_resources_panel.visible = not hidden and _colony_ui()
 	if _skill_panel != null:
 		_skill_panel.visible = not hidden and not _skill_slots.is_empty()
 	if _form_panel != null:
 		_form_panel.visible = not hidden and _unlocked_forms().size() > 1
+
+
+## The colony panel (carrying, stockpiles, build keys, season) only matters
+## once the settlers have arrived and the camp exists.
+func _colony_ui() -> bool:
+	return Sim.world != null and Sim.world.flags.has("settlement")
 
 
 func _overlays_hidden_now() -> bool:
@@ -1085,7 +1091,7 @@ func _refresh_resources(_pulse := false) -> void:
 func _tick_resources() -> void:
 	if _resources_panel == null:
 		return
-	var visible := not _overlays_hidden
+	var visible := not _overlays_hidden and _colony_ui()
 	if _resources_panel.visible != visible:
 		_resources_panel.visible = visible
 	if _resources_dirty:
