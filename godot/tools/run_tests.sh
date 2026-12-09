@@ -190,6 +190,7 @@ run_godot_test test_agriculture
 run_godot_test test_knowledge_irrigation
 run_godot_test test_nav
 run_godot_test test_save
+run_godot_test test_aquabolt
 
 if [ "$QUICK" -eq 1 ]; then
   printf 'SKIP test_combat (--quick)\n'

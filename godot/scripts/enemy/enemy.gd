@@ -42,6 +42,7 @@ const CLOSE_RANGE := 5.0
 const HALF_FOV_DOT := 0.4226  # cos(65 deg) -> a 130 degree forward cone
 const LOSE_TIME := 4.0
 const LEASH := 45.0
+const ENGAGED_SIGHT := 55.0   ## tracking range once fighting (Aqua Bolt reaches ~51 m)
 
 const ALERT_TIME := 0.5
 const WINDUP_TIME := 0.45
@@ -585,12 +586,14 @@ func _state_flee(delta: float, p: Node3D) -> void:
 
 
 func _state_return(delta: float) -> void:
-	# Walk home while knitting itself back together.
-	_hp = move_toward(_hp, max_hp, max_hp * 0.5 * delta)
-	_refresh_hp_bar()
-
+	# Walk home. Wounds only knit once it is home and the player has truly
+	# left; healing on the way made enemies effectively unkillable when they
+	# lost sight of the player for a moment mid-fight.
 	if _flat_dist_to(home) <= 1.2:
-		_hp = max_hp
+		var p := _player()
+		if p == null or _flat_dist_to(p.global_position) > maxf(sight, ENGAGED_SIGHT):
+			_hp = max_hp
+			_refresh_hp_bar()
 		_seen_time = 0.0
 		_set_state(State.IDLE)
 		return
@@ -844,7 +847,12 @@ func _summon_adds() -> void:
 func _can_see(p: Node3D) -> bool:
 	var to := p.global_position - global_position
 	var dist := to.length()
-	if dist > sight:
+	# Once in a fight an enemy keeps track of the player: no vision cone (it
+	# circles and flanks facing away) and it follows them out to the leash, so
+	# a player who shoots from beyond `sight` is still hunted instead of the
+	# enemy giving up and walking home.
+	var engaged := _is_engaged()
+	if dist > (maxf(sight, ENGAGED_SIGHT) if engaged else sight):
 		return false
 	if dist <= CLOSE_RANGE:
 		return true
@@ -852,7 +860,7 @@ func _can_see(p: Node3D) -> bool:
 	var flat := Vector3(to.x, 0.0, to.z)
 	if flat.length_squared() < 0.0001:
 		return true
-	if _forward().dot(flat.normalized()) < HALF_FOV_DOT:
+	if not engaged and _forward().dot(flat.normalized()) < HALF_FOV_DOT:
 		return false
 	return _line_of_sight(p)
 

@@ -381,15 +381,51 @@ func _handle_attack() -> void:
 	body.rotation.y = atan2(-dir.x, -dir.z)
 
 
+## Aqua Bolt flies in a straight line:
+## - locked on: straight at the centre of the target's body (not its feet,
+##   which made bolts dive into the ground short of the target);
+## - camera pointing at an enemy: straight at that enemy's centre;
+## - otherwise level along the camera's heading. The third-person camera looks
+##   down at the slime, so using its pitch sent every bolt into the ground.
 func _aim_direction(origin: Vector3) -> Vector3:
 	if camera_rig != null and is_instance_valid(camera_rig):
 		if camera_rig.lock_target != null and is_instance_valid(camera_rig.lock_target):
-			return (camera_rig.lock_target.global_position - origin).normalized()
+			return (_aim_point(camera_rig.lock_target) - origin).normalized()
 		if camera_rig.camera != null and is_instance_valid(camera_rig.camera):
-			var dir := -camera_rig.camera.global_transform.basis.z
-			dir.y = clampf(dir.y, -0.3, 0.3)
-			return dir
-	return -global_transform.basis.z
+			var cam: Camera3D = camera_rig.camera
+			var cam_dir := -cam.global_transform.basis.z
+			var target := _enemy_under_crosshair(cam.global_position, cam_dir)
+			if target != null:
+				return (_aim_point(target) - origin).normalized()
+			var flat := Vector3(cam_dir.x, 0.0, cam_dir.z)
+			if flat.length_squared() > 0.0001:
+				# Allow aiming upward (ledges, flyers) but never down into the floor.
+				return Vector3(flat.normalized().x, clampf(cam_dir.y, 0.0, 0.35), flat.normalized().z).normalized()
+	var fwd := -global_transform.basis.z
+	fwd.y = 0.0
+	return fwd.normalized() if fwd.length_squared() > 0.0001 else Vector3.FORWARD
+
+
+func _aim_point(target: Node3D) -> Vector3:
+	var h := 1.0
+	var mh = target.get("model_height")
+	if mh != null:
+		h = float(mh)
+	return target.global_position + Vector3(0.0, h * 0.5, 0.0)
+
+
+func _enemy_under_crosshair(from: Vector3, dir: Vector3) -> Node3D:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return null
+	var query := PhysicsRayQueryParameters3D.create(from, from + dir * 60.0, 1 | 4)
+	var exclude: Array[RID] = [get_rid()]
+	query.exclude = exclude
+	var hit := space.intersect_ray(query)
+	var other := hit.get("collider") as Node3D
+	if other != null and other.is_in_group("enemies"):
+		return other
+	return null
 
 
 # --- slime skills -----------------------------------------------------------
