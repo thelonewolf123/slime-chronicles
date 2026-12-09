@@ -91,6 +91,9 @@ func _start(new_game: bool) -> void:
 	var forms := Forms.new()
 	forms.name = "Forms"
 	player.add_child(forms)
+	var carry := CarryController.new()
+	carry.name = "Carry"
+	player.add_child(carry)
 	add_child(player)
 	rig.target = player
 
@@ -100,6 +103,7 @@ func _start(new_game: bool) -> void:
 		pos = Vector3(Game.state.position[0], Game.state.position[1] + 0.5, Game.state.position[2])
 	player.teleport(pos)
 	player.respawn_point = spawn
+	Game.migrate_legacy_resources(player.global_position + Vector3(3, 0, 0))
 
 	npcs = NPCDirector.new()
 	npcs.name = "NPCs"
@@ -107,6 +111,10 @@ func _start(new_game: bool) -> void:
 	spawner = Spawner.new()
 	spawner.name = "Spawner"
 	add_child(spawner)
+
+	var items := ItemWorldView.new()
+	items.name = "Items"
+	add_child(items)
 
 	hud = HUD.new()
 	add_child(hud)

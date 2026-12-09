@@ -122,3 +122,18 @@ func _migrated(d: Dictionary, source: String) -> Dictionary:
 	if not bool(result["ok"]):
 		return {"ok": false, "error": str(result["error"]), "envelope": {}, "source": source}
 	return {"ok": true, "error": "", "envelope": result["data"] as Dictionary, "source": source}
+
+
+const AUTOSAVE_SLOTS := 3
+
+
+## Write an autosave into auto_1, shifting auto_1 -> auto_2 -> auto_3 first
+## (the oldest is overwritten). Manual slots are never touched.
+func autosave(sections: Dictionary, summary: Dictionary = {}) -> Error:
+	for i in range(AUTOSAVE_SLOTS - 1, 0, -1):
+		var src := slot_path("auto_%d" % i)
+		if FileAccess.file_exists(src):
+			var err := DirAccess.copy_absolute(src, slot_path("auto_%d" % (i + 1)))
+			if err != OK:
+				return err
+	return save_slot("auto_1", sections, summary)

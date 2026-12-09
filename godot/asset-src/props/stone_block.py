@@ -44,8 +44,8 @@ V = mathutils.Vector
 
 lp.reset()
 
-stone = lp.mat("Stone", "#9a958c", roughness=0.9)
-stone_dark = lp.mat("StoneDark", "#6f6a62", roughness=0.9)
+stone = lp.mat("Stone", "#6f7378", roughness=0.9)
+stone_dark = lp.mat("StoneDark", "#4f5358", roughness=0.9)
 
 # --- block: bevelled cube with an irregular hand-cut silhouette -----------------
 block = lp.part("cube", "stone_block", (0, 0, 0.21), (0.5, 0.45, 0.42), mat=stone)

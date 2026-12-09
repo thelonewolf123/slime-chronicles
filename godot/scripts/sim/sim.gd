@@ -61,6 +61,17 @@ func validate(cmd: SimCommand) -> String:
 	return registry.validate(world, cmd)
 
 
+## Validate and apply cmd right now, in the current tick, for UI actions that
+## need an instant answer. Returns "" on success or the reason it was rejected.
+func execute(cmd: SimCommand) -> String:
+	if world == null:
+		return "no world"
+	var reason: String = registry.apply(world, cmd)
+	if reason != "":
+		command_rejected.emit(cmd, reason)
+	return reason
+
+
 ## Advance the world by count whole ticks.
 func step(count: int = 1) -> void:
 	for _i in range(count):

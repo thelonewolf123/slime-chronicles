@@ -9,7 +9,8 @@
     "tags": [
       "wood",
       "building"
-    ]
+    ],
+    "model": "log"
   },
   "plank": {
     "name": "Plank",
@@ -21,7 +22,8 @@
     "tags": [
       "wood",
       "building"
-    ]
+    ],
+    "model": "plank_bundle"
   },
   "firewood": {
     "name": "Firewood",
@@ -32,7 +34,8 @@
     "spoil_days": 0,
     "tags": [
       "fuel"
-    ]
+    ],
+    "model": "log"
   },
   "stone": {
     "name": "Stone",
@@ -43,7 +46,8 @@
     "spoil_days": 0,
     "tags": [
       "building"
-    ]
+    ],
+    "model": "stone_block"
   },
   "thatch": {
     "name": "Thatch Bundle",
@@ -54,7 +58,20 @@
     "spoil_days": 0,
     "tags": [
       "building"
-    ]
+    ],
+    "model": "crate"
+  },
+  "marrow_shard": {
+    "name": "Marrow Shard",
+    "category": "material",
+    "stack": 20,
+    "bulk": 0.1,
+    "weight": 1,
+    "spoil_days": 0,
+    "tags": [
+      "marrow"
+    ],
+    "model": "marrow_shard"
   },
   "berries": {
     "name": "Berries",
@@ -66,7 +83,8 @@
     "tags": [
       "raw"
     ],
-    "nutrition": 6
+    "nutrition": 6,
+    "model": "berries_basket"
   },
   "root": {
     "name": "Wild Root",
@@ -78,7 +96,8 @@
     "tags": [
       "raw"
     ],
-    "nutrition": 8
+    "nutrition": 8,
+    "model": "berries_basket"
   },
   "raw_meat": {
     "name": "Raw Meat",
@@ -90,7 +109,8 @@
     "tags": [
       "raw"
     ],
-    "nutrition": 10
+    "nutrition": 10,
+    "model": "crate"
   },
   "cooked_meal": {
     "name": "Cooked Meal",
@@ -102,7 +122,8 @@
     "tags": [
       "meal"
     ],
-    "nutrition": 30
+    "nutrition": 30,
+    "model": "crate"
   },
   "dried_meat": {
     "name": "Dried Meat",
@@ -114,7 +135,8 @@
     "tags": [
       "preserved"
     ],
-    "nutrition": 14
+    "nutrition": 14,
+    "model": "crate"
   },
   "grain": {
     "name": "Grain",
@@ -126,7 +148,8 @@
     "tags": [
       "raw"
     ],
-    "nutrition": 5
+    "nutrition": 5,
+    "model": "crate"
   },
   "seed_grain": {
     "name": "Seed Grain",
@@ -137,7 +160,8 @@
     "spoil_days": 0,
     "tags": [
       "seed"
-    ]
+    ],
+    "model": "crate"
   },
   "water_bucket": {
     "name": "Bucket of Water",
@@ -148,7 +172,8 @@
     "spoil_days": 0,
     "tags": [
       "water"
-    ]
+    ],
+    "model": "crate"
   },
   "axe_iron": {
     "name": "Iron Axe",

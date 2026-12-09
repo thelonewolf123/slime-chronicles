@@ -99,6 +99,9 @@ for (const [id, n] of Object.entries(NEEDS)) {
 need(Array.isArray(TEMPERAMENT), 'temperament must be an array')
 for (const t of TEMPERAMENT || []) need(isStr(t), `temperament entry ${t}`)
 
+// item -> model references
+for (const [id, it] of Object.entries(ITEMS)) if (it.model !== undefined) need(ASSETS[it.model], `item ${id}: model ${it.model} is not an asset`)
+
 // --- assets -------------------------------------------------------------------
 for (const [id, a] of Object.entries(ASSETS)) {
   const w = `asset ${id}`

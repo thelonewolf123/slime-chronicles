@@ -1,0 +1,15 @@
+class_name SimSetup
+extends RefCounted
+
+## Wires the simulation for play: which systems exist and what a fresh or
+## loaded world needs before commands run.
+
+
+static func install() -> void:
+	Sim.clear_systems()
+	Sim.register_system(ItemsSystem.new())
+
+
+## Call after new_world() or load_world().
+static func prepare_world() -> void:
+	ItemsSystem.ensure(Sim.world)

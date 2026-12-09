@@ -13,12 +13,15 @@ var nav = null                   ## Nav (pathfinding) — set by main
 var story = null                 ## Story (quest runtime) — set by main
 var kingdom = null               ## Kingdom (nation building) — set by main
 
+const LEGACY_ITEMS := {"wood": "plank", "stone": "stone", "food": "berries", "essence": "marrow_shard"}
+
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--save-root="):
 			use_save_root(arg.trim_prefix("--save-root="))
+	SimSetup.install()
 	reset()
 
 
@@ -67,6 +70,27 @@ func has_save() -> bool:
 	return Saves.has_slot(SLOT) or Saves.has_legacy()
 
 
+const AUTOSAVE_SECONDS := 300.0
+var _autosave_timer := 0.0
+
+
+func _process(delta: float) -> void:
+	if not Sim.running or Sim.world == null or get_tree().paused:
+		return
+	_autosave_timer += delta
+	if _autosave_timer >= AUTOSAVE_SECONDS:
+		_autosave_timer = 0.0
+		autosave()
+
+
+## Rotating autosave (auto_1..3); the main slot is left alone.
+func autosave() -> void:
+	if player:
+		var p := player.global_position
+		state.position = [p.x, p.y, p.z]
+	Saves.autosave({"legacy": state, "sim": Sim.save_data()}, {"quest_index": int(state.get("quest_index", 0)), "time": float(state.get("time", 9.0))})
+
+
 func save() -> void:
 	if player:
 		var p := player.global_position
@@ -94,8 +118,10 @@ func load_save() -> bool:
 	for k in state.devoured:
 		state.devoured[k] = int(state.devoured[k])
 	var sim_data: Dictionary = sections.get("sim", {})
+	SimSetup.install()
 	if not sim_data.is_empty():
 		Sim.load_world(sim_data)
+		SimSetup.prepare_world()
 	else:
 		Sim.world = null
 	return true
@@ -103,9 +129,11 @@ func load_save() -> bool:
 
 ## Called once a game is started or loaded.
 func begin_sim() -> void:
+	SimSetup.install()
 	if Sim.world == null:
 		Sim.new_world(int(state.get("world_seed", 1)))
 		Sim.world.clock.set_hour(float(state.get("time", 9.0)))
+	SimSetup.prepare_world()
 	Sim.running = true
 
 
@@ -147,15 +175,36 @@ func height_at(x: float, z: float) -> float:
 	return world.height_at(x, z) if world else 0.0
 
 
-func add_resources(res: Dictionary) -> void:
+func add_resources(res: Dictionary, at: Variant = null) -> void:
+	if Sim.world == null:
+		return
+	var pos: Vector3 = Vector3.ZERO
+	if at is Vector3:
+		pos = at as Vector3
+	elif player:
+		pos = player.global_position
+	var i := 0
 	for k in res:
-		state.resources[k] = int(state.resources.get(k, 0)) + int(res[k])
+		var amount := int(res[k])
+		if amount <= 0:
+			continue
+		var def_id := str(LEGACY_ITEMS.get(str(k), ""))
+		if def_id == "":
+			continue
+		var offset := Vector3(cos(float(i) * 2.1), 0.0, sin(float(i) * 2.1)) * 1.2
+		_cmd("spawn_item", {"def": def_id, "count": amount, "pos": Items.arr(pos + offset)})
+		i += 1
 	Events.resources_changed.emit()
 
 
 func can_afford(cost: Dictionary) -> bool:
+	if Sim.world == null:
+		return false
 	for k in cost:
-		if int(state.resources.get(k, 0)) < int(cost[k]):
+		var def_id := str(LEGACY_ITEMS.get(str(k), ""))
+		if def_id == "":
+			return false
+		if Items.stockpile_total(Sim.world, def_id) < int(cost[k]):
 			return false
 	return true
 
@@ -163,10 +212,78 @@ func can_afford(cost: Dictionary) -> bool:
 func pay(cost: Dictionary) -> bool:
 	if not can_afford(cost):
 		return false
+	var converted: Dictionary = {}
 	for k in cost:
-		state.resources[k] = int(state.resources[k]) - int(cost[k])
+		var def_id := str(LEGACY_ITEMS[str(k)])
+		converted[def_id] = int(converted.get(def_id, 0)) + int(cost[k])
+	var result := _cmd("consume_stockpiled", {"cost": converted}) == ""
 	Events.resources_changed.emit()
-	return true
+	return result
+
+
+## Total of a legacy resource key sitting in stockpiles (0 without a world).
+func stockpiled(key: String) -> int:
+	if Sim.world == null:
+		return 0
+	var def_id := str(LEGACY_ITEMS.get(key, ""))
+	if def_id == "":
+		return 0
+	return Items.stockpile_total(Sim.world, def_id)
+
+
+## Test/debug helper: stake a stockpile at pos when none covers it, then load
+## the legacy resource amounts straight into it.
+func grant_stockpiled(res: Dictionary, pos: Vector3) -> void:
+	if Sim.world == null:
+		return
+	var stockpile := Items.stockpile_at(Sim.world, pos)
+	if stockpile == 0:
+		_cmd("stake_stockpile", {"pos": Items.arr(pos), "radius": 6.0})
+		stockpile = Items.stockpile_at(Sim.world, pos)
+	if stockpile == 0:
+		return
+	for k in res:
+		var def_id := str(LEGACY_ITEMS.get(str(k), ""))
+		var amount := int(res[k])
+		if def_id == "" or amount <= 0:
+			continue
+		_cmd("spawn_in_container", {"container": stockpile, "def": def_id, "count": amount})
+
+
+## Move the legacy counters into a physical stockpile once, for old saves.
+func migrate_legacy_resources(pos: Vector3) -> void:
+	if Sim.world == null:
+		return
+	var has_any := false
+	for k in state.resources:
+		if int(state.resources[k]) > 0:
+			has_any = true
+			break
+	if not has_any:
+		return
+	var stockpile := Items.stockpile_at(Sim.world, pos)
+	if stockpile == 0:
+		_cmd("stake_stockpile", {"pos": Items.arr(pos), "radius": 4.0})
+		stockpile = Items.stockpile_at(Sim.world, pos)
+	for k in state.resources:
+		var def_id := str(LEGACY_ITEMS.get(str(k), ""))
+		var amount := int(state.resources[k])
+		if def_id == "" or amount <= 0:
+			continue
+		var room := Items.room_for(Sim.world, stockpile, def_id) if stockpile != 0 else 0
+		var stored := mini(amount, room)
+		if stored > 0:
+			_cmd("spawn_in_container", {"container": stockpile, "def": def_id, "count": stored})
+		var leftover := amount - stored
+		if leftover > 0:
+			_cmd("spawn_item", {"def": def_id, "count": leftover, "pos": Items.arr(pos)})
+	for k in state.resources:
+		state.resources[k] = 0
+	Events.toast.emit("Your stores now sit in a stockpile")
+
+
+func _cmd(kind: String, args: Dictionary) -> String:
+	return Sim.execute(SimCommand.new(kind, args, 0))
 
 
 func unlock_skill(id: String) -> void:

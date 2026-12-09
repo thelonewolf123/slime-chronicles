@@ -80,7 +80,7 @@ func _do(q: Dictionary) -> void:
 			await f(60)
 		"build":
 			var b = Data.building(q.target)
-			G.add_resources({"wood": 200, "stone": 200, "food": 200, "essence": 200})
+			G.grant_stockpiled({"wood": 200, "stone": 200, "food": 200, "essence": 200}, G.player.global_position + Vector3(4, 0, 0))
 			await f(5)
 			p.teleport(main.kingdom.plot_position(q.target) + Vector3(0, 1, 2.5)); await f(20)
 			var best = null

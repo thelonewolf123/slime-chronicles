@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// SLIME CHRONICLES — asset budgets.
+// MARROWBORN — asset budgets.
 //
 //   path:      res:// path of the exported .glb
 //   category:  prop · creature · citizen · building · nature
@@ -16,6 +16,12 @@ export const ASSETS = {
     anims: [],
     materials: ['Stone', 'StoneDark'],
   },
+  log: { path: 'res://assets/models/props/log.glb', category: 'prop', max_tris: 250, anims: [], materials: ['Bark', 'Heartwood'] },
+  plank_bundle: { path: 'res://assets/models/props/plank_bundle.glb', category: 'prop', max_tris: 300, anims: [], materials: ['Timber', 'Rope'] },
+  berries_basket: { path: 'res://assets/models/props/berries_basket.glb', category: 'prop', max_tris: 900, anims: [], materials: ['Wicker', 'Berry', 'Leaf'] },
+  crate: { path: 'res://assets/models/props/crate.glb', category: 'prop', max_tris: 400, anims: [], materials: ['Timber', 'TimberDark'] },
+  stockpile_marker: { path: 'res://assets/models/props/stockpile_marker.glb', category: 'prop', max_tris: 300, anims: [], materials: ['Timber', 'Cloth', 'Rope'] },
+  marrow_shard: { path: 'res://assets/models/props/marrow_shard.glb', category: 'prop', max_tris: 300, anims: [], materials: ['Marrow', 'Slate'] },
   goblin: {
     path: 'res://assets/models/characters/goblin.glb',
     category: 'creature',

@@ -35,7 +35,7 @@
 | 0.7 | **SaveService:** typed envelope, named slots, atomic write with `.bak` fallback, migrations, refusal of newer saves, legacy import (`user://save.json` read, never deleted) | ✅ |
 | 0.8 | **Defs pipeline:** `godot/defs-src/*.mjs` → `build.mjs` (validated) → `godot/data/defs/*.json`; `Defs` autoload. First defs: items, tools, skills, needs, tuning. | ✅ |
 | 0.9 | **Legacy wired through the new services:** `Game.save()` and `load_save()` go through SaveService (legacy state as a section); `DayNight` reads `Sim.clock` | ✅ |
-| 0.7b | Autosave rotation (`auto_1..3`) and a slot picker in the menus. **Moved to M1.** | ☐ |
+| 0.7b | Autosave rotation (`auto_1..3`, every 5 min) done in M1 ✅. The slot picker UI moves to M10 (save slots UI). | ✅ |
 | 0.10 | **Asset pipeline:** `asset-src/lib/lowpoly.py`, `.gdignore`, `goblin.py` import fixed, smoke asset `props/stone_block`, `tools/test_assets.gd` | ✅ |
 
 **Acceptance criteria**
@@ -49,11 +49,11 @@
 
 ---
 
-## M1: Physical economy · M
+## M1: Physical economy · M ✅ (2026-12-09)
 **Goal:** resources are things in the world.
 - `ItemStack`, `Container`, `Stockpile` (cells), reservations. Commands `pickup`, `drop`, `stake_stockpile`, `transfer`.
 - World item entities (sim) plus `ItemPickupView` and `StockpileView`. The Germ (still the legacy body) carries 4 stacks.
-- Legacy devourables that gave `resources` now spawn **physical items** instead of incrementing counters. **The legacy resource counter HUD is removed.** (The legacy build menu keeps working by reading the stockpile totals until M4 replaces it.)
+- Legacy devourables that gave `resources` now spawn **physical items** instead of incrementing counters. **The legacy resource counter HUD is removed**, replaced by a readout of what the Germ carries and what physically sits in stockpiles. (The legacy build menu keeps working by consuming stockpiled items until M4 replaces it.) Legacy mapping: wood → plank, stone → stone, food → berries, essence → marrow_shard. Old saves' counters become a staked stockpile once.
 - Assets: `log`, `plank_bundle`, `stone_block`, `berries_basket`, `crate`, stockpile marker.
 
 **Acceptance:** 🎮 pick up logs and stones, carry them, drop them into a staked stockpile, and see the stacks. Save and load restores every item and its location. `test_items_invariants` (fuzzed: conservation, no negatives, reservations consistent).

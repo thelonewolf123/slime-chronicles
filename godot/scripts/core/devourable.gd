@@ -82,7 +82,7 @@ func _on_interacted(player: Node3D) -> void:
 		Game.heal(heal)
 	Game.state.mana = minf(float(Game.state.mana_max), float(Game.state.mana) + mana)
 	if not resources.is_empty():
-		Game.add_resources(resources)
+		Game.add_resources(resources, global_position)
 	Events.devoured.emit(kind, global_position)
 	var reward := _reward_text()
 	if reward != "":

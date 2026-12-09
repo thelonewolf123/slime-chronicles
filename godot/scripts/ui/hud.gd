@@ -76,10 +76,10 @@ var _boss_hp := 0.0
 var _boss_trail_value := 0.0
 var _boss_trail_speed := 0.0
 
-# Resources.
+# Carrying / stockpiles.
 var _resources_panel: PanelContainer
-var _resource_labels: Dictionary = {}
-var _resource_values: Dictionary = {}
+var _resources_box: VBoxContainer
+var _resources_dirty := false
 
 # Skills.
 var _skill_panel: PanelContainer
@@ -167,6 +167,8 @@ func _ready() -> void:
 	Events.input_mode_changed.connect(_on_input_mode_changed)
 	Events.boss_changed.connect(_on_boss_changed)
 	Events.resources_changed.connect(_on_resources_changed)
+	if not Sim.sim_event.is_connected(_on_sim_event):
+		Sim.sim_event.connect(_on_sim_event)
 	Events.building_built.connect(_on_building_built)
 	Events.skill_unlocked.connect(_on_skill_unlocked)
 	Events.form_unlocked.connect(_on_form_unlocked)
@@ -438,7 +440,7 @@ func _tick_overlays() -> void:
 	if _boss_panel != null:
 		_boss_panel.visible = not hidden and _boss_enemy != null and is_instance_valid(_boss_enemy)
 	if _resources_panel != null:
-		_resources_panel.visible = not hidden and _has_hearth()
+		_resources_panel.visible = not hidden
 	if _skill_panel != null:
 		_skill_panel.visible = not hidden and not _skill_slots.is_empty()
 	if _form_panel != null:
@@ -985,7 +987,7 @@ func _build_resources() -> void:
 	_resources_panel.name = "Resources"
 	_resources_panel.anchor_left = 1.0
 	_resources_panel.anchor_right = 1.0
-	_resources_panel.offset_left = -24.0 - 200.0
+	_resources_panel.offset_left = -24.0 - 230.0
 	_resources_panel.offset_right = -24.0
 	_resources_panel.offset_top = 24.0
 	_resources_panel.offset_bottom = 24.0
@@ -995,87 +997,110 @@ func _build_resources() -> void:
 	_resources_panel.add_theme_stylebox_override("panel", _panel_style(12, 14.0, 10.0))
 	_root.add_child(_resources_panel)
 
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 4)
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_resources_panel.add_child(box)
-
-	var title := _make_label_sized("STOCKPILE", 14, MUTED)
-	box.add_child(title)
-
-	var dots := {
-		"wood": Color("#c99a63"),
-		"stone": Color("#a8adb0"),
-		"food": Color("#d9c76a"),
-		"essence": ESSENCE_COLOR,
-	}
-	var names: Dictionary = {}
-	var raw_names = Data.raw.get("resources", {})
-	if typeof(raw_names) == TYPE_DICTIONARY:
-		names = raw_names
-
-	for key: String in RESOURCE_ORDER:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 7)
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		box.add_child(row)
-
-		var dot := ColorRect.new()
-		dot.color = dots.get(key, MUTED)
-		dot.custom_minimum_size = Vector2(8.0, 8.0)
-		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_child(dot)
-
-		var name_label := _make_label_sized(str(names.get(key, key.capitalize())), 15, TEXT_COLOR)
-		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(name_label)
-
-		var value_label := _make_label_sized("0", 15, Color("#eef4ff"))
-		value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		value_label.custom_minimum_size = Vector2(40.0, 0.0)
-		row.add_child(value_label)
-		_resource_labels[key] = value_label
+	_resources_box = VBoxContainer.new()
+	_resources_box.name = "Rows"
+	_resources_box.add_theme_constant_override("separation", 4)
+	_resources_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_resources_panel.add_child(_resources_box)
 
 	_resources_panel.visible = false
 
 
-func _refresh_resources(pulse: bool) -> void:
-	var resources: Dictionary = {}
-	var stored = Game.state.get("resources", {})
-	if typeof(stored) == TYPE_DICTIONARY:
-		resources = stored
-	for key: String in RESOURCE_ORDER:
-		var label := _resource_labels.get(key) as Label
-		if label == null:
-			continue
-		var value := int(resources.get(key, 0))
-		label.text = str(value)
-		if pulse and _resource_values.has(key) and int(_resource_values[key]) != value:
-			_pulse_label(label)
-		_resource_values[key] = value
+func _resource_title(text: String) -> void:
+	_resources_box.add_child(_make_label_sized(text, 14, MUTED))
 
 
-func _pulse_label(label: Label) -> void:
-	label.modulate = Color(1.0, 0.92, 0.64, 1.0)
-	var tween := create_tween()
-	tween.tween_property(label, "modulate", Color.WHITE, 0.35)
+func _resource_muted(text: String) -> void:
+	_resources_box.add_child(_make_label_sized(text, 14, Color(MUTED.r, MUTED.g, MUTED.b, 0.62)))
+
+
+func _resource_carry_row(text: String) -> void:
+	_resources_box.add_child(_make_label_sized(text, 15, TEXT_COLOR))
+
+
+func _resource_store_row(text: String, count: int) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 7)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_resources_box.add_child(row)
+
+	var name_label := _make_label_sized(text, 15, TEXT_COLOR)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(name_label)
+
+	var value_label := _make_label_sized(str(count), 15, Color("#eef4ff"))
+	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	value_label.custom_minimum_size = Vector2(40.0, 0.0)
+	row.add_child(value_label)
+
+
+func _item_name(def_id: String) -> String:
+	var name := str(Defs.item(def_id).get("name", ""))
+	return name if name != "" else def_id.capitalize()
+
+
+func _refresh_resources(_pulse := false) -> void:
+	if _resources_box == null:
+		return
+	for child in _resources_box.get_children():
+		_resources_box.remove_child(child)
+		child.queue_free()
+
+	_resource_title("CARRYING")
+	var carried := 0
+	if Sim.world != null:
+		var carry := Items.player_carry(Sim.world)
+		for item_id in Items.stacks_in(Sim.world, carry):
+			if carried >= 4:
+				break
+			var record: Dictionary = Sim.world.store("items").get(item_id, {})
+			var def_id := str(record.get("def", ""))
+			_resource_carry_row("%s ×%d" % [_item_name(def_id), int(record.get("count", 0))])
+			carried += 1
+	if carried == 0:
+		_resource_muted("—")
+
+	_resource_title("IN STOCKPILES")
+	var totals: Dictionary = {}
+	if Sim.world != null:
+		totals = Items.stockpile_totals(Sim.world)
+	if totals.is_empty():
+		if Sim.world != null and not Items.stockpiles(Sim.world).is_empty():
+			_resource_muted("Empty — drop items inside the ring")
+		else:
+			_resource_muted("No stockpile yet — %s to stake one" % Inputs.label("stake"))
+	else:
+		for def_id in totals:
+			_resource_store_row(_item_name(str(def_id)), int(totals[def_id]))
+
+	_resource_muted("%s pick up · %s drop · %s stake" % [
+		Inputs.label("pickup"), Inputs.label("drop"), Inputs.label("stake"),
+	])
 
 
 func _tick_resources() -> void:
 	if _resources_panel == null:
 		return
-	var visible := _has_hearth() and not _overlays_hidden
+	var visible := not _overlays_hidden
 	if _resources_panel.visible != visible:
 		_resources_panel.visible = visible
+	if _resources_dirty:
+		_resources_dirty = false
+		_refresh_resources(false)
 
 
 func _on_resources_changed() -> void:
-	_refresh_resources(true)
+	_resources_dirty = true
+
+
+func _on_sim_event(event: Dictionary) -> void:
+	var type := str(event.get("type", ""))
+	if type.begins_with("item_") or type.begins_with("stockpile_"):
+		_resources_dirty = true
 
 
 func _on_building_built(_building_id: String) -> void:
-	_refresh_resources(false)
+	_resources_dirty = true
 
 
 # --- skill bar ---------------------------------------------------------------

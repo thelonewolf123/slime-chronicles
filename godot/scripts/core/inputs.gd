@@ -26,6 +26,9 @@ const BINDINGS := {
 	"form_cycle": [KEY_R, "jb:4"],               # View / Create
 	"menu": [KEY_ESCAPE, "jb:6"],                # Menu / Options
 	"journal": [KEY_TAB, KEY_K, "jb:11"],        # D-pad up
+	"pickup": [KEY_G, "jb:12"],                  # D-pad down
+	"drop": [KEY_X, "jb:13"],                    # D-pad left
+	"stake": [KEY_B, "jb:14"],                   # D-pad right
 	"advance": [KEY_SPACE, KEY_ENTER, "mb:1", "jb:0"],
 }
 
@@ -35,13 +38,16 @@ const BINDINGS := {
 const LABELS := {
 	"keyboard": {"move_forward": "WASD", "look": "Mouse", "jump": "Space", "dash": "Shift",
 		"attack": "LMB", "interact": "F", "skill": "E", "burst": "Q", "lock_on": "RMB",
-		"form_cycle": "R", "menu": "Esc", "journal": "Tab", "advance": "Space"},
+		"form_cycle": "R", "menu": "Esc", "journal": "Tab", "advance": "Space",
+		"pickup": "G", "drop": "X", "stake": "B"},
 	"xbox": {"move_forward": "L-Stick", "look": "R-Stick", "jump": "A", "dash": "B",
 		"attack": "X", "interact": "Y", "skill": "RB", "burst": "LB", "lock_on": "R3",
-		"form_cycle": "View", "menu": "Menu", "journal": "D-Pad Up", "advance": "A"},
+		"form_cycle": "View", "menu": "Menu", "journal": "D-Pad Up", "advance": "A",
+		"pickup": "D-Pad Down", "drop": "D-Pad Left", "stake": "D-Pad Right"},
 	"playstation": {"move_forward": "L-Stick", "look": "R-Stick", "jump": "✕", "dash": "○",
 		"attack": "□", "interact": "△", "skill": "R1", "burst": "L1", "lock_on": "R3",
-		"form_cycle": "Create", "menu": "Options", "journal": "D-Pad Up", "advance": "✕"},
+		"form_cycle": "Create", "menu": "Options", "journal": "D-Pad Up", "advance": "✕",
+		"pickup": "D-Pad Down", "drop": "D-Pad Left", "stake": "D-Pad Right"},
 }
 
 var mode := "keyboard"        ## "keyboard" | "gamepad"

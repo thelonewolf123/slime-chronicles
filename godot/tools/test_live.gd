@@ -20,6 +20,20 @@ func f(n: int) -> void:
 		await get_tree().process_frame
 
 
+func pf(n: int) -> void:
+	for i in n:
+		await get_tree().physics_frame
+
+
+## Press an action so the real controller path sees it, let one physics frame
+## consume the press, then release and let the release settle.
+func tap_action(action: String) -> void:
+	Input.action_press(action)
+	await pf(2)
+	Input.action_release(action)
+	await pf(2)
+
+
 func check(name: String, ok: bool, detail: String = "") -> void:
 	if ok:
 		print("T PASS %s" % name)
@@ -36,6 +50,17 @@ func shot(name: String) -> void:
 		print("T WARN screenshot %s failed: %s" % [path, error_string(err)])
 	else:
 		print("S screenshot ", path)
+
+
+## Stockpile totals as a stable, int-normalised dict for JSON comparison.
+func _stock_totals(world: SimWorld) -> Dictionary:
+	var raw := Items.stockpile_totals(world)
+	var out: Dictionary = {}
+	var keys: Array = raw.keys()
+	keys.sort()
+	for key in keys:
+		out[str(key)] = int(raw[key])
+	return out
 
 
 func boot() -> void:
@@ -108,6 +133,74 @@ func _ready() -> void:
 
 	await measure_perf()
 
+	# --- M1 items: stake, spawn, pick up, store, and persist through continue ---
+	# A new game opens with the intro dialogue, which locks player input; dismiss
+	# it through the real advance action so the carry controller receives input.
+	var dismiss_tries := 0
+	while dismiss_tries < 60 and bool(Game.player.get("input_locked")):
+		await tap_action("advance")
+		await f(6)
+		dismiss_tries += 1
+	if dismiss_tries >= 60 and bool(Game.player.get("input_locked")):
+		print("T WARN m1 player still input-locked after %d advance taps" % dismiss_tries)
+
+	var p: Vector3 = Game.player.global_position
+	var fwd := -Game.player.global_transform.basis.z
+	fwd.y = 0
+	fwd = fwd.normalized()
+
+	await tap_action("stake")
+	check("m1_stockpile_staked", Items.stockpiles(Sim.world).size() >= 1, "stockpiles=%d" % Items.stockpiles(Sim.world).size())
+
+	var stake_ids := Items.stockpiles(Sim.world)
+	var centre := Vector3.ZERO
+	if not stake_ids.is_empty():
+		var stake_record: Dictionary = Sim.world.store("containers")[stake_ids[0]]
+		centre = Items.vec(stake_record.get("pos", []))
+
+	Sim.execute(SimCommand.new("spawn_item", {"def": "log", "count": 2, "pos": Items.arr(p + Vector3(0.6, 0, 0))}, 0))
+	Sim.execute(SimCommand.new("spawn_item", {"def": "stone", "count": 7, "pos": Items.arr(p + Vector3(-0.6, 0, 0.3))}, 0))
+	await f(10)
+
+	var view := main.get_node_or_null("Items") as ItemWorldView
+	check(
+		"m1_items_visible",
+		view != null and view.item_count_nodes() >= 2,
+		"view=%s nodes=%d" % [str(view != null), view.item_count_nodes() if view != null else -1]
+	)
+	shot("items_ground.png")
+
+	await tap_action("pickup")
+	await tap_action("pickup")
+	check(
+		"m1_carrying",
+		Items.stacks_in(Sim.world, Items.player_carry(Sim.world)).size() == 2,
+		"carried=%d" % Items.stacks_in(Sim.world, Items.player_carry(Sim.world)).size()
+	)
+
+	if Game.player.has_method("teleport"):
+		Game.player.teleport(centre + Vector3(0, 1, 0))
+	else:
+		Game.player.global_position = centre + Vector3(0, 1, 0)
+	await pf(2)
+
+	var carried := Items.stacks_in(Sim.world, Items.player_carry(Sim.world))
+	for item_id in carried:
+		var reason: String = Sim.execute(SimCommand.new("drop", {"item": item_id, "pos": Items.arr(centre)}, -1))
+		if reason != "":
+			print("T WARN m1 drop %d rejected: %s" % [item_id, reason])
+	await f(10)
+	check(
+		"m1_stored",
+		Items.stockpile_total(Sim.world, "log") >= 2 and Items.stockpile_total(Sim.world, "stone") >= 7,
+		"log=%d stone=%d" % [Items.stockpile_total(Sim.world, "log"), Items.stockpile_total(Sim.world, "stone")]
+	)
+
+	await f(30)
+	shot("items_stockpile.png")
+
+	var stock_before := JSON.stringify(_stock_totals(Sim.world))
+
 	var saved_tick: int = Sim.world.clock.tick
 	var saved_pos: Vector3 = Game.player.global_position
 	Game.save()
@@ -129,6 +222,11 @@ func _ready() -> void:
 		"continue_restores_position",
 		Game.player.global_position.distance_to(saved_pos) < 2.0,
 		"saved=%s now=%s dist=%.3f" % [str(saved_pos), str(Game.player.global_position), Game.player.global_position.distance_to(saved_pos)]
+	)
+	check(
+		"m1_items_persist",
+		JSON.stringify(_stock_totals(Sim.world)) == stock_before,
+		"before=%s after=%s" % [stock_before, JSON.stringify(_stock_totals(Sim.world))]
 	)
 	shot("continued.png")
 

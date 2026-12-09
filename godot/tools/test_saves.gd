@@ -181,6 +181,18 @@ func check_continue_uses_slot() -> void:
 	check("continue_uses_slot", ok, "loaded=%s world=%s" % [str(loaded), str(Sim.world != null)])
 
 
+func check_autosave_rotation() -> void:
+	var main_md5 := file_md5(Saves.slot_path("main"))
+	for i in 4:
+		Saves.autosave({"n": {"i": i}})
+	var newest: Dictionary = Saves.load_slot("auto_1")
+	var oldest: Dictionary = Saves.load_slot("auto_3")
+	var ok: bool = bool(newest.get("ok", false)) and bool(oldest.get("ok", false)) \
+		and int(sections_of(newest).n.i) == 3 and int(sections_of(oldest).n.i) == 1 \
+		and not Saves.has_slot("auto_4") and file_md5(Saves.slot_path("main")) == main_md5
+	check("autosave_rotation", ok, "auto_1/auto_3 contents or main slot changed")
+
+
 func check_real_save_untouched() -> void:
 	var real_path := "user://save.json"
 	var real_md5_after: String = FileAccess.get_md5(real_path) if FileAccess.file_exists(real_path) else "absent"
@@ -206,6 +218,7 @@ func _ready() -> void:
 	check_legacy_import()
 	check_save_after_import()
 	check_continue_uses_slot()
+	check_autosave_rotation()
 	check_real_save_untouched()
 
 	print("T done failures=%d" % failures)

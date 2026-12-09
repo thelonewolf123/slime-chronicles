@@ -67,3 +67,26 @@ M0 tasks 0.4–0.10 (save isolation, test runner, Sim core, SaveService, Defs, l
 
 ### Next
 M1 Physical economy: an item and container model in the sim, world item stacks, carrying, stockpiles, and `test_items_invariants`.
+
+---
+
+## 2026-12-09: M1 Physical economy complete
+
+### Built
+- `scripts/sim/items.gd` (`Items`: static item and container rules) and `scripts/sim/systems/items_system.gd` (commands `spawn_item`, `pickup`, `drop`, `stake_stockpile`, `remove_stockpile`, `transfer`, `spawn_in_container`, `consume_stockpiled`). Stacks respect `stack` from defs; stockpiles have cell capacity (π r² / 0.81 cells); the Germ carries 4 stacks. Reservations (`reserved`) are ready for M3 jobs.
+- `scripts/sim/sim_setup.gd` (`SimSetup.install/prepare_world`) is the one place systems are registered. `Sim.execute()` gives UI actions a same-tick answer, still through the command registry.
+- Legacy bridge: `Game.add_resources` now spawns physical stacks on the ground where the creature or devourable was. `can_afford`/`pay` read and consume stockpiled items. Old saves' counters are moved into a stockpile once (`migrate_legacy_resources`). `state.resources` no longer changes.
+- Views and controls: `ItemWorldView` (GLB per item via `defs.items.model`; stack counts; stockpile ring and marker), `CarryController` (G/D-pad down pick up, X/D-pad left drop, B/D-pad right stake). The HUD shows CARRYING plus IN STOCKPILES instead of the old counters.
+- Assets (Blender headless, `.blend` plus GLB, budgets in `defs/assets`): `log` 84 tris, `plank_bundle` 168, `berries_basket` 688, `crate` 288, `stockpile_marker` 288, `marrow_shard` 114 (emissive), and `stone_block` recoloured to slate. `asset-src/build_all.sh` rebuilds everything.
+- Autosave rotation (`Saves.autosave`, `auto_1..3`, every 5 real minutes while playing).
+- Defs: `marrow_shard` item; `model` per item, validated against assets.
+
+### Tests actually run
+- `test_items` 10/10, including a 3,000-operation fuzz (pickup, drop, transfer) with invariants and per-def conservation checked every 100 operations, and save/load hash equality afterwards.
+- `test_live` (windowed): stake through the real input action, items visible, pickup through input ×2, stored in the stockpile, and the stockpile totals identical after save → fresh boot → Continue. Screenshots reviewed.
+- `test_saves` 12/12 (new: `autosave_rotation`). Full `run_tests.sh` 13/13.
+
+### Known gaps
+- Items in the carry container aren't shown on the Germ's body yet (they're in the HUD only).
+- Ground items don't spoil yet (M5).
+- The slot picker UI is deferred to M10.

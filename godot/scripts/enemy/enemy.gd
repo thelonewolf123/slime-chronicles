@@ -1488,7 +1488,7 @@ func _die() -> void:
 	if Data.raw.has("kill_resources"):
 		res = Data.raw["kill_resources"].get(kind, {})
 	if not res.is_empty():
-		Game.add_resources(res)
+		Game.add_resources(res, global_position)
 
 	_drop_loot()
 	_sink_and_free()
