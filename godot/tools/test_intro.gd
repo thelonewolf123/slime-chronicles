@@ -2,7 +2,7 @@ extends Node
 # God's Heir opening and first boss (STORY.md Prologue to Chapter 3):
 #  A. A new game opens on the Prologue's flood backdrop, then wakes in the
 #     sinkhole with no colony anywhere.
-#  B. Tendril Lash (real input) kills a scavenger; absorbing its remains grows
+#  B. Jelly Lash (real input) kills a scavenger; absorbing its remains grows
 #     the Clicking Throat and Scurrier Legs organs (Scurry dash).
 #  C. Mira's outro after the thornhounds waits until Ethan walks up to her.
 #  D. The refugees settle (colony founded) only after Chapter 1.
@@ -70,7 +70,7 @@ func _ready() -> void:
 	await skip_dialogue(); await f(30)
 	check(main.dialogue.backdrop() == "", "A the backdrop clears when he opens his eyes")
 	check(not Sim.world.flags.has("settlement"), "A no colony in the empty valley")
-	check(bool(G.state.skills.get("tendril_lash", false)), "A Tendril Lash from the start")
+	check(bool(G.state.skills.get("tendril_lash", false)), "A Jelly Lash from the start")
 	var rim: float = main.world.height_at(sink.x - 10.0, sink.z)
 	check(rim - main.world.height_at(sink.x, sink.z) > 5.0, "A the sinkhole is a pit (rim %.1f m up)" % (rim - main.world.height_at(sink.x, sink.z)))
 
@@ -92,7 +92,7 @@ func _ready() -> void:
 		var dead: bool = not is_instance_valid(scav) or scav.hp <= 0.0
 		if is_instance_valid(scav): scav.set_physics_process(true)
 		await f(20)
-		check(dead, "B Tendril Lash killed the scavenger")
+		check(dead, "B Jelly Lash killed the scavenger")
 	await skip_dialogue(); await f(30)
 	check(main.story.current().get("id", "") == "c1_absorb", "B on to absorbing (%s)" % main.story.current().get("id", ""))
 	var remains = get_tree().get_nodes_in_group("devourables").filter(func(d): return d.kind == "scavenger_remains" and d.is_visible_in_tree())

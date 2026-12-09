@@ -378,6 +378,7 @@ func _build_pause() -> void:
 	_pause_first = _menu_button("Resume", _on_resume)
 	buttons.add_child(_pause_first)
 	buttons.add_child(_menu_button("Journal", _on_journal_from_pause))
+	buttons.add_child(_menu_button("Knowledge", _on_knowledge_from_pause))
 	buttons.add_child(_menu_button("Settings", _on_settings_from_pause))
 	buttons.add_child(_menu_button("Save Game", _on_save))
 	buttons.add_child(_menu_button("Quit to Title", _on_quit_to_title))
@@ -412,6 +413,14 @@ func _pause_game() -> void:
 	if not get_tree().paused:
 		get_tree().paused = true
 		Events.paused_changed.emit(true)
+
+
+func _on_knowledge_from_pause() -> void:
+	var panel := get_tree().get_first_node_in_group("knowledge_panel")
+	if panel == null:
+		return
+	close_pause()
+	panel.call("open")
 
 
 func _on_save() -> void:

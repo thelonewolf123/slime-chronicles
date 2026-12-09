@@ -55,17 +55,20 @@ const LABELS := {
 	"keyboard": {"move_forward": "WASD", "look": "Mouse", "jump": "Space", "dash": "Shift",
 		"attack": "LMB", "interact": "F", "skill": "E", "burst": "Q", "lock_on": "RMB",
 		"form_cycle": "R", "menu": "Esc", "journal": "Tab", "advance": "Space",
-		"pickup": "G", "drop": "X", "stake": "B", "mark": "M", "lens": "L", "knowledge": "N"},
+		"pickup": "G", "drop": "X", "stake": "B", "mark": "M", "lens": "L", "knowledge": "N",
+		"field_size": "[ / ]"},
 	"xbox": {"move_forward": "L-Stick", "look": "R-Stick", "jump": "A", "dash": "B",
 		"attack": "RT", "interact": "Y", "skill": "RB", "burst": "LB", "lock_on": "LT",
 		"form_cycle": "View", "menu": "Menu", "journal": "D-Pad Up", "advance": "A",
 		"pickup": "D-Pad Down", "drop": "D-Pad Left", "stake": "D-Pad Right",
-		"mark": "D-Pad Up+", "lens": "L3", "knowledge": "N"},
+		"mark": "D-Pad Up+", "lens": "L3", "knowledge": "Menu › Knowledge",
+		"field_size": "D-Pad Up/Down"},
 	"playstation": {"move_forward": "L-Stick", "look": "R-Stick", "jump": "✕", "dash": "○",
 		"attack": "R2", "interact": "△", "skill": "R1", "burst": "L1", "lock_on": "L2",
 		"form_cycle": "Create", "menu": "Options", "journal": "D-Pad Up", "advance": "✕",
 		"pickup": "D-Pad Down", "drop": "D-Pad Left", "stake": "D-Pad Right",
-		"mark": "D-Pad Up+", "lens": "L3", "knowledge": "N"},
+		"mark": "D-Pad Up+", "lens": "L3", "knowledge": "Options › Knowledge",
+		"field_size": "D-Pad Up/Down"},
 }
 
 var mode := "keyboard"        ## "keyboard" | "gamepad"
@@ -88,6 +91,13 @@ func _build() -> void:
 		InputMap.add_action(action, float(ACTION_DEADZONE.get(action, DEADZONE)))
 		for b in table[action]:
 			InputMap.action_add_event(action, _event(b))
+	# Godot's ui_accept / ui_cancel ship keyboard-only here: add pad A and B so
+	# every menu, slider, option list and dialogue choice works on a controller.
+	for pair in [["ui_accept", JOY_BUTTON_A], ["ui_cancel", JOY_BUTTON_B]]:
+		var j := InputEventJoypadButton.new()
+		j.button_index = pair[1]
+		if not InputMap.action_has_event(pair[0], j):
+			InputMap.action_add_event(pair[0], j)
 
 
 func _event(b) -> InputEvent:

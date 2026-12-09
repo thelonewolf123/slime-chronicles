@@ -67,6 +67,7 @@ func _pickup() -> void:
 		Events.toast.emit(reason.capitalize())
 	else:
 		Events.toast.emit("Picked up %s ×%d" % [name, count])
+		get_tree().call_group("hud", "peek_resources")
 
 
 func _drop() -> void:
@@ -91,6 +92,7 @@ func _drop() -> void:
 	else:
 		stored = Items.stockpile_at(Sim.world, drop_pos) != 0
 	Events.toast.emit(("Stored %s" if stored else "Dropped %s") % name)
+	get_tree().call_group("hud", "peek_resources")
 
 
 ## Toggle the mark on the nearest standing tree or stone outcrop within reach,

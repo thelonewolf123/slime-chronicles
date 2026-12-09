@@ -105,6 +105,11 @@ func _input(event: InputEvent) -> void:
 				grow = 1
 			elif (event as InputEventKey).keycode == KEY_BRACKETLEFT:
 				grow = -1
+		elif event is InputEventJoypadButton and event.pressed:
+			if (event as InputEventJoypadButton).button_index == JOY_BUTTON_DPAD_UP:
+				grow = 1
+			elif (event as InputEventJoypadButton).button_index == JOY_BUTTON_DPAD_DOWN:
+				grow = -1
 		elif event is InputEventMouseButton and event.pressed:
 			if (event as InputEventMouseButton).button_index == MOUSE_BUTTON_WHEEL_UP:
 				grow = 1
@@ -304,7 +309,7 @@ func confirm() -> String:
 			return why
 		line_start = ghost_position
 		_build_ghost()
-		Events.toast.emit("Start staked. Walk to the end and press B again")
+		Events.toast.emit("Start staked. Walk to the end and press %s again" % Inputs.label("stake"))
 		return ""
 	var reason := Sim.execute(_ghost_command())
 	if reason != "":
@@ -333,6 +338,27 @@ func cancel_placement() -> void:
 
 func is_placing() -> bool:
 	return _placing
+
+
+func is_picking() -> bool:
+	return _picking
+
+
+## Button hints for the current placement, as [action, text] pairs.
+func placement_hints() -> Array:
+	var out: Array = []
+	if not _placing:
+		return out
+	var name := _entry_name(_entry_id)
+	if _is_line():
+		out.append(["stake", ("Stake the end of the %s" if line_start != null else "Stake the start of the %s") % name])
+	else:
+		out.append(["stake", "Place %s" % name])
+		out.append(["form_cycle", "Rotate"])
+	if _entry_id == FIELD_ID:
+		out.append(["field_size", "Resize field"])
+	out.append(["menu", "Cancel"])
+	return out
 
 
 func _finish_placement() -> void:

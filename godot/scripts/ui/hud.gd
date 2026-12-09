@@ -39,6 +39,14 @@ var _mana_fill: ProgressBar
 var _mana_label: Label
 
 var _prompt: PanelContainer
+## Context button hints ("[G] Pick up Firewood ×4", placement controls).
+var _actions: PanelContainer
+var _actions_box: VBoxContainer
+var _actions_key := ""
+var _actions_clock := 0.0
+## The stores / carrying panel only shows for a while after something changes.
+const RESOURCES_SHOW_TIME := 5.0
+var _resources_until := 0.0
 var _prompt_label: Label
 var _hold: ProgressBar
 
@@ -132,6 +140,7 @@ class CompassStrip:
 
 
 func _ready() -> void:
+	add_to_group("hud")
 	layer = 5
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
@@ -149,6 +158,7 @@ func _ready() -> void:
 	_build_vignette()
 	_build_stats()
 	_build_prompt()
+	_build_actions()
 	_build_toasts()
 	_build_quest_tracker()
 	_build_compass()
@@ -325,6 +335,112 @@ func _build_prompt() -> void:
 	box.add_child(_hold)
 
 
+func _build_actions() -> void:
+	_actions = PanelContainer.new()
+	_actions.name = "ActionHints"
+	# Bottom-right, above the skill bar: clear of the slime and the subtitles.
+	_actions.anchor_left = 1.0
+	_actions.anchor_right = 1.0
+	_actions.anchor_top = 1.0
+	_actions.anchor_bottom = 1.0
+	_actions.offset_right = -24.0
+	_actions.offset_bottom = -106.0
+	_actions.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_actions.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_actions.add_theme_stylebox_override("panel", _pill_style())
+	_actions.visible = false
+	_root.add_child(_actions)
+	_actions_box = VBoxContainer.new()
+	_actions_box.add_theme_constant_override("separation", 6)
+	_actions_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_actions.add_child(_actions_box)
+
+
+## What the buttons do right here: pick up the item at your feet, drop / store
+## what you carry, or the controls of a building placement.
+func _action_hints() -> Array:
+	var out: Array = []
+	if Sim.world == null or Game.player == null or not is_instance_valid(Game.player):
+		return out
+	var player: Node3D = Game.player
+	if bool(player.get("input_locked")):
+		return out
+	var stake := _stake_tool()
+	if stake != null and bool(stake.call("is_placing")):
+		return stake.call("placement_hints")
+	if stake != null and bool(stake.call("is_picking")):
+		return out
+	var pos := player.global_position
+	var near := Items.nearest_ground_item(Sim.world, pos, CarryController.PICKUP_RANGE)
+	if near != 0:
+		var rec: Dictionary = Sim.world.store("items").get(near, {})
+		out.append(["pickup", "Pick up %s ×%d" % [_item_name(str(rec.get("def", ""))), int(rec.get("count", 0))]])
+	var stacks := Items.stacks_in(Sim.world, Items.player_carry(Sim.world))
+	if not stacks.is_empty():
+		var top: Dictionary = Sim.world.store("items").get(int(stacks[stacks.size() - 1]), {})
+		var name := _item_name(str(top.get("def", "")))
+		var fwd := -player.global_transform.basis.z
+		fwd.y = 0.0
+		var at := pos + (fwd.normalized() if fwd.length_squared() > 0.0001 else Vector3.FORWARD) * CarryController.DROP_DISTANCE
+		if Items.stockpile_at(Sim.world, at) != 0:
+			out.append(["drop", "Store %s in the stores" % name])
+		else:
+			out.append(["drop", "Drop %s" % name])
+	return out
+
+
+func _tick_actions(delta: float) -> void:
+	if _actions == null:
+		return
+	_actions_clock -= delta
+	if _actions_clock > 0.0:
+		return
+	_actions_clock = 0.1
+	var hints: Array = [] if _overlays_hidden_now() else _action_hints()
+	var key := str(hints) + Inputs.mode + Inputs.family
+	if key == _actions_key:
+		return
+	_actions_key = key
+	for c in _actions_box.get_children():
+		_actions_box.remove_child(c)
+		c.queue_free()
+	for h in hints:
+		_actions_box.add_child(_action_row(str(h[0]), str(h[1])))
+	_actions.visible = not hints.is_empty()
+	_actions.reset_size()
+
+
+## One "[key chip]  what it does" row.
+func _action_row(action: String, text: String) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var chip := PanelContainer.new()
+	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("#ffd58a")
+	sb.set_corner_radius_all(6)
+	sb.content_margin_left = 8.0
+	sb.content_margin_right = 8.0
+	sb.content_margin_top = 2.0
+	sb.content_margin_bottom = 2.0
+	chip.add_theme_stylebox_override("panel", sb)
+	var key := Label.new()
+	key.text = Inputs.label(action)
+	key.add_theme_color_override("font_color", Color("#1a1f2b"))
+	key.add_theme_font_size_override("font_size", 15)
+	chip.add_child(key)
+	row.add_child(chip)
+	var label := Label.new()
+	label.text = text
+	label.add_theme_color_override("font_color", Color("#eef4ff"))
+	label.add_theme_font_size_override("font_size", 16)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(label)
+	return row
+
+
 func _pill_style() -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(PANEL_BG.r, PANEL_BG.g, PANEL_BG.b, 0.8)
@@ -363,6 +479,7 @@ func _layout() -> void:
 func _process(delta: float) -> void:
 	_tick_vitals(delta)
 	_tick_prompt()
+	_tick_actions(delta)
 	_tick_overlays()
 	_tick_quest()
 	_tick_compass()
@@ -1092,9 +1209,8 @@ func _refresh_resources(_pulse := false) -> void:
 		for def_id in totals:
 			_resource_store_row(_item_name(str(def_id)), int(totals[def_id]))
 
-	_resource_muted("%s pick up · %s drop · %s build/stake · %s mark tree/rock · %s field lens · %s knowledge" % [
-		Inputs.label("pickup"), Inputs.label("drop"), Inputs.label("stake"),
-		Inputs.label("mark"), Inputs.label("lens"), Inputs.label("knowledge"),
+	_resource_muted("%s build/stake · %s mark tree/rock · %s field lens" % [
+		Inputs.label("stake"), Inputs.label("mark"), Inputs.label("lens"),
 	])
 	if Sim.world != null:
 		var weather := "rain" if WeatherSystem.raining(Sim.world) else "dry"
@@ -1104,7 +1220,8 @@ func _refresh_resources(_pulse := false) -> void:
 func _tick_resources() -> void:
 	if _resources_panel == null:
 		return
-	var visible := not _overlays_hidden and _colony_ui()
+	var now := Time.get_ticks_msec() / 1000.0
+	var visible := not _overlays_hidden and _colony_ui() and (now < _resources_until or _stake_busy())
 	if _resources_panel.visible != visible:
 		_resources_panel.visible = visible
 	if _resources_dirty:
@@ -1116,10 +1233,33 @@ func _on_resources_changed() -> void:
 	_resources_dirty = true
 
 
+## Show the stores / carrying panel for a few seconds (it hides itself again).
+## Called when the player picks up, drops or stores something.
+func peek_resources() -> void:
+	_peek_resources()
+
+
+func _peek_resources() -> void:
+	_resources_until = Time.get_ticks_msec() / 1000.0 + RESOURCES_SHOW_TIME
+
+
+func _stake_busy() -> bool:
+	var stake := _stake_tool()
+	return stake != null and (bool(stake.call("is_picking")) or bool(stake.call("is_placing")))
+
+
+func _stake_tool() -> Node:
+	if Game.player == null or not is_instance_valid(Game.player):
+		return null
+	return Game.player.get_node_or_null("Stake")
+
+
 func _on_sim_event(event: Dictionary) -> void:
 	var type := str(event.get("type", ""))
 	if type.begins_with("item_") or type.begins_with("stockpile_"):
 		_resources_dirty = true
+		if type == "stockpile_staked":
+			_peek_resources()
 
 
 func _on_building_built(_building_id: String) -> void:

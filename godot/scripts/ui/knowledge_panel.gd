@@ -30,6 +30,7 @@ var _teachers: Dictionary = {}     ## design -> chosen teacher id
 
 func _ready() -> void:
 	layer = 20
+	add_to_group("knowledge_panel")
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_root = PanelContainer.new()
 	_root.anchor_left = 0.5
@@ -102,6 +103,18 @@ func open() -> void:
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	refresh()
+	_focus_first.call_deferred()
+
+
+## Put pad / keyboard focus on the first usable button so A works at once.
+func _focus_first() -> void:
+	var stack: Array[Node] = [_root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_front()
+		if n is Button and not (n as Button).disabled and (n as Control).is_visible_in_tree():
+			(n as Button).grab_focus()
+			return
+		stack.append_array(n.get_children())
 
 
 func close() -> void:

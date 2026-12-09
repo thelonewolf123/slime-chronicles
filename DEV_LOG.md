@@ -11,6 +11,32 @@ Newest entries first. Every test listed here was actually run; results are copie
 
 ---
 
+## 2026-12-10: Controller-only play, hidden stores panel, carry hints
+
+### Whole game on a gamepad
+- Pad A now presses any focused button (title, pause, settings, dialogue choices, option lists) and pad B backs out. Godot's `ui_accept` / `ui_cancel` were keyboard-only (`Inputs._build`).
+- The knowledge panel used to open only with the N key. It is now in the pause menu (**Knowledge**) and puts focus on its first button when it opens.
+- Placing a field: D-pad up / down resizes it. The keyboard still uses `[` `]` or the mouse wheel.
+- The "press B again" toast for line buildings now shows the real button for the device.
+
+### Stores panel
+- The CARRYING / IN STOCKPILES panel is hidden during play. It shows for 5 s after the player picks up, drops or stores something, or stakes a stockpile, and stays up while the build picker or a placement is active.
+
+### Button hints
+- A bottom-right hint shows what the buttons do at that spot, each with a key chip in the device's labels:
+  - **Pick up Firewood ×4** while standing over a ground item (D-Pad Down / G), for example after absorbing deadwood.
+  - **Drop Firewood**, or **Store Firewood in the stores** inside a stockpile ring, while carrying (D-Pad Left / X).
+  - Place / Rotate / Resize field / Cancel during building placement.
+
+### Also
+- The skill shows as **Jelly Lash** now; the id `tendril_lash` is unchanged. No voiced line used the old name.
+
+### Tests
+- New `test_pad` drives everything with pad events only: title, New Game, the whole Prologue with A, pause, Knowledge, Settings (slider on the D-pad), backing out with B, pick-up and drop with their hints, and the panel hiding.
+- Full suite: **24 passed, 0 failed**.
+
+---
+
 ## 2026-12-09: Smart story scenes (nobody talks from across the map)
 
 Before this, every quest intro opened a dialogue box the moment the quest began, wherever Ethan was. Now every intro and outro goes through `Story._stage`, and who is in the scene decides when and how it plays:
