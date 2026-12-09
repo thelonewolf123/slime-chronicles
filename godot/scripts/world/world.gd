@@ -32,6 +32,17 @@ var _prop_count := 0
 var _draw_scale: float = 1.0
 var _props_root: Node3D = null
 
+## Parsed props.json payload, kept so individual props can be queried at runtime.
+var _prop_models: Array = []
+var _prop_items: Array = []
+## index (position in props.json "items") -> {
+##   "mm": Array of [MultiMesh, instance_index] (one per mesh part),
+##   "shape": CollisionShape3D or null,
+##   "transforms": Array of Transform3D (original instance transforms, same order as "mm")
+## }
+var _prop_refs: Dictionary = {}
+var _hidden_props: Dictionary = {}
+
 ## Biome albedo colours, indexed by the byte stored in biome.bin.
 var _biome_colors := PackedColorArray([
 	Color("#d8c58f"),  # 0 water (shore bed)
@@ -246,9 +257,16 @@ func _build_props() -> void:
 	var models: Array = data.get("models", [])
 	var solid: Array = data.get("solid", [])
 	var items: Array = data.get("items", [])
+	_prop_models = models
+	_prop_items = items
+	_prop_refs.clear()
+	_hidden_props.clear()
 
+	# Each group entry carries the original item index so props keep a stable
+	# runtime id (their position in props.json "items").
 	var groups := {}
-	for item in items:
+	for idx in items.size():
+		var item = items[idx]
 		if typeof(item) != TYPE_ARRAY or item.size() < 6:
 			continue
 		var m := int(item[0])
@@ -256,7 +274,7 @@ func _build_props() -> void:
 			continue
 		if not groups.has(m):
 			groups[m] = []
-		groups[m].append(item)
+		groups[m].append([item, idx])
 
 	var props_root := Node3D.new()
 	props_root.name = "Props"
@@ -283,7 +301,7 @@ func set_draw_distance(distance: float) -> void:
 		gi.visibility_range_end = float(gi.get_meta("base_range")) * _draw_scale
 
 
-func _build_model_props(model_name: String, items: Array, is_solid: bool, props_root: Node3D, collision_root: Node3D, cells: Dictionary) -> void:
+func _build_model_props(model_name: String, entries: Array, is_solid: bool, props_root: Node3D, collision_root: Node3D, cells: Dictionary) -> void:
 	var path := MODEL_DIR + model_name + ".gltf"
 	if not ResourceLoader.exists(path):
 		return
@@ -295,19 +313,26 @@ func _build_model_props(model_name: String, items: Array, is_solid: bool, props_
 	var mesh_nodes := template.find_children("*", "MeshInstance3D", true, false)
 
 	var transforms: Array[Transform3D] = []
-	for item in items:
+	var prop_indices: Array[int] = []
+	for entry in entries:
+		var item: Array = entry[0]
+		var idx: int = entry[1]
 		var basis := Basis(Vector3.UP, float(item[4])).scaled(Vector3.ONE * float(item[5]))
 		transforms.append(Transform3D(basis, Vector3(float(item[1]), float(item[2]), float(item[3]))))
+		prop_indices.append(idx)
+		_prop_refs[idx] = {"mm": [], "shape": null, "transforms": []}
 
+	# Buckets store indices into `transforms`, so the original prop index stays
+	# attached to every multimesh instance.
 	var buckets: Dictionary = {}
 	for k in transforms.size():
 		var origin: Vector3 = transforms[k].origin
 		var key := Vector2i(floori(origin.x / PROP_CELL), floori(origin.z / PROP_CELL))
 		if not buckets.has(key):
-			var fresh: Array[Transform3D] = []
+			var fresh: Array[int] = []
 			buckets[key] = fresh
-		var bucket: Array[Transform3D] = buckets[key]
-		bucket.append(transforms[k])
+		var bucket: Array[int] = buckets[key]
+		bucket.append(k)
 
 	var base_range: float = RANGE_TREE if _is_tree(model_name) else (RANGE_ROCK if model_name.begins_with("Rock") else RANGE_SMALL)
 	var hides_shadows := base_range == RANGE_SMALL
@@ -320,14 +345,19 @@ func _build_model_props(model_name: String, items: Array, is_solid: bool, props_
 		var mesh: Mesh = mi.mesh
 
 		for key in buckets:
-			var cell_transforms: Array[Transform3D] = buckets[key]
+			var bucket: Array[int] = buckets[key]
 
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.mesh = mesh
-			mm.instance_count = cell_transforms.size()
-			for k in cell_transforms.size():
-				mm.set_instance_transform(k, cell_transforms[k] * rel)
+			mm.instance_count = bucket.size()
+			for k in bucket.size():
+				var prop_k: int = bucket[k]
+				var inst_xform: Transform3D = transforms[prop_k] * rel
+				mm.set_instance_transform(k, inst_xform)
+				var refs: Dictionary = _prop_refs[prop_indices[prop_k]]
+				refs["mm"].append([mm, k])
+				refs["transforms"].append(inst_xform)
 
 			var mmi := MultiMeshInstance3D.new()
 			mmi.name = "%s_%s_%d_%d" % [model_name, mi.name, key.x, key.y]
@@ -352,7 +382,7 @@ func _build_model_props(model_name: String, items: Array, is_solid: bool, props_
 				bounds = box
 				has_bounds = true
 		if has_bounds:
-			_add_prop_collision(model_name, bounds, items, collision_root, cells)
+			_add_prop_collision(model_name, bounds, entries, collision_root, cells)
 
 	_prop_count += transforms.size()
 	template.free()
@@ -374,7 +404,7 @@ func _is_tree(model_name: String) -> bool:
 	return model_name.contains("Tree") or model_name.contains("Pine")
 
 
-func _add_prop_collision(model_name: String, bounds: AABB, items: Array, root: Node3D, cells: Dictionary) -> void:
+func _add_prop_collision(model_name: String, bounds: AABB, entries: Array, root: Node3D, cells: Dictionary) -> void:
 	var tree := _is_tree(model_name)
 	if not tree and not model_name.begins_with("Rock"):
 		return
@@ -383,7 +413,9 @@ func _add_prop_collision(model_name: String, bounds: AABB, items: Array, root: N
 	var trunk_height := bounds.size.y * 0.6
 	var box_size := bounds.size * 0.85
 
-	for item in items:
+	for entry in entries:
+		var item: Array = entry[0]
+		var idx: int = entry[1]
 		var pos := Vector3(float(item[1]), float(item[2]), float(item[3]))
 		var rot := float(item[4])
 		var s := float(item[5])
@@ -412,6 +444,71 @@ func _add_prop_collision(model_name: String, bounds: AABB, items: Array, root: N
 			root.add_child(body)
 			cells[key] = body
 		body.add_child(node)
+
+		var refs = _prop_refs.get(idx)
+		if typeof(refs) == TYPE_DICTIONARY:
+			refs["shape"] = node
+
+
+# --- prop visibility ---------------------------------------------------------
+
+## Hide or restore a single baked prop without rebuilding the world. Hidden props
+## keep their multimesh slots but collapse them to zero scale and disable their
+## collision shape, so batched draws stay intact.
+func set_prop_hidden(index: int, hidden: bool) -> void:
+	var refs = _prop_refs.get(index)
+	if typeof(refs) != TYPE_DICTIONARY:
+		return
+	if hidden:
+		if _hidden_props.has(index):
+			return
+		var mms: Array = refs["mm"]
+		var xforms: Array = refs["transforms"]
+		for k in mms.size():
+			var mm: MultiMesh = mms[k][0]
+			var inst: int = mms[k][1]
+			var origin: Vector3 = (xforms[k] as Transform3D).origin
+			mm.set_instance_transform(inst, Transform3D(Basis().scaled(Vector3.ZERO), origin))
+		var shape = refs["shape"]
+		if shape is CollisionShape3D:
+			(shape as CollisionShape3D).disabled = true
+		_hidden_props[index] = true
+	else:
+		if not _hidden_props.has(index):
+			return
+		var mms: Array = refs["mm"]
+		var xforms: Array = refs["transforms"]
+		for k in mms.size():
+			var mm: MultiMesh = mms[k][0]
+			var inst: int = mms[k][1]
+			mm.set_instance_transform(inst, xforms[k])
+		var shape = refs["shape"]
+		if shape is CollisionShape3D:
+			(shape as CollisionShape3D).disabled = false
+		_hidden_props.erase(index)
+
+
+func is_prop_hidden(index: int) -> bool:
+	return _hidden_props.has(index)
+
+
+## Metadata of a baked prop by its index (position in props.json "items").
+func prop_info(index: int) -> Dictionary:
+	if index < 0 or index >= _prop_items.size():
+		return {}
+	var item = _prop_items[index]
+	if typeof(item) != TYPE_ARRAY or item.size() < 6:
+		return {}
+	var m := int(item[0])
+	var model_name := ""
+	if m >= 0 and m < _prop_models.size():
+		model_name = String(_prop_models[m])
+	return {
+		"model": model_name,
+		"pos": Vector3(float(item[1]), float(item[2]), float(item[3])),
+		"rot": float(item[4]),
+		"scale": float(item[5]),
+	}
 
 
 # --- lighting ----------------------------------------------------------------

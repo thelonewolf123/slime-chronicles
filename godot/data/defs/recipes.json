@@ -1,0 +1,36 @@
+{
+  "recipes": {
+    "sawpit_planks": {
+      "workshop": "sawpit",
+      "inputs": {
+        "log": 1
+      },
+      "outputs": {
+        "plank": 6,
+        "firewood": 2
+      },
+      "work_hours": 2,
+      "skill": "carpentry",
+      "tool": "saw"
+    },
+    "split_firewood": {
+      "workshop": "",
+      "inputs": {
+        "log": 1
+      },
+      "outputs": {
+        "firewood": 6
+      },
+      "work_hours": 1,
+      "skill": "felling",
+      "tool": "axe"
+    }
+  },
+  "workshops": {
+    "sawpit": {
+      "name": "Sawpit",
+      "model": "sawpit",
+      "input_stacks": 2
+    }
+  }
+}

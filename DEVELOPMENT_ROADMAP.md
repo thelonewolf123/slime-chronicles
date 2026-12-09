@@ -68,12 +68,12 @@
 
 **Acceptance:** 🎮 12 named citizens eat real food items, sleep, and socialise through day and night. Starving makes them unhappy and eventually leave. State persists. `test_citizen_needs`, `test_citizen_lod` (sim results identical with and without views).
 
-## M3: Work and logistics · L
+## M3: Work and logistics · L ✅ (2026-12-09)
 **Goal:** the first real production chain.
-- `JobBoard` with utility claiming and timeouts. Haul jobs (loose items → stockpiles → requesters). Skill XP. The player can take jobs by doing them.
+- `JobBoard` with utility claiming and timeouts. Haul jobs (loose items → stockpiles → requesters). Skill XP. The player can take jobs by doing them (M3: hauling by carrying, and marking. Felling and quarrying by the Germ move to M7 with its abilities).
 - **Forestry:** trees near the settlement become sim nodes (`World.set_prop_hidden`, collision cell rebuild), a **Mark** tool, felling with an axe, stumps, regrowth, tool wear.
 - **Quarrying:** stone outcrops yield `stone` with a pick.
-- **Workshops:** recipe framework; **Sawpit** (logs → planks plus firewood); hand-splitting fallback. Storage capacity limits.
+- **Workshops:** recipe framework; **Sawpit** (logs → planks plus firewood); hand-splitting fallback. Storage capacity limits. (M3 places the camp sawpit at founding through a temporary `place_workshop` command; M4 makes it a staked, constructed building.)
 - Assets: Brakewood trees plus stumps, outcrop, axe, pick, saw, sawpit.
 
 **Acceptance:** 🎮 mark trees, then watch citizens fell, haul, saw and stockpile planks with no further input. A distant stockpile visibly slows the chain (logistics matters). `test_jobs_hauling`, `test_forestry`, `test_timber_chain`.

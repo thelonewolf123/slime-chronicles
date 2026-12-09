@@ -29,6 +29,12 @@ var _model: CreatureModel = null
 var _label: Label3D = null
 var _interactable: Interactable = null
 var _anim: String = ""
+var _height: float = 1.75
+var _held: Node3D = null
+var _tool: Node3D = null
+var _held_def: String = ""
+var _tool_def: String = ""
+var _scenes: Dictionary = {}       ## asset path -> PackedScene (or null)
 
 
 func setup(p_citizen_id: int, record: Dictionary) -> void:
@@ -40,6 +46,7 @@ func setup(p_citizen_id: int, record: Dictionary) -> void:
 	var path := str(asset.get("path", ""))
 	var height := float(HEIGHTS.get(people, 1.75))
 	var key := str(record.get("key", str(citizen_id)))
+	_height = height
 
 	_model = CreatureModel.new()
 	_model.name = "Model"
@@ -84,6 +91,7 @@ func update_from(record: Dictionary, delta: float, p_lod: int) -> void:
 		return
 
 	visible = true
+	_update_hands(record)
 	var target := Items.vec(record.get("pos", []))
 	target.y = Game.height_at(target.x, target.z)
 	var here := global_position
@@ -137,10 +145,137 @@ func _animation(record: Dictionary, moving: bool) -> String:
 			return "Talk"
 		"work":
 			return "Work"
+		"job":
+			# The job stage says whether the citizen is at the work site yet.
+			var job := _job_record(record)
+			if str(job.get("stage", "")) == "work":
+				return "Work"
+			return "Idle"
 		"leaving":
 			return "Walk"
 		_:
 			return "Idle"
+
+
+## What the citizen carries: the item in the carry container (logs ride on the
+## shoulder), and the tool in the tool slot (right hand). Nodes are only rebuilt
+## when the carried def actually changes.
+func _update_hands(record: Dictionary) -> void:
+	var held_def := _carry_def(int(record.get("carry", 0)))
+	if held_def != _held_def:
+		_held_def = held_def
+		_held = _swap_model(_held, held_def, "Held")
+		_place_held()
+
+	var tool_def := _tool_def_for(int(record.get("tool_slot", 0)))
+	if tool_def != _tool_def:
+		_tool_def = tool_def
+		_tool = _swap_model(_tool, tool_def, "Tool")
+		_place_tool()
+
+
+func _carry_def(container_id: int) -> String:
+	if Sim.world == null or container_id == 0:
+		return ""
+	var stacks := Items.stacks_in(Sim.world, container_id)
+	if stacks.is_empty():
+		return ""
+	var record: Dictionary = Sim.world.store("items").get(int(stacks[0]), {})
+	return str(record.get("def", ""))
+
+
+func _tool_def_for(container_id: int) -> String:
+	if Sim.world == null or container_id == 0:
+		return ""
+	var items := Sim.world.store("items")
+	for item_id in Items.stacks_in(Sim.world, container_id):
+		var def_id := str((items[item_id] as Dictionary).get("def", ""))
+		var tool: Dictionary = Defs.item(def_id).get("tool", {})
+		if not tool.is_empty():
+			return def_id
+	return ""
+
+
+func _job_record(record: Dictionary) -> Dictionary:
+	if Sim.world == null:
+		return {}
+	var job_id := int(record.get("job", 0))
+	if job_id == 0:
+		return {}
+	var jobs := Sim.world.store("jobs")
+	if not jobs.has(job_id):
+		return {}
+	return jobs[job_id] as Dictionary
+
+
+## Free the old held node and instantiate the def's item model, or null.
+func _swap_model(old: Node3D, def_id: String, node_name: String) -> Node3D:
+	if old != null and is_instance_valid(old):
+		old.queue_free()
+	if def_id == "" or _model == null:
+		return null
+	var scene := _scene_for(_model_path(def_id))
+	if scene == null:
+		return null
+	var instance := scene.instantiate()
+	if not (instance is Node3D):
+		instance.queue_free()
+		return null
+	var node := instance as Node3D
+	node.name = node_name
+	node.scale = Vector3.ONE * 0.6
+	_model.add_child(node)
+	return node
+
+
+func _place_held() -> void:
+	if _held == null or not is_instance_valid(_held):
+		return
+	if _held_def == "log":
+		# A log rides across the shoulders.
+		_held.position = Vector3(0.0, _height * 0.84 - 0.08, 0.0)
+		_held.rotation = Vector3.ZERO
+	else:
+		# Everything else is held in front of the chest, a little to the right.
+		_held.position = Vector3(-0.24, _height * 0.56, 0.34)
+		_held.rotation = Vector3(0.0, 0.0, deg_to_rad(-12.0))
+
+
+func _place_tool() -> void:
+	if _tool == null or not is_instance_valid(_tool):
+		return
+	_tool.position = Vector3(-0.3, _height * 0.45, 0.28)
+	_tool.rotation = Vector3(0.0, 0.0, deg_to_rad(-30.0))
+
+
+## Item model asset for a def: its explicit model, else the def id itself
+## (tools use the tool asset of the same name).
+func _model_path(def_id: String) -> String:
+	var model := str(Defs.item(def_id).get("model", ""))
+	if model == "":
+		model = def_id
+	return _asset_path(model)
+
+
+func _asset_path(asset_id: String) -> String:
+	var record = Defs.assets.get(asset_id, {})
+	if typeof(record) == TYPE_DICTIONARY:
+		return str((record as Dictionary).get("path", ""))
+	return ""
+
+
+func _scene_for(path: String) -> PackedScene:
+	if path == "":
+		return null
+	if _scenes.has(path):
+		return _scenes[path] as PackedScene
+	var scene: PackedScene = null
+	if ResourceLoader.exists(path):
+		var resource: Resource = load(path)
+		if resource is PackedScene:
+			scene = resource as PackedScene
+	_scenes[path] = scene
+	return scene
 
 
 func _face(dir: Vector3, delta: float) -> void:

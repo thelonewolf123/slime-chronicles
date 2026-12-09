@@ -11,6 +11,8 @@ var tuning: Dictionary = {}
 var assets: Dictionary = {}
 var peoples: Dictionary = {}
 var citizens: Dictionary = {}
+var recipes: Dictionary = {}
+var workshops: Dictionary = {}
 var errors: Array[String] = []
 
 
@@ -33,6 +35,8 @@ func load_all() -> void:
 	assets = {}
 	peoples = {}
 	citizens = {}
+	recipes = {}
+	workshops = {}
 
 	var manifest: Dictionary = _read("manifest")
 	version = int(manifest.get("defs_version", 0))
@@ -54,6 +58,9 @@ func load_all() -> void:
 			"citizens":
 				peoples = data.get("peoples", {})
 				citizens = data.get("citizens", {})
+			"recipes":
+				recipes = data.get("recipes", {})
+				workshops = data.get("workshops", {})
 	_check()
 	for e in errors:
 		push_error(e)

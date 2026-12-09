@@ -175,6 +175,9 @@ run_godot_test test_assets
 run_godot_test test_items
 run_godot_test test_citizens
 run_godot_test test_citizens_lod
+run_godot_test test_jobs
+run_godot_test test_forestry
+run_godot_test test_timber
 run_godot_test test_nav
 run_godot_test test_save
 

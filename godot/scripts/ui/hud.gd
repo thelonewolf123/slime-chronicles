@@ -1073,8 +1073,9 @@ func _refresh_resources(_pulse := false) -> void:
 		for def_id in totals:
 			_resource_store_row(_item_name(str(def_id)), int(totals[def_id]))
 
-	_resource_muted("%s pick up · %s drop · %s stake" % [
+	_resource_muted("%s pick up · %s drop · %s stake · %s mark tree/rock" % [
 		Inputs.label("pickup"), Inputs.label("drop"), Inputs.label("stake"),
+		Inputs.label("mark"),
 	])
 
 

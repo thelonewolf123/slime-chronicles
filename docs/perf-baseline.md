@@ -12,3 +12,6 @@ Measured by `godot/tools/test_live.gd` (windowed, real renderer, 600 frames afte
 | 2026-12-09 | reboot/main, M2 | Apple M1 Pro, GL Compatibility (Metal) | 1280×720 | 33.5 | 37.4 | 96 | 1,320 | 14,005 | 207 MB |
 
 **M2 note:** the 11 citizens are near the spawn, so all of them render at near LOD with toon outlines, about 58 draw calls each (≈640 total). That is what cut FPS from about 50 to 33 on this laptop. Before M2 shipped, `ItemWorldView` rebuilt its ring mesh and material every second and cost about 100 ms per frame; that was found by profiling and fixed. Planned for M10: merge citizen material surfaces in the generators, drop the outline at mid LOD, and use impostors far away.
+| 2026-12-09 | reboot/main, M3 | Apple M1 Pro, GL Compatibility (Metal) | 1280×720 | 31.6–32.9 | 39.8–42.0 | 85–116 | 2,005 | 14,385 | 248 MB |
+
+**M3 note:** the simulation adopts every tree and rock within 60 m of the camp and renders them itself. The first per-node version cost about 4,800 draw calls; batching by model with MultiMesh brought that to about 2,000.

@@ -121,6 +121,14 @@ func _start(new_game: bool) -> void:
 	citizens.name = "Citizens"
 	add_child(citizens)
 
+	var nature := NatureWorldView.new()
+	nature.name = "Nature"
+	add_child(nature)
+
+	var workshops := WorkshopWorldView.new()
+	workshops.name = "Workshops"
+	add_child(workshops)
+
 	hud = HUD.new()
 	add_child(hud)
 	dialogue = DialogueUI.new()

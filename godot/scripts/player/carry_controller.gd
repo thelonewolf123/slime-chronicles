@@ -7,6 +7,7 @@ const PICKUP_RANGE := 2.5
 const DROP_DISTANCE := 1.2
 const STAKE_DISTANCE := 3.5
 const STAKE_RADIUS := 3.0
+const MARK_RANGE := 4.0
 
 
 func _physics_process(_delta: float) -> void:
@@ -21,6 +22,8 @@ func _physics_process(_delta: float) -> void:
 		_drop()
 	elif Input.is_action_just_pressed("stake"):
 		_stake()
+	elif Input.is_action_just_pressed("mark"):
+		_mark()
 
 
 func _player_locked() -> bool:
@@ -99,3 +102,30 @@ func _stake() -> void:
 		Events.toast.emit(reason.capitalize())
 	else:
 		Events.toast.emit("Stockpile staked")
+
+
+## Toggle the mark on the nearest standing tree or stone outcrop within reach,
+## so the NatureSystem posts a fell / quarry job for it.
+func _mark() -> void:
+	var pos := _player_pos()
+	var tree_id := NatureSystem.nearest_tree(Sim.world, pos, MARK_RANGE, "standing")
+	if tree_id != 0:
+		var tree: Dictionary = Sim.world.store("trees")[tree_id]
+		var marked := not bool(tree.get("marked", false))
+		var reason := Sim.execute(SimCommand.new("mark_tree", {"tree": tree_id, "marked": marked}, -1))
+		if reason != "":
+			Events.toast.emit(reason.capitalize())
+		else:
+			Events.toast.emit("Marked for felling" if marked else "Unmarked")
+		return
+	var outcrop_id := NatureSystem.nearest_outcrop(Sim.world, pos, MARK_RANGE)
+	if outcrop_id != 0:
+		var outcrop: Dictionary = Sim.world.store("outcrops")[outcrop_id]
+		var marked := not bool(outcrop.get("marked", false))
+		var reason := Sim.execute(SimCommand.new("mark_outcrop", {"outcrop": outcrop_id, "marked": marked}, -1))
+		if reason != "":
+			Events.toast.emit(reason.capitalize())
+		else:
+			Events.toast.emit("Marked for quarrying" if marked else "Unmarked")
+		return
+	Events.toast.emit("Nothing to mark here")

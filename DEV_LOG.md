@@ -115,3 +115,34 @@ M1 Physical economy: an item and container model in the sim, world item stacks, 
 - Movement is straight-line; NavGrid pathing is moved to M3.
 - Trust, loyalty and fear exist but nothing changes them yet (M9). Ambition and knowledge are not modelled yet (M6, M9).
 - Frame rate dropped from ≈50 to ≈33 FPS because of citizen draw calls (see perf baseline); the optimisation is planned for M10.
+
+---
+
+## 2026-12-09: M3 Work and logistics complete
+
+Spec: `docs/specs/m3-work-logistics.md`.
+
+### Built
+- `SimNav`: headless A* over the baked `nav.bin` (the same grid as the legacy `Nav`). Citizens follow saved waypoint paths.
+- `JobSystem`: job board with utility claiming (priority, skill and distance), timeouts that release reservations and drop carried goods, skill XP, and tool fetching, wear and breakage. Kinds: `haul`, `supply`, `fell`, `quarry`, `craft`. Each citizen has a one-stack carry container and a one-slot tool container.
+- `NatureSystem`: at founding, adopts the real baked trees and rocks within 60 m (from `props.json`). Mark commands; felling gives a stump, 2–3 logs and regrowth (sapling after 6 days, standing about 8 days later); quarrying takes 4 stone per job from a finite outcrop.
+- `WorkshopSystem` plus `defs/recipes`: the sawpit (log → 6 planks + 2 firewood, needs a saw and carpentry) keeps working until 60 planks are stockpiled. With no sawpit, hand-splitting (log → 6 firewood) runs as a fallback. Supply jobs bring logs to the sawpit; craft jobs work it.
+- Starting supplies: 2 iron axes, a pick, a saw and a stone axe in the camp stores.
+- Views: `NatureWorldView` (hides the adopted legacy props through the new `World.set_prop_hidden`, draws Brakewood trees, stumps, saplings and outcrops batched with MultiMesh, marking ribbons, collision), `WorkshopWorldView`, and citizens visibly carrying items and tools. **M** marks or unmarks the nearest tree or rock.
+- Assets: `brakewood_tree` / `_stump` / `_sapling`, `outcrop`, `axe_iron`, `pick_iron`, `saw_iron`, `sawpit`.
+
+### Tests actually run
+- `test_jobs` 7/7 (paths, hauling, no double claims, timeouts, tools, determinism, save continuity).
+- `test_forestry` 9/9 (adoption, felling, hauling the logs, tool wear and breaking, regrowth, quarrying, determinism, continuity).
+- `test_timber` (sawpit placed; **6 marked trees turn into stockpiled planks with no further input**; logistics: with the stockpile ~8 m from the trees 6 logs were stored in a day, at 45 m 0; determinism; continuity).
+- `test_live` windowed: legacy props replaced, sawpit visible, a tree marked through the real **M** input, felled in about a game day, and the stump persists across Continue. Passed twice in a row. Full suite 18/18 plus live.
+
+### Problems found
+- **Tooling:** when `opencode-delegate` hits its timeout, it kills only the client, while the OpenCode server session **keeps editing files**. Two runaway sessions were found by watching `opencode session list` timestamps and stopped with `opencode session delete`. They left two debug scenes, which were removed. From now on I check sessions after every timeout.
+- The hauling test's conservation check became wrong once logs turned into planks and firewood. The test now hauls planks, which nothing consumes. The live test's persistence check raced against a citizen eating, so sim time is now frozen while comparing.
+- Per-node nature rendering cost about 4,800 draw calls; it was rewritten with MultiMesh (about 2,000).
+
+### Known gaps
+- The camp sawpit is placed by a temporary command until M4 construction.
+- The Germ can't fell or quarry itself yet (M7 abilities).
+- Frame rate is still ≈32 FPS on the M1 Pro (see baseline); the M10 optimisation pass is planned.

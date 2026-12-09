@@ -63,6 +63,32 @@ func _stock_totals(world: SimWorld) -> Dictionary:
 	return out
 
 
+## A player standing spot 2 m from the tree where the nearest standing tree is
+## still the same one, so the mark action cannot pick a different trunk.
+func _mark_stand(tree_id: int, tree_pos: Vector3) -> Vector3:
+	var offsets: Array[Vector3] = [
+		Vector3(2.0, 0.0, 0.0), Vector3(-2.0, 0.0, 0.0),
+		Vector3(0.0, 0.0, 2.0), Vector3(0.0, 0.0, -2.0),
+		Vector3(1.5, 0.0, 1.5), Vector3(-1.5, 0.0, 1.5),
+		Vector3(1.5, 0.0, -1.5), Vector3(-1.5, 0.0, -1.5),
+	]
+	for offset in offsets:
+		var at := tree_pos + offset
+		if NatureSystem.nearest_tree(Sim.world, at, 4.0, "standing") == tree_id:
+			return at
+	return tree_pos + Vector3(2.0, 0.0, 0.0)
+
+
+## The state of a sim tree, or "" when the tree is gone.
+func _tree_state(tree_id: int) -> String:
+	if tree_id == 0 or Sim.world == null:
+		return ""
+	var trees := Sim.world.store("trees")
+	if not trees.has(tree_id):
+		return ""
+	return str((trees[tree_id] as Dictionary).get("state", ""))
+
+
 func boot() -> void:
 	if main:
 		main.queue_free()
@@ -215,6 +241,72 @@ func _ready() -> void:
 	shot("citizens.png")
 	var saved_citizens: int = CitizenSystem.present(Sim.world).size()
 
+	# --- M3 nature: sim-driven trees/stumps, mark input, live felling ---
+	if Game.player.has_method("teleport"):
+		Game.player.teleport(settlement + Vector3(0, 1, -6))
+	else:
+		Game.player.global_position = settlement + Vector3(0, 1, -6)
+	await f(60)
+	var nv = main.get_node_or_null("Nature")
+	var wv = main.get_node_or_null("Workshops")
+	check(
+		"m3_props_replaced",
+		nv != null and nv.counts().hidden_props >= 5 and nv.counts().trees >= 5,
+		"view=%s counts=%s" % [str(nv != null), str(nv.counts() if nv != null else {})]
+	)
+	check(
+		"m3_sawpit_visible",
+		wv != null and wv.workshop_count() >= 1,
+		"view=%s workshops=%d" % [str(wv != null), wv.workshop_count() if wv != null else -1]
+	)
+
+	var m3_tree: int = NatureSystem.nearest_tree(Sim.world, settlement, 80.0)
+	var m3_tree_pos := settlement
+	if m3_tree != 0:
+		var adopted: Dictionary = Sim.world.store("trees")
+		m3_tree_pos = Items.vec((adopted[m3_tree] as Dictionary).get("pos", []))
+	var stand := _mark_stand(m3_tree, m3_tree_pos)
+	if Game.player.has_method("teleport"):
+		Game.player.teleport(stand + Vector3(0, 1, 0))
+	else:
+		Game.player.global_position = stand + Vector3(0, 1, 0)
+	await pf(2)
+	await tap_action("mark")
+	var m3_marked := false
+	if m3_tree != 0:
+		var marked_trees: Dictionary = Sim.world.store("trees")
+		if marked_trees.has(m3_tree):
+			m3_marked = bool((marked_trees[m3_tree] as Dictionary).get("marked", false))
+	check(
+		"m3_marked_by_input",
+		m3_tree != 0 and m3_marked,
+		"tree=%d marked=%s" % [m3_tree, str(m3_marked)]
+	)
+
+	for _i in 40:
+		Sim.step(270)
+		await get_tree().process_frame
+	# Whether anybody feels like work on the afternoon the tree is marked is a
+	# utility roll, so allow half a day of slack rather than making the check a
+	# scheduling race. The tree is still expected to fall within ~1.5 days.
+	var m3_extra := 0
+	while _tree_state(m3_tree) != "stump" and m3_extra < 20:
+		Sim.step(270)
+		await get_tree().process_frame
+		m3_extra += 1
+	var m3_state := _tree_state(m3_tree)
+	check(
+		"m3_tree_felled_live",
+		m3_state == "stump" and nv != null and nv.counts().stumps >= 1,
+		"state=%s extra_chunks=%d counts=%s" % [m3_state, m3_extra, str(nv.counts() if nv != null else {})]
+	)
+	if Game.player.has_method("teleport"):
+		Game.player.teleport(m3_tree_pos + Vector3(2, 1, -2))
+	else:
+		Game.player.global_position = m3_tree_pos + Vector3(2, 1, -2)
+	await f(30)
+	shot("forestry.png")
+
 	var stock_before := JSON.stringify(_stock_totals(Sim.world))
 
 	var saved_tick: int = Sim.world.clock.tick
@@ -228,6 +320,9 @@ func _ready() -> void:
 	await boot()
 	await f(60)
 	main.menus._start(false)
+	# Freeze sim time while the restored state is compared with the saved one;
+	# otherwise a citizen may eat a root in the frames before the checks.
+	Sim.speed = 0.0
 	await f(30)
 	check(
 		"continue_restores_sim",
@@ -249,6 +344,17 @@ func _ready() -> void:
 		CitizenSystem.present(Sim.world).size() == saved_citizens,
 		"before=%d after=%d" % [saved_citizens, CitizenSystem.present(Sim.world).size()]
 	)
+	var continued_state := ""
+	if Sim.world != null and m3_tree != 0:
+		var continued_trees: Dictionary = Sim.world.store("trees")
+		if continued_trees.has(m3_tree):
+			continued_state = str((continued_trees[m3_tree] as Dictionary).get("state", ""))
+	check(
+		"m3_stump_persists",
+		continued_state == "stump",
+		"tree=%d state=%s" % [m3_tree, continued_state]
+	)
+	Sim.speed = 1.0
 	shot("continued.png")
 
 	print("T done failures=%d" % failures)

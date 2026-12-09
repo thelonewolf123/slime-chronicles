@@ -177,6 +177,9 @@ static func move_to_container(world: SimWorld, item_id: int, container_id: int, 
 		record["count"] = int(record.get("count", 0)) + take
 		remaining -= take
 	var cpos := vec((containers[container_id] as Dictionary).get("pos", []))
+	# Extra item fields (a tool's wear) must survive the move; the new stack is a
+	# fresh record, so carry them across by hand.
+	var source_wear := float(source.get("wear", 0.0))
 	while remaining > 0:
 		var n := mini(per, remaining)
 		var new_id: int = world.ids.next()
@@ -188,6 +191,8 @@ static func move_to_container(world: SimWorld, item_id: int, container_id: int, 
 			"container": container_id,
 			"reserved": 0,
 		}
+		if source_wear > 0.0:
+			items[new_id]["wear"] = source_wear
 		remaining -= n
 	source["count"] = source_count - moved
 	if int(source["count"]) <= 0:

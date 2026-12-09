@@ -50,6 +50,31 @@ static func settlement_pos(world: SimWorld) -> Vector3:
 	return Items.vec((data as Dictionary).get("pos", []))
 
 
+## Make sure the citizen has its carry and tool containers. Older saves predate
+## them, so this also runs lazily from tick(); ids are recorded on the citizen.
+static func ensure_containers(world: SimWorld, record: Dictionary, id: int) -> void:
+	var containers := world.store("containers")
+	var pos := Items.vec(record.get("pos", []))
+	var carry := int(record.get("carry", 0))
+	if carry == 0 or not containers.has(carry):
+		carry = Items.make_container(world, "carry", pos, 0.0, 1, id, "Carry")
+		record["carry"] = carry
+	var slot := int(record.get("tool_slot", 0))
+	if slot == 0 or not containers.has(slot):
+		slot = Items.make_container(world, "tool", pos, 0.0, 1, id, "Tool")
+		record["tool_slot"] = slot
+
+
+## Send the citizen to pos along a nav path. The path is stored on the record
+## (and saved); movement follows its waypoints, falling back to straight-line
+## walking when it is empty.
+static func walk_to(world: SimWorld, record: Dictionary, pos: Vector3) -> void:
+	var target := _qv(pos)
+	record["target"] = Items.arr(target)
+	var from := Items.vec(record.get("pos", []))
+	record["path"] = SimNav.shared().find_path(from, target)
+
+
 func register_commands(registry: CommandRegistry) -> void:
 	registry.register("found_settlement", _validate_found_settlement, _apply_found_settlement)
 	registry.register("set_need", _validate_set_need, _apply_set_need)
@@ -71,12 +96,21 @@ func _apply_found_settlement(world: SimWorld, cmd: SimCommand) -> void:
 		Items.spawn_in(world, stockpile, "berries", 40)
 		Items.spawn_in(world, stockpile, "root", 30)
 		Items.spawn_in(world, stockpile, "dried_meat", 20)
+	# Starting tools (M3 spec §6).
+	Items.spawn_in(world, stockpile, "axe_iron", 2)
+	Items.spawn_in(world, stockpile, "pick_iron", 1)
+	Items.spawn_in(world, stockpile, "saw_iron", 1)
+	Items.spawn_in(world, stockpile, "axe_stone", 1)
 	world.flags["settlement"] = {
 		"pos": Items.arr(pos),
 		"radius": SETTLEMENT_RADIUS,
 		"stockpile": stockpile,
 	}
 	_spawn_starting_citizens(world, pos)
+	NatureSystem.adopt(world, pos)
+	# M3 places the camp sawpit at founding; M4 turns this into construction.
+	if bool(cmd.args.get("sawpit", true)):
+		WorkshopSystem.place(world, "sawpit", pos + WorkshopSystem.SAWPIT_OFFSET)
 	world.emit("settlement_founded", {"pos": Items.arr(pos), "stockpile": stockpile})
 
 
@@ -94,7 +128,9 @@ func _spawn_starting_citizens(world: SimWorld, pos: Vector3) -> void:
 		var angle := float(i) * TAU / float(n)
 		var at := Vector3(pos.x + cos(angle) * FOUND_RADIUS, pos.y, pos.z + sin(angle) * FOUND_RADIUS)
 		var citizen_id: int = world.ids.next()
-		citizens[citizen_id] = _make_record(keys[i], at, rng)
+		var record: Dictionary = _make_record(keys[i], at, rng)
+		citizens[citizen_id] = record
+		ensure_containers(world, record, citizen_id)
 
 
 func _make_record(key: String, at: Vector3, rng: SimRng) -> Dictionary:
@@ -121,6 +157,10 @@ func _make_record(key: String, at: Vector3, rng: SimRng) -> Dictionary:
 		"role": str(definition.get("role", "")),
 		"pos": Items.arr(_qv(at)),
 		"target": [],
+		"path": [],
+		"carry": 0,
+		"tool_slot": 0,
+		"job": 0,
 		"activity": "idle",
 		"until": 0,
 		"partner": 0,
@@ -170,9 +210,21 @@ func tick(world: SimWorld) -> void:
 		var record: Dictionary = citizens[id]
 		if str(record.get("status", "present")) != "present":
 			continue
+		ensure_containers(world, record, id)
 		_update_needs(record, tpd, tph)
 		if _update_mood_health(record, world, id, tpd, tph):
 			continue
+		var job_id := int(record.get("job", 0))
+		if job_id != 0:
+			if _critical_need(record):
+				# Hunger and exhaustion outrank work; drop the job and decide again.
+				JobSystem.release(world, job_id, "needs")
+				record["target"] = []
+				record["path"] = []
+				_set_activity(world, record, id, "idle")
+			else:
+				_move(record, world, id)
+				continue
 		_move(record, world, id)
 		_socialise_arrival(record, world, citizens, id)
 		_decide(record, world, citizens, id, tph)
@@ -198,7 +250,7 @@ func _update_needs(record: Dictionary, tpd: float, tph: float) -> void:
 		social += 100.0 / (2.0 * tph) * float(DT)
 	else:
 		social -= float(Defs.need("social").get("decay_per_day", 0.0)) * float(DT) / tpd
-	if activity == "work":
+	if activity == "work" or activity == "job":
 		purpose += 100.0 / (3.0 * tph) * float(DT)
 	else:
 		purpose -= float(Defs.need("purpose").get("decay_per_day", 0.0)) * float(DT) / tpd
@@ -259,6 +311,14 @@ func _update_mood_health(record: Dictionary, world: SimWorld, id: int, tpd: floa
 	return false
 
 
+func _critical_need(record: Dictionary) -> bool:
+	var needs: Dictionary = record.get("needs", {})
+	var food := float(needs.get("food", 100.0))
+	var rest := float(needs.get("rest", 100.0))
+	return food < float(Defs.need("food").get("critical", 15.0)) \
+		or rest < float(Defs.need("rest").get("critical", 10.0))
+
+
 # --- movement -----------------------------------------------------------------
 
 func _move(record: Dictionary, world: SimWorld, id: int) -> void:
@@ -266,11 +326,34 @@ func _move(record: Dictionary, world: SimWorld, id: int) -> void:
 	if target_arr.size() < 3:
 		return
 	var target := Items.vec(target_arr)
+	var path: Array = record.get("path", [])
+
+	# Drop waypoints already reached, then steer at the next one. The final
+	# waypoint is the target itself, so an exhausted path walks straight in.
+	while not path.is_empty():
+		var wp: Array = path[0]
+		if wp.size() < 2:
+			path.pop_front()
+			continue
+		var here := Items.vec(record.get("pos", []))
+		if _flat_dist(here, Vector3(float(wp[0]), here.y, float(wp[1]))) > ARRIVE_DIST:
+			break
+		path.pop_front()
+	var goal := target
+	if not path.is_empty():
+		var next: Array = path[0]
+		goal = Vector3(float(next[0]), target.y, float(next[1]))
+
 	var pos := Items.vec(record.get("pos", []))
-	var dx := target.x - pos.x
-	var dz := target.z - pos.z
+	var dx := goal.x - pos.x
+	var dz := goal.z - pos.z
 	var dist := sqrt(dx * dx + dz * dz)
 	if dist <= ARRIVE_DIST:
+		record["path"] = path
+		if not path.is_empty():
+			path.pop_front()
+			record["path"] = path
+			return
 		record["target"] = []
 		_arrive(record, world, id)
 		return
@@ -278,9 +361,20 @@ func _move(record: Dictionary, world: SimWorld, id: int) -> void:
 	var travel := minf(step, dist)
 	var next_pos := Vector3(pos.x + dx / dist * travel, target.y, pos.z + dz / dist * travel)
 	record["pos"] = Items.arr(_qv(next_pos))
+	record["path"] = path
 	if dist - travel <= ARRIVE_DIST:
+		if not path.is_empty():
+			path.pop_front()
+			record["path"] = path
+			return
 		record["target"] = []
 		_arrive(record, world, id)
+
+
+static func _flat_dist(a: Vector3, b: Vector3) -> float:
+	var dx := a.x - b.x
+	var dz := a.z - b.z
+	return sqrt(dx * dx + dz * dz)
 
 
 func _arrive(record: Dictionary, world: SimWorld, id: int) -> void:
@@ -357,6 +451,7 @@ func _socialise_arrival(record: Dictionary, world: SimWorld, citizens: Dictionar
 	for r: Dictionary in [record, other]:
 		r["met"] = true
 		r["target"] = []
+		r["path"] = []
 		r["until"] = talk_until
 
 
@@ -429,6 +524,7 @@ func _decide(record: Dictionary, world: SimWorld, citizens: Dictionary, id: int,
 			var eat_centre := _stockpile_pos(world, stockpile)
 			var offset := Vector3(sin(float(id)) * 0.6, 0.0, cos(float(id)) * 0.6)
 			record["target"] = Items.arr(_qv(Vector3(eat_centre.x + offset.x, eat_centre.y, eat_centre.z + offset.z)))
+			record["path"] = []
 			_set_activity(world, record, id, "eat")
 			record["until"] = now + int(ceil(0.5 * tph))
 		"sleep":
@@ -436,6 +532,7 @@ func _decide(record: Dictionary, world: SimWorld, citizens: Dictionary, id: int,
 			var angle := _spot_angle(str(record.get("key", "")))
 			record["target"] = Items.arr(_qv(Vector3(
 				sleep_centre.x + cos(angle) * SLEEP_RADIUS, sleep_centre.y, sleep_centre.z + sin(angle) * SLEEP_RADIUS)))
+			record["path"] = []
 			_set_activity(world, record, id, "sleep")
 			if hour >= 21.0 or hour < 6.0:
 				record["until"] = _next_six(world)
@@ -456,13 +553,29 @@ func _decide(record: Dictionary, world: SimWorld, citizens: Dictionary, id: int,
 			other["met"] = false
 			record["target"] = Items.arr(_qv(mid))
 			other["target"] = Items.arr(_qv(mid))
+			record["path"] = []
+			other["path"] = []
 			record["until"] = until
 			other["until"] = until
 			_set_activity(world, record, id, "socialise")
 			_set_activity(world, other, partner, "socialise")
 		"work":
+			var job_id := JobSystem.best_job(world, id)
+			if job_id != 0 and JobSystem.claim(world, job_id, id):
+				record["job"] = job_id
+				record["target"] = []
+				record["path"] = []
+				record["until"] = 0
+				_set_activity(world, record, id, "job")
+				# The new job needs no tool: hand back the one we were holding
+				# if a stockpile is within reach.
+				if str((world.store("jobs")[job_id] as Dictionary).get("tool", "")) == "":
+					JobSystem.return_unused_tool(world, id)
+				return
+			JobSystem.return_unused_tool(world, id)
 			_go_to(record, world, id, 2.0, 12.0, "work", now + int(ceil(1.5 * tph)))
 		_:
+			JobSystem.return_unused_tool(world, id)
 			_wander(record, world, id, tph)
 
 
@@ -477,6 +590,7 @@ func _go_to(record: Dictionary, world: SimWorld, id: int, min_dist: float, max_d
 	var dist := sqrt(rng.randf()) * (max_dist - min_dist) + min_dist
 	record["target"] = Items.arr(_qv(Vector3(
 		centre.x + cos(angle) * dist, centre.y, centre.z + sin(angle) * dist)))
+	record["path"] = []
 	_set_activity(world, record, id, activity)
 	record["until"] = until
 

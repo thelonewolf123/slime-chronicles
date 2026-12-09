@@ -71,6 +71,86 @@
       "Slate"
     ]
   },
+  "axe_iron": {
+    "path": "res://assets/models/props/axe_iron.glb",
+    "category": "prop",
+    "max_tris": 200,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "Iron"
+    ]
+  },
+  "pick_iron": {
+    "path": "res://assets/models/props/pick_iron.glb",
+    "category": "prop",
+    "max_tris": 200,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "Iron"
+    ]
+  },
+  "saw_iron": {
+    "path": "res://assets/models/props/saw_iron.glb",
+    "category": "prop",
+    "max_tris": 250,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "Iron"
+    ]
+  },
+  "brakewood_tree": {
+    "path": "res://assets/models/nature/brakewood_tree.glb",
+    "category": "nature",
+    "max_tris": 1500,
+    "anims": [],
+    "materials": [
+      "Bark",
+      "Leaf"
+    ]
+  },
+  "brakewood_stump": {
+    "path": "res://assets/models/nature/brakewood_stump.glb",
+    "category": "nature",
+    "max_tris": 300,
+    "anims": [],
+    "materials": [
+      "Bark",
+      "Heartwood"
+    ]
+  },
+  "brakewood_sapling": {
+    "path": "res://assets/models/nature/brakewood_sapling.glb",
+    "category": "nature",
+    "max_tris": 300,
+    "anims": [],
+    "materials": [
+      "Bark",
+      "Leaf"
+    ]
+  },
+  "outcrop": {
+    "path": "res://assets/models/nature/outcrop.glb",
+    "category": "nature",
+    "max_tris": 600,
+    "anims": [],
+    "materials": [
+      "Stone",
+      "StoneDark"
+    ]
+  },
+  "sawpit": {
+    "path": "res://assets/models/buildings/sawpit.glb",
+    "category": "building",
+    "max_tris": 2000,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "Iron"
+    ]
+  },
   "goblin": {
     "path": "res://assets/models/characters/goblin.glb",
     "category": "creature",

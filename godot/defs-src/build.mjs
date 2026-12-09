@@ -40,6 +40,10 @@ const { ASSETS = {} } = existsSync(resolve(args.src, 'assets.mjs'))
 const { PEOPLES = {}, CITIZENS = {} } = existsSync(resolve(args.src, 'citizens.mjs'))
   ? await load('citizens.mjs')
   : {}
+// recipes are optional as well; fixtures predate workshops.
+const { RECIPES = {}, WORKSHOPS = {} } = existsSync(resolve(args.src, 'recipes.mjs'))
+  ? await load('recipes.mjs')
+  : {}
 // version describes the output format, so it always comes from this folder.
 const { DEFS_VERSION } = await import(new URL('./version.mjs', import.meta.url).href)
 
@@ -166,6 +170,39 @@ for (const [id, a] of Object.entries(ASSETS)) {
   need(Array.isArray(a.materials) && a.materials.every(isStr), `${w}: materials must be strings`)
 }
 
+// --- workshops and recipes ----------------------------------------------------
+const toolKinds = new Set(
+  Object.values(ITEMS)
+    .filter((it) => it && it.category === 'tool' && it.tool)
+    .map((it) => it.tool.kind),
+)
+
+for (const [id, w] of Object.entries(WORKSHOPS)) {
+  const label = `workshop ${id}`
+  need(ID_RE.test(id), `${label}: bad id`)
+  if (!w) { need(false, `${label}: definition`); continue }
+  need(isStr(w.name), `${label}: name`)
+  need(isInt(w.input_stacks) && w.input_stacks >= 1, `${label}: input_stacks must be int >= 1`)
+  need(isStr(w.model) && !!ASSETS[w.model], `${label}: model ${w.model} is not an asset`)
+}
+
+const isItemCounts = (v) => v && typeof v === 'object' && !Array.isArray(v) &&
+  Object.keys(v).length > 0 &&
+  Object.entries(v).every(([item_id, n]) => ITEMS[item_id] && isInt(n) && n > 0)
+
+for (const [id, r] of Object.entries(RECIPES)) {
+  const w = `recipe ${id}`
+  need(ID_RE.test(id), `${w}: bad id`)
+  if (!r) { need(false, `${w}: definition`); continue }
+  need(typeof r.workshop === 'string' && (r.workshop === '' || !!WORKSHOPS[r.workshop]),
+    `${w}: workshop ${r.workshop}`)
+  need(isItemCounts(r.inputs), `${w}: inputs must map known items to whole units`)
+  need(isItemCounts(r.outputs), `${w}: outputs must map known items to whole units`)
+  need(isNum(r.work_hours) && r.work_hours > 0, `${w}: work_hours must be > 0`)
+  need(SKILLS[r.skill], `${w}: skill ${r.skill}`)
+  need(isStr(r.tool) && (r.tool === '' || toolKinds.has(r.tool)), `${w}: tool ${r.tool}`)
+}
+
 // --- tuning -------------------------------------------------------------------
 if (!TUNING || typeof TUNING !== 'object') {
   need(false, 'tuning: missing TUNING object')
@@ -187,7 +224,9 @@ const nSkills = Object.keys(SKILLS).length
 const nNeeds = Object.keys(NEEDS).length
 const nAssets = Object.keys(ASSETS).length
 const nCitizens = Object.keys(CITIZENS).length
-const summary = `defs OK v${DEFS_VERSION}: ${nItems} items, ${nSkills} skills, ${nNeeds} needs, ${nAssets} assets, ${nCitizens} citizens`
+const nRecipes = Object.keys(RECIPES).length
+const nWorkshops = Object.keys(WORKSHOPS).length
+const summary = `defs OK v${DEFS_VERSION}: ${nItems} items, ${nSkills} skills, ${nNeeds} needs, ${nAssets} assets, ${nCitizens} citizens, ${nRecipes} recipes, ${nWorkshops} workshops`
 
 if (args.check) {
   console.log(summary)
@@ -204,6 +243,7 @@ write('needs', { needs: NEEDS, temperament: TEMPERAMENT })
 write('tuning', TUNING)
 write('assets', ASSETS)
 write('citizens', { peoples: PEOPLES, citizens: CITIZENS })
-write('manifest', { defs_version: DEFS_VERSION, files: ['items', 'skills', 'needs', 'tuning', 'assets', 'citizens'] })
+write('recipes', { recipes: RECIPES, workshops: WORKSHOPS })
+write('manifest', { defs_version: DEFS_VERSION, files: ['items', 'skills', 'needs', 'tuning', 'assets', 'citizens', 'recipes'] })
 
 console.log(summary)
