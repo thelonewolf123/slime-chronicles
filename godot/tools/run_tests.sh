@@ -173,6 +173,8 @@ run_godot_test test_sim
 run_godot_test test_saves
 run_godot_test test_assets
 run_godot_test test_items
+run_godot_test test_citizens
+run_godot_test test_citizens_lod
 run_godot_test test_nav
 run_godot_test test_save
 

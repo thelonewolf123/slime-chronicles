@@ -199,6 +199,22 @@ func _ready() -> void:
 	await f(30)
 	shot("items_stockpile.png")
 
+	# --- M2 citizens: presentation near the settlement, persist through continue ---
+	var settlement := CitizenSystem.settlement_pos(Sim.world)
+	if Game.player.has_method("teleport"):
+		Game.player.teleport(settlement + Vector3(0, 1, -6))
+	else:
+		Game.player.global_position = settlement + Vector3(0, 1, -6)
+	await f(90)
+	var cv = main.get_node_or_null("Citizens")
+	check(
+		"m2_citizens_visible",
+		cv != null and cv.body_count() >= 11,
+		"view=%s bodies=%d" % [str(cv != null), cv.body_count() if cv != null else -1]
+	)
+	shot("citizens.png")
+	var saved_citizens: int = CitizenSystem.present(Sim.world).size()
+
 	var stock_before := JSON.stringify(_stock_totals(Sim.world))
 
 	var saved_tick: int = Sim.world.clock.tick
@@ -227,6 +243,11 @@ func _ready() -> void:
 		"m1_items_persist",
 		JSON.stringify(_stock_totals(Sim.world)) == stock_before,
 		"before=%s after=%s" % [stock_before, JSON.stringify(_stock_totals(Sim.world))]
+	)
+	check(
+		"m2_citizens_persist",
+		CitizenSystem.present(Sim.world).size() == saved_citizens,
+		"before=%d after=%d" % [saved_citizens, CitizenSystem.present(Sim.world).size()]
 	)
 	shot("continued.png")
 

@@ -9,6 +9,8 @@ var needs: Dictionary = {}
 var temperament: Array = []
 var tuning: Dictionary = {}
 var assets: Dictionary = {}
+var peoples: Dictionary = {}
+var citizens: Dictionary = {}
 var errors: Array[String] = []
 
 
@@ -29,6 +31,8 @@ func load_all() -> void:
 	temperament = []
 	tuning = {}
 	assets = {}
+	peoples = {}
+	citizens = {}
 
 	var manifest: Dictionary = _read("manifest")
 	version = int(manifest.get("defs_version", 0))
@@ -47,6 +51,9 @@ func load_all() -> void:
 				tuning = data
 			"assets":
 				assets = data
+			"citizens":
+				peoples = data.get("peoples", {})
+				citizens = data.get("citizens", {})
 	_check()
 	for e in errors:
 		push_error(e)

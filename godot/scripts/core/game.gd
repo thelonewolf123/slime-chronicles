@@ -282,6 +282,13 @@ func migrate_legacy_resources(pos: Vector3) -> void:
 	Events.toast.emit("Your stores now sit in a stockpile")
 
 
+## Found the settlement once, at pos. A no-op when there is no world or one is
+## already founded (e.g. while continuing a save).
+func found_settlement(pos: Vector3) -> void:
+	if Sim.world != null and not Sim.world.flags.has("settlement"):
+		_cmd("found_settlement", {"pos": Items.arr(pos)})
+
+
 func _cmd(kind: String, args: Dictionary) -> String:
 	return Sim.execute(SimCommand.new(kind, args, 0))
 

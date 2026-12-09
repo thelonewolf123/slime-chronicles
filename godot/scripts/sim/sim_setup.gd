@@ -8,6 +8,7 @@ extends RefCounted
 static func install() -> void:
 	Sim.clear_systems()
 	Sim.register_system(ItemsSystem.new())
+	Sim.register_system(CitizenSystem.new())
 
 
 ## Call after new_world() or load_world().

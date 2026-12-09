@@ -110,13 +110,17 @@ func _ensure_item(item_id: int, record: Dictionary) -> void:
 		_nodes[item_id] = node
 
 	var pos := Items.slot_position(Sim.world, item_id)
-	node.global_position = Vector3(pos.x, Game.height_at(pos.x, pos.z), pos.z)
-	node.rotation.y = float(item_id) * 1.7
+	var target := Vector3(pos.x, Game.height_at(pos.x, pos.z), pos.z)
+	if not node.global_position.is_equal_approx(target):
+		node.global_position = target
+		node.rotation.y = float(item_id) * 1.7
 
 	var label := node.get_node_or_null("Count") as Label3D
 	if label != null:
 		var count := int(record.get("count", 0))
-		label.text = "×%d" % count if count > 1 else ""
+		var text := "×%d" % count if count > 1 else ""
+		if label.text != text:
+			label.text = text
 
 
 func _ensure_pile(container_id: int, container: Dictionary) -> void:
@@ -140,11 +144,16 @@ func _ensure_pile(container_id: int, container: Dictionary) -> void:
 		_piles[container_id] = root
 
 	var centre := Items.vec(container.get("pos", []))
-	root.global_position = Vector3(centre.x, Game.height_at(centre.x, centre.z), centre.z)
+	var pile_pos := Vector3(centre.x, Game.height_at(centre.x, centre.z), centre.z)
+	if not root.global_position.is_equal_approx(pile_pos):
+		root.global_position = pile_pos
 
 	var ring := root.get_node_or_null("Ring") as MeshInstance3D
-	if ring != null:
-		var radius := maxf(0.1, float(container.get("radius", 0.0)))
+	var radius := maxf(0.1, float(container.get("radius", 0.0)))
+	# Build the ring mesh once per radius: a new mesh and material every sync
+	# made the renderer rebuild them each second.
+	if ring != null and not is_equal_approx(float(ring.get_meta("radius", -1.0)), radius):
+		ring.set_meta("radius", radius)
 		var torus := TorusMesh.new()
 		torus.inner_radius = maxf(0.01, radius - 0.05)
 		torus.outer_radius = radius + 0.05

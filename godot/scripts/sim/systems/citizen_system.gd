@@ -1,0 +1,570 @@
+class_name CitizenSystem
+extends SimSystem
+
+## M2 citizen agents. Owns the settlement flag and the citizen records, and
+## advances each present citizen's needs, mood, movement and activity once every
+## cadence ticks (DT = 10 ticks). All state lives in the world's plain-data
+## stores so the simulation stays saveable and deterministic.
+
+const DT := 10
+const FOUND_RADIUS := 6.0
+const SETTLEMENT_RADIUS := 25.0
+const SLEEP_RADIUS := 9.0
+const ARRIVE_DIST := 0.6
+const SOCIAL_DIST := 2.0
+const STOCKPILE_RADIUS := 4.0
+
+
+func _init() -> void:
+	id = "citizens"
+	cadence = DT
+
+
+## Every present citizen id in ascending order.
+static func present(world: SimWorld) -> Array[int]:
+	var out: Array[int] = []
+	var citizens := world.store("citizens")
+	for key in citizens:
+		var record: Dictionary = citizens[key]
+		if str(record.get("status", "present")) == "present":
+			out.append(int(key))
+	out.sort()
+	return out
+
+
+## The id of the citizen with def key (e.g. "maeve"), or 0 when absent.
+static func by_key(world: SimWorld, key: String) -> int:
+	var citizens := world.store("citizens")
+	for id in citizens:
+		var record: Dictionary = citizens[id]
+		if str(record.get("key", "")) == key:
+			return int(id)
+	return 0
+
+
+## The settlement centre, or the origin before one is founded.
+static func settlement_pos(world: SimWorld) -> Vector3:
+	var data: Variant = world.flags.get("settlement", {})
+	if typeof(data) != TYPE_DICTIONARY:
+		return Vector3.ZERO
+	return Items.vec((data as Dictionary).get("pos", []))
+
+
+func register_commands(registry: CommandRegistry) -> void:
+	registry.register("found_settlement", _validate_found_settlement, _apply_found_settlement)
+	registry.register("set_need", _validate_set_need, _apply_set_need)
+
+
+func _validate_found_settlement(world: SimWorld, cmd: SimCommand) -> String:
+	if cmd.actor != 0:
+		return "found_settlement is a system command"
+	if world.flags.has("settlement"):
+		return "settlement is already founded"
+	return ""
+
+
+func _apply_found_settlement(world: SimWorld, cmd: SimCommand) -> void:
+	var pos := _qv(Items.vec(cmd.args.get("pos", [])))
+	var max_stacks := maxi(4, int(PI * 16.0 / 0.81))
+	var stockpile := Items.make_container(world, "stockpile", pos, STOCKPILE_RADIUS, max_stacks, -1, "Camp stores")
+	if bool(cmd.args.get("food", true)):
+		Items.spawn_in(world, stockpile, "berries", 40)
+		Items.spawn_in(world, stockpile, "root", 30)
+		Items.spawn_in(world, stockpile, "dried_meat", 20)
+	world.flags["settlement"] = {
+		"pos": Items.arr(pos),
+		"radius": SETTLEMENT_RADIUS,
+		"stockpile": stockpile,
+	}
+	_spawn_starting_citizens(world, pos)
+	world.emit("settlement_founded", {"pos": Items.arr(pos), "stockpile": stockpile})
+
+
+func _spawn_starting_citizens(world: SimWorld, pos: Vector3) -> void:
+	var keys: Array[String] = []
+	for key in Defs.citizens:
+		var definition: Dictionary = Defs.citizens[key]
+		if str(definition.get("arrives", "start")) == "start":
+			keys.append(str(key))
+	keys.sort()
+	var citizens := world.store("citizens")
+	var rng := world.rng("citizens")
+	var n := keys.size()
+	for i in n:
+		var angle := float(i) * TAU / float(n)
+		var at := Vector3(pos.x + cos(angle) * FOUND_RADIUS, pos.y, pos.z + sin(angle) * FOUND_RADIUS)
+		var citizen_id: int = world.ids.next()
+		citizens[citizen_id] = _make_record(keys[i], at, rng)
+
+
+func _make_record(key: String, at: Vector3, rng: SimRng) -> Dictionary:
+	var definition: Dictionary = Defs.citizens.get(key, {})
+	var needs: Dictionary = {
+		"food": _q(clampf(80.0 + rng.randf_range(-2.0, 2.0), 0.0, 100.0)),
+		"rest": _q(clampf(80.0 + rng.randf_range(-2.0, 2.0), 0.0, 100.0)),
+		"social": _q(clampf(70.0 + rng.randf_range(-2.0, 2.0), 0.0, 100.0)),
+		"safety": _q(clampf(70.0 + rng.randf_range(-2.0, 2.0), 0.0, 100.0)),
+		"purpose": _q(clampf(60.0 + rng.randf_range(-2.0, 2.0), 0.0, 100.0)),
+	}
+	var temperament: Dictionary = {}
+	var temperament_src: Dictionary = definition.get("temperament", {})
+	for axis in Defs.temperament:
+		temperament[str(axis)] = _q(float(temperament_src.get(axis, 0.5)))
+	var skills: Dictionary = {}
+	var skills_src: Dictionary = definition.get("skills", {})
+	for skill_id in skills_src:
+		skills[str(skill_id)] = _q(float(skills_src[skill_id]))
+	return {
+		"key": key,
+		"name": str(definition.get("name", key)),
+		"people": str(definition.get("people", "human")),
+		"role": str(definition.get("role", "")),
+		"pos": Items.arr(_qv(at)),
+		"target": [],
+		"activity": "idle",
+		"until": 0,
+		"partner": 0,
+		"needs": needs,
+		"mood": 0.0,
+		"health": 100.0,
+		"temperament": temperament,
+		"skills": skills,
+		"trust": 50.0,
+		"loyalty": 50.0,
+		"fear": 0.0,
+		"opinions": {},
+		"status": "present",
+		"starving": 0,
+		"unhappy": 0,
+		"memory": [],
+	}
+
+
+func _validate_set_need(world: SimWorld, cmd: SimCommand) -> String:
+	if cmd.actor != 0:
+		return "set_need is a debug command"
+	var citizen := int(cmd.args.get("citizen", 0))
+	if not world.store("citizens").has(citizen):
+		return "no such citizen"
+	var need := str(cmd.args.get("need", ""))
+	if not Defs.needs.has(need):
+		return "unknown need: %s" % need
+	return ""
+
+
+func _apply_set_need(world: SimWorld, cmd: SimCommand) -> void:
+	var citizen := int(cmd.args.get("citizen", 0))
+	var record: Dictionary = world.store("citizens")[citizen]
+	var needs: Dictionary = record.get("needs", {})
+	needs[str(cmd.args.get("need", ""))] = _q(clampf(float(cmd.args.get("value", 0.0)), 0.0, 100.0))
+	record["needs"] = needs
+
+
+func tick(world: SimWorld) -> void:
+	var citizens := world.store("citizens")
+	var tpd := float(world.clock.ticks_per_day)
+	var tph := tpd / 24.0
+	for id in present(world):
+		if not citizens.has(id):
+			continue
+		var record: Dictionary = citizens[id]
+		if str(record.get("status", "present")) != "present":
+			continue
+		_update_needs(record, tpd, tph)
+		if _update_mood_health(record, world, id, tpd, tph):
+			continue
+		_move(record, world, id)
+		_socialise_arrival(record, world, citizens, id)
+		_decide(record, world, citizens, id, tph)
+
+
+# --- needs --------------------------------------------------------------------
+
+func _update_needs(record: Dictionary, tpd: float, tph: float) -> void:
+	var needs: Dictionary = record.get("needs", {})
+	var activity := str(record.get("activity", "idle"))
+	var food := float(needs.get("food", 0.0))
+	var rest := float(needs.get("rest", 0.0))
+	var social := float(needs.get("social", 0.0))
+	var safety := float(needs.get("safety", 0.0))
+	var purpose := float(needs.get("purpose", 0.0))
+
+	food -= float(Defs.need("food").get("decay_per_day", 0.0)) * float(DT) / tpd
+	if activity == "sleep":
+		rest += 100.0 / (8.0 * tph) * float(DT)
+	else:
+		rest -= float(Defs.need("rest").get("decay_per_day", 0.0)) * float(DT) / tpd
+	if activity == "socialise":
+		social += 100.0 / (2.0 * tph) * float(DT)
+	else:
+		social -= float(Defs.need("social").get("decay_per_day", 0.0)) * float(DT) / tpd
+	if activity == "work":
+		purpose += 100.0 / (3.0 * tph) * float(DT)
+	else:
+		purpose -= float(Defs.need("purpose").get("decay_per_day", 0.0)) * float(DT) / tpd
+	safety += (70.0 - safety) * 0.005 * float(DT)
+
+	needs["food"] = _q(clampf(food, 0.0, 100.0))
+	needs["rest"] = _q(clampf(rest, 0.0, 100.0))
+	needs["social"] = _q(clampf(social, 0.0, 100.0))
+	needs["safety"] = _q(clampf(safety, 0.0, 100.0))
+	needs["purpose"] = _q(clampf(purpose, 0.0, 100.0))
+	record["needs"] = needs
+
+
+## Recomputes mood, tracks starving/unhappy counters and health, and returns
+## true when the citizen has just departed.
+func _update_mood_health(record: Dictionary, world: SimWorld, id: int, tpd: float, tph: float) -> bool:
+	var needs: Dictionary = record.get("needs", {})
+	var food := float(needs.get("food", 0.0))
+	var rest := float(needs.get("rest", 0.0))
+	var social := float(needs.get("social", 0.0))
+	var safety := float(needs.get("safety", 0.0))
+	var purpose := float(needs.get("purpose", 0.0))
+	var critical := float(Defs.need("food").get("critical", 15.0))
+
+	var mood := food * 0.3 + rest * 0.25 + social * 0.15 + safety * 0.15 + purpose * 0.15
+	if food < critical:
+		mood -= 45.0
+	mood = clampf(mood, 0.0, 100.0)
+	record["mood"] = _q(mood)
+
+	var starving := int(record.get("starving", 0))
+	if food < critical:
+		starving += DT
+	else:
+		starving = 0
+	record["starving"] = starving
+
+	var health := float(record.get("health", 100.0))
+	if starving > 0:
+		health -= 0.5 * float(DT) / tph
+	record["health"] = _q(clampf(health, 0.0, 100.0))
+
+	var unhappy := int(record.get("unhappy", 0))
+	if mood < 25.0:
+		unhappy += DT
+	else:
+		unhappy = maxi(0, unhappy - DT)
+	record["unhappy"] = unhappy
+
+	if unhappy >= 2 * world.clock.ticks_per_day:
+		record["status"] = "departed"
+		record["target"] = []
+		record["partner"] = 0
+		_set_activity(world, record, id, "leaving")
+		_note(record, world.clock.tick, "departed", "%s left the settlement." % str(record.get("name", "")))
+		world.emit("citizen_departed", {"id": id})
+		return true
+	return false
+
+
+# --- movement -----------------------------------------------------------------
+
+func _move(record: Dictionary, world: SimWorld, id: int) -> void:
+	var target_arr: Array = record.get("target", [])
+	if target_arr.size() < 3:
+		return
+	var target := Items.vec(target_arr)
+	var pos := Items.vec(record.get("pos", []))
+	var dx := target.x - pos.x
+	var dz := target.z - pos.z
+	var dist := sqrt(dx * dx + dz * dz)
+	if dist <= ARRIVE_DIST:
+		record["target"] = []
+		_arrive(record, world, id)
+		return
+	var step := _speed(record) * Sim.TICK_SECONDS * float(DT)
+	var travel := minf(step, dist)
+	var next_pos := Vector3(pos.x + dx / dist * travel, target.y, pos.z + dz / dist * travel)
+	record["pos"] = Items.arr(_qv(next_pos))
+	if dist - travel <= ARRIVE_DIST:
+		record["target"] = []
+		_arrive(record, world, id)
+
+
+func _arrive(record: Dictionary, world: SimWorld, id: int) -> void:
+	if str(record.get("activity", "")) == "eat":
+		_eat(record, world, id)
+
+
+func _speed(record: Dictionary) -> float:
+	var people := str(record.get("people", "human"))
+	var definition: Dictionary = Defs.peoples.get(people, {})
+	return float(definition.get("speed", 1.4))
+
+
+func _eat(record: Dictionary, world: SimWorld, id: int) -> void:
+	var settlement: Dictionary = world.flags.get("settlement", {})
+	var stockpile := int(settlement.get("stockpile", 0))
+	var best := ""
+	var best_nutrition := -1.0
+	var items := world.store("items")
+	for item_id in Items.stacks_in(world, stockpile):
+		var item: Dictionary = items[item_id]
+		if int(item.get("count", 0)) <= 0:
+			continue
+		var def_id := str(item.get("def", ""))
+		var definition: Dictionary = Defs.item(def_id)
+		if str(definition.get("category", "")) != "food":
+			continue
+		var nutrition := float(definition.get("nutrition", 0.0))
+		if nutrition > best_nutrition:
+			best_nutrition = nutrition
+			best = def_id
+	if best == "" or not Items.consume_from_stockpiles(world, best, 1):
+		_set_activity(world, record, id, "idle")
+		return
+	var needs: Dictionary = record.get("needs", {})
+	var nutrition := float(Defs.item(best).get("nutrition", 0.0))
+	needs["food"] = _q(clampf(float(needs.get("food", 0.0)) + nutrition * 2.0, 0.0, 100.0))
+	record["needs"] = needs
+	world.emit("citizen_ate", {"id": id, "def": best})
+
+
+# --- socialising --------------------------------------------------------------
+
+func _socialise_arrival(record: Dictionary, world: SimWorld, citizens: Dictionary, id: int) -> void:
+	if str(record.get("activity", "")) != "socialise":
+		return
+	var partner := int(record.get("partner", 0))
+	if partner == 0 or not citizens.has(partner):
+		record["partner"] = 0
+		return
+	var other: Dictionary = citizens[partner]
+	if str(other.get("status", "present")) != "present" or str(other.get("activity", "")) != "socialise":
+		record["partner"] = 0
+		return
+	if bool(record.get("met", false)):
+		return   # already talking; the session runs until "until"
+	var here := Items.vec(record.get("pos", []))
+	var there := Items.vec(other.get("pos", []))
+	if here.distance_to(there) > SOCIAL_DIST:
+		return
+
+	# They meet: one opinion gain and one memory per session, then they talk
+	# for half an hour of game time (social restores while socialising).
+	var mine: Dictionary = record.get("opinions", {})
+	var theirs: Dictionary = other.get("opinions", {})
+	mine[str(partner)] = _q(clampf(float(mine.get(str(partner), 0.0)) + 1.0, -100.0, 100.0))
+	theirs[str(id)] = _q(clampf(float(theirs.get(str(id), 0.0)) + 1.0, -100.0, 100.0))
+	record["opinions"] = mine
+	other["opinions"] = theirs
+	_note(record, world.clock.tick, "social", "talked with %s" % str(other.get("name", "")))
+	_note(other, world.clock.tick, "social", "talked with %s" % str(record.get("name", "")))
+	var tph := float(world.clock.ticks_per_day) / 24.0
+	var talk_until := world.clock.tick + int(ceil(0.5 * tph))
+	for r: Dictionary in [record, other]:
+		r["met"] = true
+		r["target"] = []
+		r["until"] = talk_until
+
+
+# --- decisions ----------------------------------------------------------------
+
+func _decide(record: Dictionary, world: SimWorld, citizens: Dictionary, id: int, tph: float) -> void:
+	var target_arr: Array = record.get("target", [])
+	if target_arr.size() >= 3:
+		return
+	var needs: Dictionary = record.get("needs", {})
+	var food := float(needs.get("food", 0.0))
+	var critical := float(Defs.need("food").get("critical", 15.0))
+	var urgent := food < critical and str(record.get("activity", "")) != "eat"
+	if not urgent and world.clock.tick < int(record.get("until", 0)):
+		return
+
+	var rest := float(needs.get("rest", 0.0))
+	var social := float(needs.get("social", 0.0))
+	var purpose := float(needs.get("purpose", 0.0))
+	var temp: Dictionary = record.get("temperament", {})
+	var warmth := float(temp.get("warmth", 0.5))
+	var diligence := float(temp.get("diligence", 0.5))
+	var hour := world.clock.hour_f()
+	var settlement: Dictionary = world.flags.get("settlement", {})
+	var stockpile := int(settlement.get("stockpile", 0))
+	var now := world.clock.tick
+
+	var eat_score := 0.0
+	if food < 60.0 and _stockpile_has_food(world, stockpile):
+		eat_score = (100.0 - food) / 100.0 * 1.6
+
+	var sleep_score := 0.0
+	if hour >= 21.0 or hour < 6.0:
+		sleep_score = 1.5
+	else:
+		sleep_score = (100.0 - rest) / 100.0 * 0.9
+
+	var social_score := 0.0
+	if hour >= 7.0 and hour <= 20.0:
+		if not _social_partners(world, citizens, id).is_empty():
+			social_score = (100.0 - social) / 100.0 * (0.6 + warmth * 0.6)
+
+	var work_score := 0.0
+	if hour >= 7.0 and hour <= 19.0:
+		work_score = (100.0 - purpose) / 100.0 * (0.5 + diligence * 0.6)
+
+	var wander_score := 0.15
+
+	var rng := world.rng("citizens")
+	var best := "wander"
+	var best_score := -INF
+	for option in ["eat", "sleep", "socialise", "work", "wander"]:
+		var score := 0.0
+		match option:
+			"eat": score = eat_score
+			"sleep": score = sleep_score
+			"socialise": score = social_score
+			"work": score = work_score
+			"wander": score = wander_score
+		score += rng.randf() * 0.05
+		if score > best_score:
+			best_score = score
+			best = option
+
+	match best:
+		"eat":
+			if not _stockpile_has_food(world, stockpile):
+				_wander(record, world, id, tph)
+				return
+			var eat_centre := _stockpile_pos(world, stockpile)
+			var offset := Vector3(sin(float(id)) * 0.6, 0.0, cos(float(id)) * 0.6)
+			record["target"] = Items.arr(_qv(Vector3(eat_centre.x + offset.x, eat_centre.y, eat_centre.z + offset.z)))
+			_set_activity(world, record, id, "eat")
+			record["until"] = now + int(ceil(0.5 * tph))
+		"sleep":
+			var sleep_centre := settlement_pos(world)
+			var angle := _spot_angle(str(record.get("key", "")))
+			record["target"] = Items.arr(_qv(Vector3(
+				sleep_centre.x + cos(angle) * SLEEP_RADIUS, sleep_centre.y, sleep_centre.z + sin(angle) * SLEEP_RADIUS)))
+			_set_activity(world, record, id, "sleep")
+			if hour >= 21.0 or hour < 6.0:
+				record["until"] = _next_six(world)
+			else:
+				record["until"] = now + int(ceil(2.0 * tph))
+		"socialise":
+			var partners := _social_partners(world, citizens, id)
+			var partner := _best_partner(record, partners)
+			if partner == 0:
+				_wander(record, world, id, tph)
+				return
+			var other: Dictionary = citizens[partner]
+			var mid := (Items.vec(record.get("pos", [])) + Items.vec(other.get("pos", []))) * 0.5
+			var until := now + int(ceil(0.5 * tph))
+			record["partner"] = partner
+			other["partner"] = id
+			record["met"] = false
+			other["met"] = false
+			record["target"] = Items.arr(_qv(mid))
+			other["target"] = Items.arr(_qv(mid))
+			record["until"] = until
+			other["until"] = until
+			_set_activity(world, record, id, "socialise")
+			_set_activity(world, other, partner, "socialise")
+		"work":
+			_go_to(record, world, id, 2.0, 12.0, "work", now + int(ceil(1.5 * tph)))
+		_:
+			_wander(record, world, id, tph)
+
+
+func _wander(record: Dictionary, world: SimWorld, id: int, tph: float) -> void:
+	_go_to(record, world, id, 1.0, 15.0, "wander", world.clock.tick + int(ceil(0.5 * tph)))
+
+
+func _go_to(record: Dictionary, world: SimWorld, id: int, min_dist: float, max_dist: float, activity: String, until: int) -> void:
+	var centre := settlement_pos(world)
+	var rng := world.rng("citizens")
+	var angle := rng.randf_range(0.0, TAU)
+	var dist := sqrt(rng.randf()) * (max_dist - min_dist) + min_dist
+	record["target"] = Items.arr(_qv(Vector3(
+		centre.x + cos(angle) * dist, centre.y, centre.z + sin(angle) * dist)))
+	_set_activity(world, record, id, activity)
+	record["until"] = until
+
+
+func _social_partners(world: SimWorld, citizens: Dictionary, id: int) -> Array[int]:
+	var out: Array[int] = []
+	for other in present(world):
+		if other == id:
+			continue
+		var record: Dictionary = citizens[other]
+		if str(record.get("activity", "")) == "sleep":
+			continue
+		out.append(other)
+	return out
+
+
+func _best_partner(record: Dictionary, partners: Array[int]) -> int:
+	if partners.is_empty():
+		return 0
+	var opinions: Dictionary = record.get("opinions", {})
+	var best := partners[0]
+	var best_opinion := float(opinions.get(str(best), 0.0))
+	for partner in partners:
+		var opinion := float(opinions.get(str(partner), 0.0))
+		if opinion > best_opinion:
+			best_opinion = opinion
+			best = partner
+	return best
+
+
+# --- helpers ------------------------------------------------------------------
+
+## Round a float to the precision JSON preserves, so a saved world loads back
+## bit-for-bit and the simulation continues identically.
+static func _q(value: float) -> float:
+	return String.num(value, 4).to_float()
+
+
+static func _qv(value: Vector3) -> Vector3:
+	return Vector3(_q(value.x), _q(value.y), _q(value.z))
+
+
+func _set_activity(world: SimWorld, record: Dictionary, id: int, activity: String) -> void:
+	if str(record.get("activity", "")) == activity:
+		record["activity"] = activity
+		return
+	record["activity"] = activity
+	world.emit("citizen_activity", {"id": id, "activity": activity})
+
+
+func _note(record: Dictionary, tick: int, kind: String, text: String) -> void:
+	var memory: Array = record.get("memory", [])
+	memory.append({"tick": tick, "kind": kind, "text": text})
+	while memory.size() > 8:
+		memory.pop_front()
+	record["memory"] = memory
+
+
+func _spot_angle(key: String) -> float:
+	var hashed := SimRng.hash_string(key) % 3600
+	return float(hashed) / 3600.0 * TAU
+
+
+func _next_six(world: SimWorld) -> int:
+	var tpd := float(world.clock.ticks_per_day)
+	var total := world.clock.total_hours()
+	var day_start: float = floor(total / 24.0) * 24.0
+	var target: float = day_start + 6.0
+	if target <= total:
+		target += 24.0
+	return world.clock.tick + int(ceil((target - total) / 24.0 * tpd))
+
+
+func _stockpile_has_food(world: SimWorld, stockpile: int) -> bool:
+	if stockpile == 0:
+		return false
+	var items := world.store("items")
+	for item_id in Items.stacks_in(world, stockpile):
+		var item: Dictionary = items[item_id]
+		if int(item.get("count", 0)) <= 0:
+			continue
+		if str(Defs.item(str(item.get("def", ""))).get("category", "")) == "food":
+			return true
+	return false
+
+
+func _stockpile_pos(world: SimWorld, stockpile: int) -> Vector3:
+	var containers := world.store("containers")
+	if containers.has(stockpile):
+		return Items.vec((containers[stockpile] as Dictionary).get("pos", []))
+	return settlement_pos(world)

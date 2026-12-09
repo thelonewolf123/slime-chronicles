@@ -90,3 +90,28 @@ M1 Physical economy: an item and container model in the sim, world item stacks, 
 - Items in the carry container aren't shown on the Germ's body yet (they're in the HUD only).
 - Ground items don't spoil yet (M5).
 - The slot picker UI is deferred to M10.
+
+---
+
+## 2026-12-09: M2 Citizen agents complete
+
+### Built
+- `defs-src/citizens.mjs`: the 12-person slice cast (§13) with people, role, temperament, skills and a voice line; `PEOPLES` maps each people to a model and speed. Validated in `build.mjs`. Fennick arrives conditionally (not spawned yet).
+- `CitizenSystem` (cadence 10 ticks): five needs decaying per defs; mood; utility choice between eat, sleep, socialise, work and wander. Eating walks to the camp stores and consumes **one real food item** (highest nutrition first). Sleep runs 21:00–06:00. Socialising pairs citizens by opinion: each half-hour conversation adds +1 opinion and one memory. Starvation hurts health and mood, and two days below mood 25 means the citizen **leaves for good**.
+- `found_settlement` command: the camp stockpile with real starter food (40 berries, 30 roots, 20 dried meat) and 11 citizens. The live game founds it beside the legacy kingdom centre.
+- Views: `CitizenWorldView` plus `CitizenBody` (CreatureModel with toon shading and a per-citizen tunic/hair tint, smooth follow, activity animations, LOD near/mid/far at 40/110 m, name tags, and Talk giving need-aware lines).
+- Assets (Blender headless, rigged, 8 animations each): `citizen_human`, `citizen_tollen`, `citizen_wed`. Two fix passes after reviewing renders: the human waist gap, the Tollen apron, and Sleep arms pointing up.
+
+### Tests actually run
+- `test_citizens` 10/10: founding, decay, eating consumes exactly as many items as `citizen_ate` events, night sleep, socialising, bounded opinion growth, starvation departure (departed citizens freeze), determinism, mid-run save continuity, item invariants.
+- `test_citizens_lod`: two days with and without the view in the tree give identical state hashes (the views are read-only).
+- `test_live` (windowed): 11 citizen bodies visible at camp, and the population persists across save → Continue. Screenshot reviewed. Full suite 15/15.
+
+### Bugs found and fixed
+- Conversations ended the instant two citizens met, so they re-paired every second (an opinion of 82 in two days, duplicate memories). Fixed: sessions last half an hour with one gain each; a new test guards it.
+- `ItemWorldView` rebuilt its stockpile ring mesh and material on every sync, about +100 ms per frame. Found with a stepwise profile in a real window and fixed.
+
+### Known gaps
+- Movement is straight-line; NavGrid pathing is moved to M3.
+- Trust, loyalty and fear exist but nothing changes them yet (M9). Ambition and knowledge are not modelled yet (M6, M9).
+- Frame rate dropped from ≈50 to ≈33 FPS because of citizen draw calls (see perf baseline); the optimisation is planned for M10.

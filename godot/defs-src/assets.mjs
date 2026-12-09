@@ -29,4 +29,25 @@ export const ASSETS = {
     anims: ['Idle', 'Walk', 'Run', 'Attack', 'HitReact', 'Death'],
     materials: [],
   },
+  citizen_human: {
+    path: 'res://assets/models/citizens/citizen_human.glb',
+    category: 'citizen',
+    max_tris: 6000,
+    anims: ['Idle', 'Walk', 'Run', 'Work', 'Eat', 'Sleep', 'Talk', 'Death'],
+    materials: ['Skin', 'Hair', 'Tunic'],
+  },
+  citizen_tollen: {
+    path: 'res://assets/models/citizens/citizen_tollen.glb',
+    category: 'citizen',
+    max_tris: 6000,
+    anims: ['Idle', 'Walk', 'Run', 'Work', 'Eat', 'Sleep', 'Talk', 'Death'],
+    materials: ['Skin', 'Hair', 'Tunic'],
+  },
+  citizen_wed: {
+    path: 'res://assets/models/citizens/citizen_wed.glb',
+    category: 'citizen',
+    max_tris: 6000,
+    anims: ['Idle', 'Walk', 'Run', 'Work', 'Eat', 'Sleep', 'Talk', 'Death'],
+    materials: ['Skin', 'Hair', 'Tunic'],
+  },
 }

@@ -9,3 +9,6 @@ Measured by `godot/tools/test_live.gd` (windowed, real renderer, 600 frames afte
 \* The 1 s spike happened in one of four runs, probably shader compilation on first sight. M10 needs a warm-up pass.
 
 **What this says:** before any simulation work, the legacy scene already costs about 25–38 ms per frame and roughly 400 draw calls on a laptop GPU. Most of that is the 13.8k-node world (foliage and props as separate nodes). The citizen simulation (M2+) must stay in the RefCounted sim with pooled views, and M10 needs MultiMesh or batching for foliage to reach the browser target. Every milestone re-runs this and appends a row.
+| 2026-12-09 | reboot/main, M2 | Apple M1 Pro, GL Compatibility (Metal) | 1280×720 | 33.5 | 37.4 | 96 | 1,320 | 14,005 | 207 MB |
+
+**M2 note:** the 11 citizens are near the spawn, so all of them render at near LOD with toon outlines, about 58 draw calls each (≈640 total). That is what cut FPS from about 50 to 33 on this laptop. Before M2 shipped, `ItemWorldView` rebuilt its ring mesh and material every second and cost about 100 ms per frame; that was found by profiling and fixed. Planned for M10: merge citizen material surfaces in the generators, drop the outline at mid LOD, and use impostors far away.

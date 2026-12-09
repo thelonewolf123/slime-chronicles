@@ -36,6 +36,10 @@ const { TUNING } = await load('tuning.mjs')
 const { ASSETS = {} } = existsSync(resolve(args.src, 'assets.mjs'))
   ? await load('assets.mjs')
   : {}
+// citizens are optional too, so fixtures without a cast still build.
+const { PEOPLES = {}, CITIZENS = {} } = existsSync(resolve(args.src, 'citizens.mjs'))
+  ? await load('citizens.mjs')
+  : {}
 // version describes the output format, so it always comes from this folder.
 const { DEFS_VERSION } = await import(new URL('./version.mjs', import.meta.url).href)
 
@@ -99,6 +103,53 @@ for (const [id, n] of Object.entries(NEEDS)) {
 need(Array.isArray(TEMPERAMENT), 'temperament must be an array')
 for (const t of TEMPERAMENT || []) need(isStr(t), `temperament entry ${t}`)
 
+// --- peoples and citizens -----------------------------------------------------
+for (const [id, p] of Object.entries(PEOPLES)) {
+  const w = `people ${id}`
+  need(ID_RE.test(id), `${w}: bad id`)
+  if (!p) { need(false, `${w}: definition`); continue }
+  need(isStr(p.model), `${w}: model`)
+  need(isNum(p.speed) && p.speed > 0, `${w}: speed must be > 0`)
+  // Citizen models are being authored in parallel, so a missing one is a warning.
+  if (Object.keys(ASSETS).length > 0 && !ASSETS[p.model]) {
+    console.warn(`warning: people ${id}: model ${p.model} is not an asset yet`)
+  }
+}
+
+const TEMPERAMENT_AXES = Array.isArray(TEMPERAMENT) ? [...TEMPERAMENT].sort() : []
+for (const [id, c] of Object.entries(CITIZENS)) {
+  const w = `citizen ${id}`
+  need(ID_RE.test(id), `${w}: bad id`)
+  if (!c) { need(false, `${w}: definition`); continue }
+  need(isStr(c.name), `${w}: name`)
+  need(PEOPLES[c.people], `${w}: people ${c.people}`)
+  need(isStr(c.role), `${w}: role`)
+  need(isNum(c.age) && c.age > 0, `${w}: age must be > 0`)
+  need(c.arrives === 'start' || c.arrives === 'conditional', `${w}: arrives ${c.arrives}`)
+  need(isStr(c.line), `${w}: line`)
+
+  const t = c.temperament
+  need(t && typeof t === 'object', `${w}: temperament`)
+  if (t && typeof t === 'object') {
+    const keys = Object.keys(t).sort()
+    need(keys.join(',') === TEMPERAMENT_AXES.join(','),
+      `${w}: temperament keys must be exactly ${TEMPERAMENT.join(', ')}`)
+    for (const axis of TEMPERAMENT_AXES) {
+      need(isNum(t[axis]) && t[axis] >= 0 && t[axis] <= 1, `${w}: temperament.${axis} must be 0..1`)
+    }
+  }
+
+  const sk = c.skills
+  need(sk && typeof sk === 'object' && !Array.isArray(sk), `${w}: skills`)
+  if (sk && typeof sk === 'object' && !Array.isArray(sk)) {
+    need(Object.keys(sk).length > 0, `${w}: needs at least one skill`)
+    for (const [sid, level] of Object.entries(sk)) {
+      need(SKILLS[sid], `${w}: unknown skill ${sid}`)
+      need(isNum(level) && level >= 0 && level <= SKILL_MAX, `${w}: skill ${sid} must be 0..${SKILL_MAX}`)
+    }
+  }
+}
+
 // item -> model references
 for (const [id, it] of Object.entries(ITEMS)) if (it.model !== undefined) need(ASSETS[it.model], `item ${id}: model ${it.model} is not an asset`)
 
@@ -135,7 +186,8 @@ const nItems = Object.keys(ITEMS).length
 const nSkills = Object.keys(SKILLS).length
 const nNeeds = Object.keys(NEEDS).length
 const nAssets = Object.keys(ASSETS).length
-const summary = `defs OK v${DEFS_VERSION}: ${nItems} items, ${nSkills} skills, ${nNeeds} needs, ${nAssets} assets`
+const nCitizens = Object.keys(CITIZENS).length
+const summary = `defs OK v${DEFS_VERSION}: ${nItems} items, ${nSkills} skills, ${nNeeds} needs, ${nAssets} assets, ${nCitizens} citizens`
 
 if (args.check) {
   console.log(summary)
@@ -151,6 +203,7 @@ write('skills', { skills: SKILLS, max: SKILL_MAX })
 write('needs', { needs: NEEDS, temperament: TEMPERAMENT })
 write('tuning', TUNING)
 write('assets', ASSETS)
-write('manifest', { defs_version: DEFS_VERSION, files: ['items', 'skills', 'needs', 'tuning', 'assets'] })
+write('citizens', { peoples: PEOPLES, citizens: CITIZENS })
+write('manifest', { defs_version: DEFS_VERSION, files: ['items', 'skills', 'needs', 'tuning', 'assets', 'citizens'] })
 
 console.log(summary)

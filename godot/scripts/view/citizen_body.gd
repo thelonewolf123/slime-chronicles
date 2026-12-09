@@ -1,0 +1,231 @@
+class_name CitizenBody
+extends Node3D
+## Presentation for one M2 citizen. Reads the citizen's plain-data record and
+## drives a CreatureModel, a proximity name tag and a "Talk" Interactable.
+## Presentation only: this node never writes to Sim.world.
+
+const HEIGHTS := {
+	"human": 1.75,
+	"tollen": 1.35,
+	"wed": 1.85,
+	"marrowkin": 1.0,
+}
+const TUNIC_COLORS: Array[String] = [
+	"#9a6a42", "#a8452f", "#6b5340", "#5f8a3a", "#4f6e8a", "#c9a25a",
+]
+const HAIR_COLORS: Array[String] = [
+	"#5a3a24", "#2e2a2a", "#c9a25a", "#8a5a3a", "#d8d0bc",
+]
+const WALK_SPEED := 4.0
+const SNAP_DIST := 8.0
+const LABEL_RADIUS := 12.0
+const LABEL_FADE_SPEED := 6.0
+const LABEL_COLOR := Color("#ffd58a")
+
+var citizen_id: int = 0
+var lod: int = -1
+
+var _model: CreatureModel = null
+var _label: Label3D = null
+var _interactable: Interactable = null
+var _anim: String = ""
+
+
+func setup(p_citizen_id: int, record: Dictionary) -> void:
+	citizen_id = p_citizen_id
+	var people := str(record.get("people", "human"))
+	var definition: Dictionary = Defs.peoples.get(people, {})
+	var asset_id := str(definition.get("model", ""))
+	var asset: Dictionary = Defs.assets.get(asset_id, {})
+	var path := str(asset.get("path", ""))
+	var height := float(HEIGHTS.get(people, 1.75))
+	var key := str(record.get("key", str(citizen_id)))
+
+	_model = CreatureModel.new()
+	_model.name = "Model"
+	add_child(_model)
+	_model.setup(path, height, _tint(key), true)
+	_model.play("Idle")
+	_anim = "Idle"
+
+	_label = Label3D.new()
+	_label.name = "NameTag"
+	_label.text = str(record.get("name", key))
+	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_label.font_size = 48
+	_label.pixel_size = 0.004
+	_label.outline_size = 10
+	_label.no_depth_test = false
+	_label.position = Vector3(0.0, height + 0.2, 0.0)
+	_label.modulate = Color(LABEL_COLOR.r, LABEL_COLOR.g, LABEL_COLOR.b, 0.0)
+	_label.visible = false
+	add_child(_label)
+
+	_interactable = Interactable.new()
+	_interactable.name = "Interactable"
+	_interactable.position = Vector3(0.0, 1.0, 0.0)
+	_interactable.prompt_text = "Talk"
+	_interactable.radius = 2.4
+	add_child(_interactable)
+	_interactable.interacted.connect(_on_interacted)
+
+	var pos := Items.vec(record.get("pos", []))
+	global_position = Vector3(pos.x, Game.height_at(pos.x, pos.z), pos.z)
+
+
+func update_from(record: Dictionary, delta: float, p_lod: int) -> void:
+	lod = p_lod
+	if p_lod == 2:
+		visible = false
+		if _label != null:
+			_label.visible = false
+		if _interactable != null:
+			_interactable.enabled = false
+		return
+
+	visible = true
+	var target := Items.vec(record.get("pos", []))
+	target.y = Game.height_at(target.x, target.z)
+	var here := global_position
+	var flat := Vector2(target.x - here.x, target.z - here.z)
+	var dist := flat.length()
+
+	var step := 0.0
+	var dir := Vector3.ZERO
+	if dist > SNAP_DIST:
+		global_position = target
+	elif dist > 0.0001:
+		step = minf(WALK_SPEED * delta, dist)
+		dir = Vector3(flat.x, 0.0, flat.y).normalized()
+		global_position = Vector3(here.x + dir.x * step, target.y, here.z + dir.z * step)
+	else:
+		global_position.y = target.y
+
+	var moving := delta > 0.0 and step / delta > 0.05
+	if dir.length_squared() > 0.0001:
+		_face(dir, delta)
+
+	var anim := _animation(record, moving)
+	if anim != _anim and _model != null:
+		_model.play(anim)
+		_anim = anim
+
+	if p_lod == 0:
+		if _model != null:
+			_model.set_paused(false)
+		if _interactable != null:
+			_interactable.enabled = true
+		_update_label(delta)
+	else:
+		if _model != null:
+			_model.set_paused(true)
+		if _interactable != null:
+			_interactable.enabled = false
+		if _label != null:
+			_label.visible = false
+
+
+func _animation(record: Dictionary, moving: bool) -> String:
+	if moving:
+		return "Walk"
+	match str(record.get("activity", "idle")):
+		"eat":
+			return "Eat"
+		"sleep":
+			return "Sleep"
+		"socialise":
+			return "Talk"
+		"work":
+			return "Work"
+		"leaving":
+			return "Walk"
+		_:
+			return "Idle"
+
+
+func _face(dir: Vector3, delta: float) -> void:
+	if _model == null:
+		return
+	var yaw := atan2(dir.x, dir.z)
+	_model.rotation.y = lerp_angle(_model.rotation.y, yaw, clampf(delta * 7.0, 0.0, 1.0))
+
+
+func _update_label(delta: float) -> void:
+	if _label == null:
+		return
+	var alpha_target := 0.0
+	var player := Game.player
+	if player != null and is_instance_valid(player):
+		if global_position.distance_to(player.global_position) <= LABEL_RADIUS:
+			alpha_target = 1.0
+	# A name tag right in front of the lens fills the screen: hide it up close.
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam != null and cam.global_position.distance_to(_label.global_position) < 3.0:
+		alpha_target = 0.0
+	var alpha := move_toward(_label.modulate.a, alpha_target, delta * LABEL_FADE_SPEED)
+	_label.modulate = Color(LABEL_COLOR.r, LABEL_COLOR.g, LABEL_COLOR.b, alpha)
+	_label.visible = alpha > 0.001
+
+
+func _tint(key: String) -> Dictionary:
+	var seed_hash := SimRng.hash_string(key)
+	var tunic := TUNIC_COLORS[posmod(seed_hash, TUNIC_COLORS.size())]
+	var hair := HAIR_COLORS[posmod(SimRng.hash_string(key + "|hair"), HAIR_COLORS.size())]
+	return {"Tunic": "=" + tunic, "Hair": "=" + hair}
+
+
+func _on_interacted(_player: Node3D) -> void:
+	_talk()
+
+
+func _talk() -> void:
+	if Sim.world == null:
+		return
+	var citizens := Sim.world.store("citizens")
+	if not citizens.has(citizen_id):
+		return
+	var record: Dictionary = citizens[citizen_id]
+	var name := str(record.get("name", ""))
+	var needs: Dictionary = record.get("needs", {})
+	var activity := str(record.get("activity", "idle"))
+	var line := ""
+
+	if activity == "sleep":
+		line = "Zzz…"
+	elif float(needs.get("food", 0.0)) < float(Defs.need("food").get("critical", 15.0)):
+		line = "I could eat a whole mireback. When did we last eat properly?"
+	elif activity == "eat":
+		line = "Not now — I am mid-meal."
+	elif float(record.get("mood", 0.0)) > 65.0:
+		var definition: Dictionary = Defs.citizens.get(str(record.get("key", "")), {})
+		line = str(definition.get("line", ""))
+		if line == "":
+			line = "The day is good to us."
+	else:
+		line = _grumble(needs, record, name)
+
+	Events.toast.emit("%s — %s" % [name, line])
+
+
+func _grumble(needs: Dictionary, record: Dictionary, name: String) -> String:
+	var rest := float(needs.get("rest", 0.0))
+	var social := float(needs.get("social", 0.0))
+	var purpose := float(needs.get("purpose", 0.0))
+	var best := INF
+	var line := ""
+
+	if rest < float(Defs.need("rest").get("critical", 10.0)) and rest < best:
+		best = rest
+		line = "My bones ache. I need a proper night."
+	if social < float(Defs.need("social").get("critical", 15.0)) and social < best:
+		best = social
+		line = "Nobody has said two words to me all day."
+	if purpose < float(Defs.need("purpose").get("critical", 10.0)) and purpose < best:
+		line = "Give me something useful to do, or I will go mad."
+
+	if line == "":
+		var definition: Dictionary = Defs.citizens.get(str(record.get("key", "")), {})
+		line = str(definition.get("line", ""))
+		if line == "":
+			line = "%s has nothing to say." % name
+	return line

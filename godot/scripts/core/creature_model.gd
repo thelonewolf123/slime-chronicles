@@ -84,6 +84,13 @@ func has_anim(short: String) -> bool:
 	return _lookup.has(short)
 
 
+## Pause or resume the current animation without changing which clip is
+## selected (speed_scale 0 freezes on the current frame).
+func set_paused(value: bool) -> void:
+	if _player != null:
+		_player.speed_scale = 0.0 if value else 1.0
+
+
 func _on_animation_finished(anim_name: StringName) -> void:
 	if _one_shot == "":
 		return

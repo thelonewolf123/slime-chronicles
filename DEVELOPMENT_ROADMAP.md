@@ -58,10 +58,10 @@
 
 **Acceptance:** 🎮 pick up logs and stones, carry them, drop them into a staked stockpile, and see the stacks. Save and load restores every item and its location. `test_items_invariants` (fuzzed: conservation, no negatives, reservations consistent).
 
-## M2: Citizen agents · L
+## M2: Citizen agents · L ✅ (2026-12-09)
 **Goal:** 12 people who live their own lives.
 - `Citizen` records (identity, temperament, skills, needs, health, energy, Trust/Loyalty/Fear, relationships, ambition, knowledge, memory stubs) from `defs/citizens` (the slice cast in `NAMING_BIBLE.md` §13).
-- Needs decay. Schedules. Utility selection over *eat, sleep, socialise, idle, work-placeholder*. Kinematic movement on a headless `NavGrid`.
+- Needs decay. Schedules. Utility selection over *eat, sleep, socialise, idle, work-placeholder*. Kinematic movement (M2 uses straight-line movement; the headless `NavGrid` moves to M3, where hauling routes need it).
 - `CitizenBody` view (from `npc.gd`) with near and mid LOD. Persistence.
 - Basic relationships (opinion changes from shared time).
 - Assets: human, Tollen and Wed citizen models with the required animations.

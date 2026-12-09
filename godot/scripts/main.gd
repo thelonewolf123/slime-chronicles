@@ -103,6 +103,7 @@ func _start(new_game: bool) -> void:
 		pos = Vector3(Game.state.position[0], Game.state.position[1] + 0.5, Game.state.position[2])
 	player.teleport(pos)
 	player.respawn_point = spawn
+	Game.found_settlement(kingdom.centre + Vector3(-12, 0, 8))
 	Game.migrate_legacy_resources(player.global_position + Vector3(3, 0, 0))
 
 	npcs = NPCDirector.new()
@@ -115,6 +116,10 @@ func _start(new_game: bool) -> void:
 	var items := ItemWorldView.new()
 	items.name = "Items"
 	add_child(items)
+
+	var citizens := CitizenWorldView.new()
+	citizens.name = "Citizens"
+	add_child(citizens)
 
 	hud = HUD.new()
 	add_child(hud)
