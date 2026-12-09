@@ -42,10 +42,31 @@ static func place(world: SimWorld, kind: String, pos: Vector3) -> int:
 		"pos": Items.arr(pos),
 		"input": input,
 		"recipe": recipe,
-		"order": {"item": WORKSHOP_ORDER_ITEM, "target": WORKSHOP_ORDER_TARGET},
+		"order": order_for(kind),
 	}
 	world.emit("workshop_placed", {"id": id, "kind": kind, "pos": Items.arr(pos), "input": input})
 	return id
+
+
+## The order a workshop kind keeps: its first defs order, else the M3 default.
+static func order_for(kind: String) -> Dictionary:
+	var orders: Dictionary = (Defs.workshops.get(kind, {}) as Dictionary).get("orders", {})
+	if orders.is_empty():
+		return {"item": WORKSHOP_ORDER_ITEM, "target": WORKSHOP_ORDER_TARGET}
+	var keys: Array = orders.keys()
+	keys.sort()
+	return {"item": str(keys[0]), "target": int(orders[keys[0]])}
+
+
+## Every recipe (by id) made at a workshop kind.
+static func recipes_for(kind: String) -> Array[String]:
+	var out: Array[String] = []
+	var ids: Array = Defs.recipes.keys()
+	ids.sort()
+	for key in ids:
+		if str((Defs.recipes[key] as Dictionary).get("workshop", "")) == kind:
+			out.append(str(key))
+	return out
 
 
 ## The first recipe (by id) made at a workshop kind, or "" when there is none.
@@ -81,6 +102,7 @@ func _apply_place_workshop(world: SimWorld, cmd: SimCommand) -> void:
 # --- tick --------------------------------------------------------------------
 
 func tick(world: SimWorld) -> void:
+	_finish_curing(world)
 	_keep_workshops_supplied(world)
 	_split_fallback(world)
 
@@ -96,11 +118,14 @@ func _keep_workshops_supplied(world: SimWorld) -> void:
 		var workshop: Dictionary = workshops[key]
 		if bool(workshop.get("suspended", false)):
 			continue
+		var input := int(workshop.get("input", 0))
+		if not world.store("containers").has(input):
+			continue
+		_choose_recipe(world, workshop_id, workshop)
 		var recipe: Dictionary = Defs.recipes.get(str(workshop.get("recipe", "")), {})
 		if recipe.is_empty():
 			continue
-		var input := int(workshop.get("input", 0))
-		if not world.store("containers").has(input):
+		if _racks_full(workshop):
 			continue
 		var order: Dictionary = workshop.get("order", {})
 		var ordered := Items.stockpile_total(world, str(order.get("item", "")))
@@ -112,6 +137,90 @@ func _keep_workshops_supplied(world: SimWorld) -> void:
 		if ordered < target and missing.is_empty() and not _has_job(world, "craft", workshop_id) \
 				and _can_work(world, recipe):
 			_post_craft(world, workshop_id, Items.vec(workshop.get("pos", [])), recipe)
+
+
+## Workshops with several recipes (the hearth) switch to one whose missing
+## inputs can all be found, but never while a job for the workshop is open.
+func _choose_recipe(world: SimWorld, workshop_id: int, workshop: Dictionary) -> void:
+	var options := recipes_for(str(workshop.get("kind", "")))
+	if options.size() <= 1:
+		return
+	if _has_job(world, "supply", workshop_id) or _has_job(world, "craft", workshop_id):
+		return
+	var input := int(workshop.get("input", 0))
+	var current := str(workshop.get("recipe", ""))
+	if _obtainable(world, input, current):
+		return
+	for recipe_id in options:
+		if recipe_id != current and _obtainable(world, input, recipe_id):
+			workshop["recipe"] = recipe_id
+			world.emit("workshop_recipe", {"id": workshop_id, "recipe": recipe_id})
+			return
+
+
+## True when every input of recipe_id is in the container or stockpiled.
+static func _obtainable(world: SimWorld, input: int, recipe_id: String) -> bool:
+	var recipe: Dictionary = Defs.recipes.get(recipe_id, {})
+	if recipe.is_empty():
+		return false
+	var inputs: Dictionary = recipe.get("inputs", {})
+	for key in inputs:
+		var have := Items.total_in(world, input, str(key))
+		if have < int(inputs[key]) and Items.stockpile_total(world, str(key)) < int(inputs[key]) - have:
+			return false
+	return true
+
+
+# --- passive curing (drying racks) --------------------------------------------
+
+static func _racks_full(workshop: Dictionary) -> bool:
+	var racks := int((Defs.workshops.get(str(workshop.get("kind", "")), {}) as Dictionary).get("racks", 0))
+	return racks > 0 and (workshop.get("curing", []) as Array).size() >= racks
+
+
+## Called by JobSystem when craft work finishes. A passive recipe hangs its
+## batch on the workshop until ready_at instead of producing at once; returns
+## true when it did so (the caller then spawns nothing).
+static func start_curing(world: SimWorld, workshop_id: int, recipe_id: String) -> bool:
+	var recipe: Dictionary = Defs.recipes.get(recipe_id, {})
+	var hours := float(recipe.get("passive_hours", 0.0))
+	if hours <= 0.0 or not world.store("workshops").has(workshop_id):
+		return false
+	var workshop: Dictionary = world.store("workshops")[workshop_id]
+	var curing: Array = workshop.get("curing", [])
+	var ready_at := world.clock.tick + int(hours * float(world.clock.ticks_per_day) / 24.0)
+	curing.append({"recipe": recipe_id, "ready_at": ready_at})
+	workshop["curing"] = curing
+	world.emit("curing_started", {"id": workshop_id, "recipe": recipe_id, "ready_at": ready_at})
+	return true
+
+
+## Batches whose time is up drop their outputs beside the workshop.
+func _finish_curing(world: SimWorld) -> void:
+	var workshops := world.store("workshops")
+	var keys: Array = workshops.keys()
+	keys.sort()
+	for key in keys:
+		var workshop: Dictionary = workshops[key]
+		var curing: Array = workshop.get("curing", [])
+		if curing.is_empty():
+			continue
+		var left: Array = []
+		var pos := Items.vec(workshop.get("pos", []))
+		var n := 0
+		for batch in curing:
+			if world.clock.tick < int((batch as Dictionary).get("ready_at", 0)):
+				left.append(batch)
+				continue
+			var recipe: Dictionary = Defs.recipes.get(str((batch as Dictionary).get("recipe", "")), {})
+			var outputs: Dictionary = recipe.get("outputs", {})
+			var ids: Array = outputs.keys()
+			ids.sort()
+			for def_id in ids:
+				Items.spawn(world, str(def_id), int(outputs[def_id]), pos + Vector3(1.2 + 0.4 * n, 0.0, 0.8))
+				n += 1
+			world.emit("cured", {"id": int(key), "recipe": str((batch as Dictionary).get("recipe", ""))})
+		workshop["curing"] = left
 
 
 ## Hand-splitting fallback: with no sawpit, logs become firewood at the camp

@@ -26,7 +26,8 @@
         }
       ],
       "provides": {
-        "hearth": true
+        "hearth": true,
+        "workshop": "hearth"
       },
       "decay_per_day": 0.5,
       "model_stages": [
@@ -202,7 +203,8 @@
         }
       ],
       "provides": {
-        "drying": true
+        "drying": true,
+        "workshop": "drying_rack"
       },
       "decay_per_day": 1,
       "model_stages": [
@@ -424,7 +426,7 @@
           "materials": {
             "plank": 12,
             "stone": 12,
-            "berries": 9
+            "dried_meat": 9
           },
           "work_hours": 3.3,
           "skill": "carpentry"
@@ -434,7 +436,7 @@
           "materials": {
             "plank": 8,
             "stone": 8,
-            "berries": 6
+            "dried_meat": 6
           },
           "work_hours": 2.2,
           "skill": "carpentry"
@@ -468,7 +470,7 @@
           "materials": {
             "plank": 24,
             "stone": 18,
-            "berries": 12
+            "dried_meat": 12
           },
           "work_hours": 5.4,
           "skill": "carpentry"
@@ -478,7 +480,7 @@
           "materials": {
             "plank": 16,
             "stone": 12,
-            "berries": 8
+            "dried_meat": 8
           },
           "work_hours": 3.6,
           "skill": "carpentry"

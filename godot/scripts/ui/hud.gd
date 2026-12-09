@@ -1073,10 +1073,13 @@ func _refresh_resources(_pulse := false) -> void:
 		for def_id in totals:
 			_resource_store_row(_item_name(str(def_id)), int(totals[def_id]))
 
-	_resource_muted("%s pick up · %s drop · %s build/stake · %s mark tree/rock" % [
+	_resource_muted("%s pick up · %s drop · %s build/stake · %s mark tree/rock · %s field lens" % [
 		Inputs.label("pickup"), Inputs.label("drop"), Inputs.label("stake"),
-		Inputs.label("mark"),
+		Inputs.label("mark"), Inputs.label("lens"),
 	])
+	if Sim.world != null:
+		var weather := "rain" if WeatherSystem.raining(Sim.world) else "dry"
+		_resource_muted("Day %d · %s season · %s" % [Sim.world.clock.day() + 1, Sim.world.clock.season(), weather])
 
 
 func _tick_resources() -> void:

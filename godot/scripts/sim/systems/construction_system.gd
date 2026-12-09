@@ -378,7 +378,18 @@ func _validate_stake_site(world: SimWorld, cmd: SimCommand) -> String:
 		var record: Dictionary = containers[container_id]
 		if _rect_circle_overlap(pos, half, rot, Items.vec(record.get("pos", [])), float(record.get("radius", 0.0))):
 			return "site overlaps stockpile %d" % container_id
+	var bound := _rotated_half(half, rot)
+	var field := FarmSystem.overlaps_field(world, pos, bound)
+	if field != 0:
+		return "site overlaps field %d" % field
 	return ""
+
+
+## Axis-aligned half extents of a rotated footprint (for field overlap tests).
+static func _rotated_half(half: Vector2, rot: float) -> Vector2:
+	var c := absf(cos(rot))   # site rot is in radians
+	var s := absf(sin(rot))
+	return Vector2(half.x * c + half.y * s, half.x * s + half.y * c)
 
 
 func _apply_stake_site(world: SimWorld, cmd: SimCommand) -> void:
@@ -669,6 +680,8 @@ static func _apply_provides(world: SimWorld, site_id: int, site: Dictionary, des
 			world, "stockpile", pos, radius, int(provides["storage_stacks"]), -1,
 			str(design.get("name", site.get("design", ""))))
 		site["stockpile"] = stockpile
+		# Under a roof food keeps twice as long (FoodSystem).
+		(world.store("containers")[stockpile] as Dictionary)["sheltered"] = true
 		world.emit("stockpile_staked", {"id": stockpile})
 	if provides.has("workshop"):
 		var workshop := WorkshopSystem.place(world, str(provides["workshop"]), pos)

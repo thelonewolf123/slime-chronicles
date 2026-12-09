@@ -173,3 +173,52 @@ Spec: `docs/specs/m4-construction.md`.
 ### Known gaps
 - Designs are all "known from the start"; M6 adds knowledge gating.
 - Food has no production until M5, so in long fast-forwards citizens can starve and leave (correct behaviour; seen in the story diagnostics before the fix).
+
+---
+
+## 2026-12-09: M5 Agriculture complete
+
+Spec: `docs/specs/m5-agriculture.md` (drought damage and watering numbers were tuned during implementation; the spec records the final values).
+
+### Built
+- `WeatherSystem`: a seeded daily rain roll (wet season 70%, dry 8%), hourly soil moisture (rain +6; dry hours −1.0 dry season / −0.4 wet season), and the nearest walkable shore found headlessly from `height.bin` (44 m from the camp). There is a `set_weather` system command for tests.
+- `FarmSystem` (its own job steps, registered through a new `JobSystem.register_step`, so `job_system.gd` does not grow):
+  - `designate_field`, validated against nav, sites, stockpiles and other fields; sites can no longer be staked on fields.
+  - 2×2 m tiles, each with its own fertility, moisture, state, growth, health and pests.
+  - Till (hoe), sow (fetches seed from a stockpile; wet season or the first 2 dry days), water (walk to the shore, then the field), harvest (grain ×4, seed, thatch, which is now the real thatch source) and pull pests.
+  - Growth over 5 days scaled by fertility and moisture; drought (−25 health/day); rootworm once per wet season, which spreads; rot when left ripe; fertility drain and fallow recovery.
+- `FoodSystem`: spoilage by `spoil_days`, faster on the ground and slower in sheltered storage-shed stockpiles. Food age moves with stacks and blends by count, so shuffling food does not refresh it.
+- Workshops: orders per kind (hearth: 15 meals; rack: dry all raw meat), recipe choice by available inputs (the hearth uses `cook_meal` or `cook_stew`), hand-work recipes without a tool, and passive curing (`dry_meat` hangs for 24 h). The hearth and drying rack designs now provide these workshops. Cooked meals give +5 mood for 6 h.
+- Views: `FieldWorldView` (tile models per state, MultiMesh through the new shared `AssetBatches`, corner stakes, pest tags, summary label). The **lens (L)** shows moisture or fertility. The grass shader now clears grass on fields. `WeatherView` adds rain particles at the camera and the sun dims under rain. StakeTool has a "Field" entry (resize with `[` `]` or the wheel, R swaps sides), and the HUD shows day, season and weather.
+- Assets (Blender, generated): hoe, grain sack, seed pouch, roots, raw meat, dried meat, cooked meal, water bucket, thatch bundle, and 6 field tile states. Shared CLI helpers were added to `lowpoly.py` plus a `fieldtile.py` builder.
+
+### Tests actually run
+- `test_agriculture` 24/24:
+  - Water found; field validation; no building on fields.
+  - Spoilage: ground food rots first, berries rot in the open, shelter keeps food, age survives moves.
+  - The hearth cooks, and citizens eat meals and get the mood bonus.
+  - Drying takes exactly 24.0 h.
+  - Rain soaks fields; one rootworm outbreak, then pulled.
+  - Drought wilts (health 44.8) and kills; watering keeps health at 89.4.
+  - Full 14-day season: 16 tilled, 32 sown (a second crop), 17 harvested, 52 grain stockpiled, seed returned, thatch stockpiled.
+  - Determinism and save continuity.
+- `test_live` windowed (29 checks):
+  - A field designated through the B tool, then tilled, sown and growing.
+  - Tiles drawn, lens overlay, wilted look and rain visible.
+  - Fields persist across Continue.
+  - Screenshots: `fields.png`, `fields_wilted.png`, `fields_lens.png`, `rain.png`.
+- Full suite 21/21, including the 32-quest legacy story.
+
+### Bugs found and fixed
+- `JobSystem.create_job` dropped any field outside its fixed list, so farm jobs lost their tile list and finished instantly. Extra fields are now kept.
+- **Citizens only ate from the founding stockpile.** If it was removed or emptied they starved while food sat elsewhere, and abandoned jobs 152 times in two days in `test_timber`. They now walk to the nearest stockpile that has food and eat from that one (no global consumption).
+- The legacy "food" counter mapped to berries, which now rot within days, so an old save's food would vanish. It now maps to preserved dried meat, as do the legacy designs' food costs.
+- `test_timber`'s logistics check only passed by rng luck in a one-day window. It now uses two days.
+- `tools/compile` now also loads `tools/*.gd`. A test script with a parse error used to hang a windowed run silently.
+
+### Known gaps
+- One crop (grain); there is no crop defs table yet (seed is `seed_<crop>` by convention).
+- The HUD season/weather line only refreshes on stockpile events, so it can show stale weather.
+- Day 0 work is slow (purpose starts near full); citizens mostly start working the next morning (M2 behaviour, unchanged).
+- In the story regression, one hearth build timed out once before succeeding on retry (it was waiting on firewood).
+- No frost or winter (the slice climate is frost-free by design).

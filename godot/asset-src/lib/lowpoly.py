@@ -26,6 +26,8 @@ Usage (inside a generator script):
 """
 
 import math
+import os
+import sys
 
 import bpy
 import mathutils
@@ -455,3 +457,53 @@ def save_blend(path):
     _os.makedirs(_os.path.dirname(path), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=path, check_existing=False, compress=True)
     print("SAVED_BLEND", path)
+
+
+# --- shared CLI for simple generators ------------------------------------------
+
+def cli(category, name):
+    """Parse `-- [out.glb] [preview.png] [--blend path]` and return
+    (out, preview, blend) with the standard defaults for <category>/<name>."""
+    raw = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    blend, args, i = None, [], 0
+    while i < len(raw):
+        a = raw[i]
+        if a == "--blend":
+            i += 1
+            blend = raw[i]
+        elif a.startswith("--blend="):
+            blend = a.split("=", 1)[1]
+        else:
+            args.append(a)
+        i += 1
+    here = os.path.dirname(os.path.abspath(__file__))
+    out = os.path.abspath(args[0] if args else os.path.join(
+        here, "..", "..", "assets", "models", category, name + ".glb"))
+    preview_path = os.path.abspath(args[1]) if len(args) > 1 else None
+    blend_path = os.path.abspath(blend) if blend else os.path.join(
+        here, "..", "blend", category, name + ".blend")
+    return out, preview_path, blend_path
+
+
+def tri_count():
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    total = 0
+    for obj in bpy.context.scene.objects:
+        if obj.type != "MESH":
+            continue
+        ev = obj.evaluated_get(depsgraph)
+        mesh = ev.to_mesh()
+        mesh.calc_loop_triangles()
+        total += len(mesh.loop_triangles)
+        ev.to_mesh_clear()
+    return total
+
+
+def finish(out, preview_path, blend_path):
+    """Save the .blend, export the .glb, print the EXPORTED line, preview."""
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    save_blend(blend_path)
+    export_glb(out)
+    print("EXPORTED", out, "tris=%d" % tri_count())
+    if preview_path:
+        preview(preview_path)

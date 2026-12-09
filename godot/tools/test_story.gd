@@ -94,6 +94,9 @@ func _build_quest(target: String) -> void:
 	if stockpile == 0:
 		stockpile = int(Sim.world.flags.get("settlement", {}).get("stockpile", 0))
 	_top_up(stockpile, design)
+	# The story test fast-forwards weeks without farming; keep the camp fed so
+	# it tests quest flow, not famine (famine is covered by the sim tests).
+	Sim.execute(SimCommand.new("spawn_in_container", {"container": stockpile, "def": "dried_meat", "count": 150}, 0))
 	if not _stake(design, G.design_position(design)):
 		print("Q build could not stake ", design)
 		return

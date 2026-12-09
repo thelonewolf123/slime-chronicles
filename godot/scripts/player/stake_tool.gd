@@ -10,6 +10,9 @@ extends Node
 
 const STOCKPILE_ID := "stockpile"
 const STOCKPILE_RADIUS := 3.0
+const FIELD_ID := "field"
+const FIELD_MIN := 4.0
+const FIELD_MAX := 16.0
 const GHOST_DISTANCE := 5.0
 const GHOST_HEIGHT := 2.5
 const VALIDATE_INTERVAL := 0.2
@@ -34,6 +37,8 @@ var _entry_id := ""
 var _rot := 0.0
 var _valid := true
 var _validate_timer := 0.0
+## Field size while placing a field (metres, 2 m steps; [ ] or wheel resize).
+var field_size := Vector2(8.0, 8.0)
 
 var _picker_layer: CanvasLayer = null
 var _entries: Array[String] = []
@@ -90,6 +95,22 @@ func _input(event: InputEvent) -> void:
 		return
 	if _player_locked():
 		return
+	if _placing and _entry_id == FIELD_ID:
+		var grow := 0
+		if event is InputEventKey and event.pressed and not event.echo:
+			if (event as InputEventKey).keycode == KEY_BRACKETRIGHT:
+				grow = 1
+			elif (event as InputEventKey).keycode == KEY_BRACKETLEFT:
+				grow = -1
+		elif event is InputEventMouseButton and event.pressed:
+			if (event as InputEventMouseButton).button_index == MOUSE_BUTTON_WHEEL_UP:
+				grow = 1
+			elif (event as InputEventMouseButton).button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				grow = -1
+		if grow != 0:
+			resize_field(grow)
+			get_viewport().set_input_as_handled()
+			return
 	if event.is_action_pressed("menu") or event.is_action_pressed("ui_cancel"):
 		if _picking:
 			close_picker()
@@ -197,6 +218,7 @@ func _build_picker() -> void:
 	title.add_theme_color_override("font_color", MUTED)
 	box.add_child(title)
 
+	_entries.insert(0, FIELD_ID)
 	_entries.insert(0, STOCKPILE_ID)
 	for id in _entries:
 		var button := Button.new()
@@ -247,7 +269,9 @@ func choose(entry_id: String) -> void:
 	if wanted == "":
 		return
 	var id := STOCKPILE_ID
-	if wanted != STOCKPILE_ID:
+	if wanted == FIELD_ID:
+		id = FIELD_ID
+	elif wanted != STOCKPILE_ID:
 		id = Defs.design_id(wanted)
 		if Defs.design(id).is_empty():
 			return
@@ -275,6 +299,16 @@ func confirm() -> String:
 	Events.toast.emit("Staked %s" % _entry_name(_entry_id))
 	_finish_placement()
 	return ""
+
+
+## Grow (+1) or shrink (-1) the field ghost by 2 m on both sides.
+func resize_field(steps: int) -> void:
+	var side := clampf(field_size.x + 2.0 * float(steps), FIELD_MIN, FIELD_MAX)
+	var other := clampf(field_size.y + 2.0 * float(steps), FIELD_MIN, FIELD_MAX)
+	field_size = Vector2(side, other)
+	if _placing and _entry_id == FIELD_ID:
+		_build_ghost()
+		_refresh_validity()
 
 
 func cancel_placement() -> void:
@@ -318,14 +352,32 @@ func _update_ghost_transform() -> void:
 	if forward.length_squared() < 0.0001:
 		forward = Vector3.FORWARD
 	forward = forward.normalized()
-	var at := player.global_position + forward * GHOST_DISTANCE
+	var reach := GHOST_DISTANCE
+	if _entry_id == FIELD_ID:
+		reach += maxf(field_size.x, field_size.y) * 0.5   # keep the field ahead of the player
+	var at := player.global_position + forward * reach
 	ghost_position = Vector3(at.x, Game.height_at(at.x, at.z), at.z)
 	if _ghost_root != null and is_instance_valid(_ghost_root):
 		_ghost_root.global_position = ghost_position
-		_ghost_root.rotation.y = _rot
+		_ghost_root.rotation.y = _field_rot_rad() if _entry_id == FIELD_ID else _rot
+
+
+## Fields turn in whole quarter turns; their rot is in degrees (sim contract).
+func _field_rot_deg() -> float:
+	return fposmod(snappedf(rad_to_deg(_rot), 90.0), 180.0)
+
+
+func _field_rot_rad() -> float:
+	return deg_to_rad(_field_rot_deg())
 
 
 func _ghost_command() -> SimCommand:
+	if _entry_id == FIELD_ID:
+		return SimCommand.new("designate_field", {
+			"pos": Items.arr(ghost_position),
+			"w": field_size.x, "d": field_size.y,
+			"rot": _field_rot_deg(), "crop": "grain",
+		}, -1)
 	if _entry_id == STOCKPILE_ID:
 		return SimCommand.new("stake_stockpile", {
 			"pos": Items.arr(ghost_position),
@@ -363,6 +415,8 @@ func _build_ghost() -> void:
 	root.top_level = true
 	if _entry_id == STOCKPILE_ID:
 		root.add_child(_ring_ghost())
+	elif _entry_id == FIELD_ID:
+		root.add_child(_box_ghost(field_size.x, 0.12, field_size.y))
 	else:
 		var design := Defs.design(_entry_id)
 		var legacy: Dictionary = design.get("legacy", {})
@@ -458,6 +512,8 @@ func _clear_ghost() -> void:
 func _entry_name(id: String) -> String:
 	if id == STOCKPILE_ID:
 		return "Stockpile"
+	if id == FIELD_ID:
+		return "Field (grain)"
 	var design := Defs.design(id)
 	var name := str(design.get("name", ""))
 	return name if name != "" else id.capitalize()

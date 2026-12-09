@@ -12,7 +12,9 @@ var world = null                 ## the World node (terrain height queries)
 var nav = null                   ## Nav (pathfinding) — set by main
 var story = null                 ## Story (quest runtime) — set by main
 
-const LEGACY_ITEMS := {"wood": "plank", "stone": "stone", "food": "berries", "essence": "marrow_shard"}
+## Legacy counters become real items. Old "food" never spoiled, so it becomes
+## preserved dried meat (berries would rot away within days of loading a save).
+const LEGACY_ITEMS := {"wood": "plank", "stone": "stone", "food": "dried_meat", "essence": "marrow_shard"}
 
 
 func _ready() -> void:

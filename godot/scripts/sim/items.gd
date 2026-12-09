@@ -52,6 +52,18 @@ static func spawn(world: SimWorld, def_id: String, count: int, pos: Vector3) -> 
 	return created
 
 
+## Merge add_count units of age add_age into a stack: the stack's age becomes the
+## count-weighted mean, so topping up old food with fresh food is honest.
+static func blend_age(record: Dictionary, add_count: int, add_age: float) -> void:
+	var have := int(record.get("count", 0))
+	var old_age := float(record.get("age", 0.0))
+	if not record.has("age") and add_age <= 0.0:
+		return
+	if have + add_count <= 0:
+		return
+	record["age"] = snappedf((old_age * float(have) + add_age * float(add_count)) / float(have + add_count), 0.01)
+
+
 static func make_container(world: SimWorld, kind: String, pos: Vector3, radius: float, max_stacks: int, owner: int, label: String) -> int:
 	var id: int = world.ids.next()
 	world.store("containers")[id] = {
@@ -124,6 +136,7 @@ static func spawn_in(world: SimWorld, container_id: int, def_id: String, count: 
 		if space <= 0:
 			continue
 		var take := mini(space, remaining)
+		blend_age(record, take, 0.0)
 		record["count"] = int(record.get("count", 0)) + take
 		remaining -= take
 	var container: Dictionary = containers[container_id]
@@ -174,6 +187,7 @@ static func move_to_container(world: SimWorld, item_id: int, container_id: int, 
 		if space <= 0:
 			continue
 		var take := mini(space, remaining)
+		blend_age(record, take, float(source.get("age", 0.0)))
 		record["count"] = int(record.get("count", 0)) + take
 		remaining -= take
 	var cpos := vec((containers[container_id] as Dictionary).get("pos", []))
@@ -193,6 +207,8 @@ static func move_to_container(world: SimWorld, item_id: int, container_id: int, 
 		}
 		if source_wear > 0.0:
 			items[new_id]["wear"] = source_wear
+		if source.has("age"):
+			items[new_id]["age"] = float(source.get("age", 0.0))   # freshness travels
 		remaining -= n
 	source["count"] = source_count - moved
 	if int(source["count"]) <= 0:

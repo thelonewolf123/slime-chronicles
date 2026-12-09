@@ -349,13 +349,25 @@ func _ready() -> void:
 		m4_reason == "" and ConstructionSystem.sites_of(Sim.world, "lean_to").size() >= 1,
 		"reason=%s sites=%d" % [m4_reason, ConstructionSystem.sites_of(Sim.world, "lean_to").size()]
 	)
-	for _m4 in 60:
+	# Long fast-forwards ahead (M4 build, M5 crop): stock preserved food so the
+	# camp does not starve out of the test (a real famine is covered elsewhere).
+	Sim.execute(SimCommand.new("spawn_in_container", {
+		"container": int(Sim.world.flags.get("settlement", {}).get("stockpile", 0)),
+		"def": "dried_meat", "count": 600,
+	}, 0))
+	for _m4 in 180:
 		Sim.step(270)
 		await get_tree().process_frame
+		if ConstructionSystem.sites_of(Sim.world, "lean_to", "complete").size() >= 1:
+			break
+	var lean_detail := ""
+	for sid in ConstructionSystem.sites_of(Sim.world, "lean_to"):
+		var site: Dictionary = Sim.world.store("sites")[sid]
+		lean_detail += "site %d state=%s stage=%s needs=%s; " % [sid, str(site.get("state")), str(site.get("stage")), str(ConstructionSystem.site_needs(Sim.world, sid))]
 	check(
 		"m4_built_by_citizens",
 		ConstructionSystem.sites_of(Sim.world, "lean_to", "complete").size() >= 1,
-		"sites=%s" % str(ConstructionSystem.sites_of(Sim.world, "lean_to"))
+		lean_detail + " citizens=%d" % CitizenSystem.present(Sim.world).size()
 	)
 	var bv = main.get_node_or_null("Buildings")
 	check(
@@ -371,6 +383,103 @@ func _ready() -> void:
 		Game.player.global_position = lean_view
 	await f(30)
 	shot("construction.png")
+
+	# --- M5 agriculture: designate a field with the tool, the camp farms it ---
+	var m5_reason := "no spot tried"
+	for m5_try in 12:
+		var angle := TAU * float(m5_try) / 12.0
+		var m5_spot := camp + Vector3(cos(angle) * 12.0, 0.0, sin(angle) * 12.0)
+		m5_spot.y = Game.height_at(m5_spot.x, m5_spot.z) + 1.0
+		if Game.player.has_method("teleport"):
+			Game.player.teleport(m5_spot)
+		else:
+			Game.player.global_position = m5_spot
+		Game.player.rotation.y = angle + PI * 0.5
+		await f(4)
+		st.open_picker()
+		st.choose("field")
+		await f(3)
+		m5_reason = st.confirm()
+		if m5_reason == "":
+			break
+		st.cancel_placement()
+	check("m5_field_designated", m5_reason == "" and Sim.world.store("fields").size() >= 1, "reason=%s" % m5_reason)
+	var m5_field := 0
+	for key in Sim.world.store("fields"):
+		m5_field = int(key)
+	var m5_grown := false
+	for _m5 in 120:
+		Sim.step(900)
+		await get_tree().process_frame
+		if m5_field != 0:
+			for t in (Sim.world.store("fields")[m5_field] as Dictionary).get("tiles", []):
+				if str((t as Dictionary).get("state", "")) in ["growing", "ripe"]:
+					m5_grown = true
+		if m5_grown:
+			break
+	check("m5_crops_grow", m5_grown, "states=%s" % str(Sim.world.store("fields").get(m5_field, {}).get("tiles", []).map(func(t): return t.get("state"))))
+	var fv = main.get_node_or_null("Fields")
+	if fv != null:
+		fv.sync()
+	var drawn := 0
+	if fv != null:
+		for model in ["field_tilled", "field_sprout", "field_grain_young", "field_grain_ripe", "field_grain_wilted", "field_dead"]:
+			drawn += fv.tile_count(model)
+	check("m5_field_visible", drawn >= 4, "tiles drawn=%d" % drawn)
+	if m5_field != 0:
+		var fpos := Items.vec(Sim.world.store("fields")[m5_field].get("pos", []))
+		var fview := fpos + Vector3(8.0, 0.0, 8.0)
+		fview.y = Game.height_at(fview.x, fview.z) + 1.0
+		if Game.player.has_method("teleport"):
+			Game.player.teleport(fview)
+		else:
+			Game.player.global_position = fview
+		# Face the field: the rig's forward is (-sin yaw, -cos yaw).
+		var to_field := fpos - fview
+		main.rig.yaw = atan2(-to_field.x, -to_field.z)
+		main.rig.pitch = -0.55
+	# Judge the field in daylight: noon, no rain (presentation check only).
+	Sim.world.clock.set_hour(12.0)
+	Sim.execute(SimCommand.new("set_weather", {"rain": false}, 0))
+	await f(30)
+	shot("fields.png")
+	# Drought look: the same field with its plants parched (state restored after
+	# the picture; the drought itself is simulated in test_agriculture).
+	var m5_saved: Array = []
+	if m5_field != 0:
+		for t in Sim.world.store("fields")[m5_field].get("tiles", []):
+			m5_saved.append((t as Dictionary).duplicate())
+			if str((t as Dictionary).get("state", "")) in ["sown", "tilled", "wild"]:
+				(t as Dictionary)["state"] = "growing"
+				(t as Dictionary)["growth"] = 0.6
+			(t as Dictionary)["health"] = 30.0
+			(t as Dictionary)["moist"] = 8.0
+	if fv != null:
+		fv.sync()
+	await f(20)
+	var wilted_drawn: int = fv.tile_count("field_grain_wilted") if fv != null else 0
+	check("m5_wilt_visible", wilted_drawn >= 4, "wilted tiles drawn=%d" % wilted_drawn)
+	shot("fields_wilted.png")
+	if m5_field != 0:
+		Sim.world.store("fields")[m5_field]["tiles"] = m5_saved
+	if fv != null:
+		fv.sync()
+	if fv != null:
+		fv.cycle_lens()
+		fv.sync()
+	await f(10)
+	check("m5_lens_overlay", fv != null and FieldWorldView.lens == "moisture", "lens=%s" % FieldWorldView.lens)
+	shot("fields_lens.png")
+	if fv != null:
+		fv.cycle_lens()
+		fv.cycle_lens()
+	Sim.execute(SimCommand.new("set_weather", {"rain": true}, 0))
+	await f(40)
+	var weather_view = main.get_node_or_null("Weather")
+	check("m5_rain_visible", weather_view != null and weather_view.raining() and (weather_view.get_node("Rain") as GPUParticles3D).emitting, "weather view missing or idle")
+	shot("rain.png")
+	Sim.execute(SimCommand.new("set_weather", {"rain": false}, 0))
+	var saved_fields: int = Sim.world.store("fields").size()
 
 	var stock_before := JSON.stringify(_stock_totals(Sim.world))
 
@@ -404,6 +513,8 @@ func _ready() -> void:
 		JSON.stringify(_stock_totals(Sim.world)) == stock_before,
 		"before=%s after=%s" % [stock_before, JSON.stringify(_stock_totals(Sim.world))]
 	)
+	check("m5_fields_persist", Sim.world.store("fields").size() == saved_fields,
+		"before=%d after=%d" % [saved_fields, Sim.world.store("fields").size()])
 	check(
 		"m2_citizens_persist",
 		CitizenSystem.present(Sim.world).size() == saved_citizens,

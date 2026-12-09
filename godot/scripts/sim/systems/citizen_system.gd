@@ -6,6 +6,8 @@ extends SimSystem
 ## cadence ticks (DT = 10 ticks). All state lives in the world's plain-data
 ## stores so the simulation stays saveable and deterministic.
 
+const MEAL_MOOD_BONUS := 5.0
+const MEAL_BONUS_HOURS := 6.0
 const DT := 10
 const FOUND_RADIUS := 6.0
 const SETTLEMENT_RADIUS := 25.0
@@ -101,6 +103,9 @@ func _apply_found_settlement(world: SimWorld, cmd: SimCommand) -> void:
 	Items.spawn_in(world, stockpile, "pick_iron", 1)
 	Items.spawn_in(world, stockpile, "saw_iron", 1)
 	Items.spawn_in(world, stockpile, "axe_stone", 1)
+	# M5: seed for the first fields and hoes to till them.
+	Items.spawn_in(world, stockpile, "seed_grain", 40)
+	Items.spawn_in(world, stockpile, "hoe_iron", 2)
 	world.flags["settlement"] = {
 		"pos": Items.arr(pos),
 		"radius": SETTLEMENT_RADIUS,
@@ -108,6 +113,7 @@ func _apply_found_settlement(world: SimWorld, cmd: SimCommand) -> void:
 	}
 	_spawn_starting_citizens(world, pos)
 	NatureSystem.adopt(world, pos)
+	WeatherSystem.locate_water(world, pos)
 	# M4: the camp sawpit is a complete building placed through construction, so
 	# its workshop, site record and events all take the normal path.
 	if bool(cmd.args.get("sawpit", true)):
@@ -283,6 +289,8 @@ func _update_mood_health(record: Dictionary, world: SimWorld, id: int, tpd: floa
 	var mood := food * 0.3 + rest * 0.25 + social * 0.15 + safety * 0.15 + purpose * 0.15
 	if food < critical:
 		mood -= 45.0
+	if world.clock.tick < int(record.get("meal_bonus_until", 0)):
+		mood += MEAL_MOOD_BONUS
 	mood = clampf(mood, 0.0, 100.0)
 	record["mood"] = _q(mood)
 
@@ -394,8 +402,9 @@ func _speed(record: Dictionary) -> float:
 
 
 func _eat(record: Dictionary, world: SimWorld, id: int) -> void:
-	var settlement: Dictionary = world.flags.get("settlement", {})
-	var stockpile := int(settlement.get("stockpile", 0))
+	var stockpile := int(record.get("eat_at", 0))
+	if not _stockpile_has_food(world, stockpile):
+		stockpile = _food_stockpile(world, record)
 	var best := ""
 	var best_nutrition := -1.0
 	var items := world.store("items")
@@ -411,13 +420,16 @@ func _eat(record: Dictionary, world: SimWorld, id: int) -> void:
 		if nutrition > best_nutrition:
 			best_nutrition = nutrition
 			best = def_id
-	if best == "" or not Items.consume_from_stockpiles(world, best, 1):
+	# Eat from the stockpile the citizen walked to, not from anywhere.
+	if best == "" or not WorkshopSystem._take_from_container(world, stockpile, best, 1):
 		_set_activity(world, record, id, "idle")
 		return
 	var needs: Dictionary = record.get("needs", {})
 	var nutrition := float(Defs.item(best).get("nutrition", 0.0))
 	needs["food"] = _q(clampf(float(needs.get("food", 0.0)) + nutrition * 2.0, 0.0, 100.0))
 	record["needs"] = needs
+	if (Defs.item(best).get("tags", []) as Array).has("meal"):
+		record["meal_bonus_until"] = world.clock.tick + int(MEAL_BONUS_HOURS * float(world.clock.ticks_per_day) / 24.0)
 	world.emit("citizen_ate", {"id": id, "def": best})
 
 
@@ -480,8 +492,7 @@ func _decide(record: Dictionary, world: SimWorld, citizens: Dictionary, id: int,
 	var warmth := float(temp.get("warmth", 0.5))
 	var diligence := float(temp.get("diligence", 0.5))
 	var hour := world.clock.hour_f()
-	var settlement: Dictionary = world.flags.get("settlement", {})
-	var stockpile := int(settlement.get("stockpile", 0))
+	var stockpile := _food_stockpile(world, record)
 	var now := world.clock.tick
 
 	var eat_score := 0.0
@@ -526,6 +537,7 @@ func _decide(record: Dictionary, world: SimWorld, citizens: Dictionary, id: int,
 			if not _stockpile_has_food(world, stockpile):
 				_wander(record, world, id, tph)
 				return
+			record["eat_at"] = stockpile
 			var eat_centre := _stockpile_pos(world, stockpile)
 			var offset := Vector3(sin(float(id)) * 0.6, 0.0, cos(float(id)) * 0.6)
 			record["target"] = Items.arr(_qv(Vector3(eat_centre.x + offset.x, eat_centre.y, eat_centre.z + offset.z)))
@@ -672,6 +684,26 @@ func _next_six(world: SimWorld) -> int:
 	if target <= total:
 		target += 24.0
 	return world.clock.tick + int(ceil((target - total) / 24.0 * tpd))
+
+
+## Where to eat: the camp stores while they hold food, else the nearest
+## stockpile that does (the camp stores may have been moved or emptied).
+func _food_stockpile(world: SimWorld, record: Dictionary) -> int:
+	var camp := int((world.flags.get("settlement", {}) as Dictionary).get("stockpile", 0))
+	if _stockpile_has_food(world, camp):
+		return camp
+	var pos := Items.vec(record.get("pos", []))
+	var best := 0
+	var best_dist := INF
+	var containers := world.store("containers")
+	for container_id in Items.stockpiles(world):
+		if not _stockpile_has_food(world, container_id):
+			continue
+		var dist := pos.distance_squared_to(Items.vec((containers[container_id] as Dictionary).get("pos", [])))
+		if dist < best_dist:
+			best_dist = dist
+			best = container_id
+	return best
 
 
 func _stockpile_has_food(world: SimWorld, stockpile: int) -> bool:

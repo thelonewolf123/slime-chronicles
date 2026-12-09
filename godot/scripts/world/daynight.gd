@@ -71,7 +71,9 @@ func _process(delta: float) -> void:
 	var w := 1.0 - exp(-SMOOTH_SPEED * delta)
 	_elevation = lerpf(_elevation, float(target["elevation"]), w)
 	_yaw = _lerp_angle_deg(_yaw, float(target["yaw"]), w)
-	_energy = lerpf(_energy, float(target["energy"]), w)
+	# Overcast while it rains (M5 weather): the sun dims and the sky greys.
+	var overcast := 0.6 if Sim.world != null and WeatherSystem.raining(Sim.world) else 1.0
+	_energy = lerpf(_energy, float(target["energy"]) * overcast, w)
 	_light_color = _light_color.lerp(target["color"], w)
 	_sky_top = _sky_top.lerp(target["sky_top"], w)
 	_sky_horizon = _sky_horizon.lerp(target["sky_horizon"], w)

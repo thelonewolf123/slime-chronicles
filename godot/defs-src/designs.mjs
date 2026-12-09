@@ -18,7 +18,7 @@
 const LEGACY_ITEMS = {
   wood: 'plank',
   stone: 'stone',
-  food: 'berries',
+  food: 'dried_meat',   // preserved: a stage's food must not rot before delivery
   essence: 'marrow_shard',
 }
 
@@ -84,7 +84,7 @@ export const DESIGNS = {
       { name: 'Ring of stones', materials: { stone: 8 }, work_hours: 1, skill: 'masonry' },
       { name: 'Firebed', materials: { firewood: 6 }, work_hours: 0.5, skill: 'masonry' },
     ],
-    provides: { hearth: true },
+    provides: { hearth: true, workshop: 'hearth' },
     decay_per_day: 0.5,
     model_stages: ['hearth_s0', 'hearth_s0', 'hearth'],
   },
@@ -144,7 +144,7 @@ export const DESIGNS = {
       { name: 'Posts', materials: { log: 2 }, work_hours: 1, skill: 'carpentry' },
       { name: 'Rails', materials: { plank: 4 }, work_hours: 0.5, skill: 'carpentry' },
     ],
-    provides: { drying: true },
+    provides: { drying: true, workshop: 'drying_rack' },
     decay_per_day: 1.0,
     model_stages: ['drying_rack_s0', 'drying_rack_s0', 'drying_rack'],
   },

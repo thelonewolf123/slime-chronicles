@@ -26,6 +26,9 @@ uniform float half_size;
 uniform float grid_step;
 uniform float grid_size;
 uniform sampler2D height_map : filter_linear, repeat_disable;
+// Axis-aligned ground rectangles with no grass (fields, floors): x0, z0, x1, z1.
+uniform vec4 clear_rects[32];
+uniform int clear_count = 0;
 
 uniform vec3 base_color : source_color;
 uniform vec3 tip_color : source_color;
@@ -62,6 +65,12 @@ void vertex() {
 
 	float edge_fade = 1.0 - smoothstep(40.0, 55.0, distance(world, center));
 	float alive = step(rand01, density) * step(0.0001, edge_fade);
+	for (int i = 0; i < clear_count; i++) {
+		vec4 r = clear_rects[i];
+		if (world.x > r.x && world.x < r.z && world.y > r.y && world.y < r.w) {
+			alive = 0.0;
+		}
+	}
 
 	// Interactive push: blades bend away from the player and squash down.
 	vec2 to_blade = world - player_pos.xz;
@@ -232,6 +241,26 @@ func _process(_delta: float) -> void:
 		_material.set_shader_parameter("player_pos", Game.player.global_position)
 	else:
 		_material.set_shader_parameter("player_pos", Vector3(0.0, -1000.0, 0.0))
+
+
+## Ground rectangles (Rect2 in x/z) where no grass grows: tilled fields etc.
+## At most MAX_CLEAR are used; called by views when the sim's areas change.
+const MAX_CLEAR := 32
+
+func set_clear_rects(rects: Array) -> void:
+	if _material == null:
+		return
+	var packed: Array[Vector4] = []
+	for r in rects:
+		if packed.size() >= MAX_CLEAR:
+			break
+		var rect: Rect2 = r
+		packed.append(Vector4(rect.position.x, rect.position.y, rect.end.x, rect.end.y))
+	var count := packed.size()
+	while packed.size() < MAX_CLEAR:
+		packed.append(Vector4.ZERO)
+	_material.set_shader_parameter("clear_rects", packed)
+	_material.set_shader_parameter("clear_count", count)
 
 
 func _apply_static_settings() -> void:

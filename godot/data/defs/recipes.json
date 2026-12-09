@@ -13,6 +13,45 @@
       "skill": "carpentry",
       "tool": "saw"
     },
+    "cook_meal": {
+      "workshop": "hearth",
+      "inputs": {
+        "grain": 2,
+        "root": 1
+      },
+      "outputs": {
+        "cooked_meal": 3
+      },
+      "work_hours": 1,
+      "skill": "cooking",
+      "tool": ""
+    },
+    "cook_stew": {
+      "workshop": "hearth",
+      "inputs": {
+        "grain": 2,
+        "raw_meat": 1
+      },
+      "outputs": {
+        "cooked_meal": 4
+      },
+      "work_hours": 1,
+      "skill": "cooking",
+      "tool": ""
+    },
+    "dry_meat": {
+      "workshop": "drying_rack",
+      "inputs": {
+        "raw_meat": 2
+      },
+      "outputs": {
+        "dried_meat": 2
+      },
+      "work_hours": 0.2,
+      "passive_hours": 24,
+      "skill": "cooking",
+      "tool": ""
+    },
     "split_firewood": {
       "workshop": "",
       "inputs": {
@@ -30,7 +69,27 @@
     "sawpit": {
       "name": "Sawpit",
       "model": "sawpit",
-      "input_stacks": 2
+      "input_stacks": 2,
+      "orders": {
+        "plank": 60
+      }
+    },
+    "hearth": {
+      "name": "Hearth",
+      "model": "hearth",
+      "input_stacks": 3,
+      "orders": {
+        "cooked_meal": 15
+      }
+    },
+    "drying_rack": {
+      "name": "Drying Rack",
+      "model": "drying_rack",
+      "input_stacks": 2,
+      "orders": {
+        "dried_meat": 999
+      },
+      "racks": 4
     }
   }
 }

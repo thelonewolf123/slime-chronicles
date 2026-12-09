@@ -384,5 +384,167 @@
       "Hair",
       "Tunic"
     ]
+  },
+  "hoe_iron": {
+    "path": "res://assets/models/props/hoe_iron.glb",
+    "category": "prop",
+    "max_tris": 150,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "Iron"
+    ]
+  },
+  "grain_sack": {
+    "path": "res://assets/models/props/grain_sack.glb",
+    "category": "prop",
+    "max_tris": 400,
+    "anims": [],
+    "materials": [
+      "Burlap",
+      "Rope",
+      "Wheat"
+    ]
+  },
+  "seed_pouch": {
+    "path": "res://assets/models/props/seed_pouch.glb",
+    "category": "prop",
+    "max_tris": 400,
+    "anims": [],
+    "materials": [
+      "Leather",
+      "Rope",
+      "Seed"
+    ]
+  },
+  "root_pile": {
+    "path": "res://assets/models/props/root_pile.glb",
+    "category": "prop",
+    "max_tris": 300,
+    "anims": [],
+    "materials": [
+      "Root",
+      "RootDark",
+      "Leaf"
+    ]
+  },
+  "raw_meat": {
+    "path": "res://assets/models/props/raw_meat.glb",
+    "category": "prop",
+    "max_tris": 400,
+    "anims": [],
+    "materials": [
+      "Meat",
+      "Fat",
+      "Bone"
+    ]
+  },
+  "dried_meat": {
+    "path": "res://assets/models/props/dried_meat.glb",
+    "category": "prop",
+    "max_tris": 300,
+    "anims": [],
+    "materials": [
+      "Jerky",
+      "Rope"
+    ]
+  },
+  "cooked_meal": {
+    "path": "res://assets/models/props/cooked_meal.glb",
+    "category": "prop",
+    "max_tris": 400,
+    "anims": [],
+    "materials": [
+      "Clay",
+      "Stew",
+      "Veg"
+    ]
+  },
+  "water_bucket": {
+    "path": "res://assets/models/props/water_bucket.glb",
+    "category": "prop",
+    "max_tris": 600,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "Iron",
+      "Water"
+    ]
+  },
+  "thatch_bundle": {
+    "path": "res://assets/models/props/thatch_bundle.glb",
+    "category": "prop",
+    "max_tris": 400,
+    "anims": [],
+    "materials": [
+      "Straw",
+      "Rope"
+    ]
+  },
+  "field_tilled": {
+    "path": "res://assets/models/nature/field_tilled.glb",
+    "category": "nature",
+    "max_tris": 120,
+    "anims": [],
+    "materials": [
+      "Soil",
+      "SoilRidge"
+    ]
+  },
+  "field_sprout": {
+    "path": "res://assets/models/nature/field_sprout.glb",
+    "category": "nature",
+    "max_tris": 300,
+    "anims": [],
+    "materials": [
+      "Soil",
+      "SoilRidge",
+      "Sprout"
+    ]
+  },
+  "field_grain_young": {
+    "path": "res://assets/models/nature/field_grain_young.glb",
+    "category": "nature",
+    "max_tris": 300,
+    "anims": [],
+    "materials": [
+      "Soil",
+      "SoilRidge",
+      "Stalk"
+    ]
+  },
+  "field_grain_ripe": {
+    "path": "res://assets/models/nature/field_grain_ripe.glb",
+    "category": "nature",
+    "max_tris": 700,
+    "anims": [],
+    "materials": [
+      "Soil",
+      "SoilRidge",
+      "Straw",
+      "Wheat"
+    ]
+  },
+  "field_grain_wilted": {
+    "path": "res://assets/models/nature/field_grain_wilted.glb",
+    "category": "nature",
+    "max_tris": 300,
+    "anims": [],
+    "materials": [
+      "Soil",
+      "SoilRidge",
+      "Wilted"
+    ]
+  },
+  "field_dead": {
+    "path": "res://assets/models/nature/field_dead.glb",
+    "category": "nature",
+    "max_tris": 300,
+    "anims": [],
+    "materials": [
+      "Soil",
+      "SoilRidge",
+      "Stubble"
+    ]
   }
 }

@@ -189,6 +189,11 @@ for (const [id, w] of Object.entries(WORKSHOPS)) {
   need(isStr(w.name), `${label}: name`)
   need(isInt(w.input_stacks) && w.input_stacks >= 1, `${label}: input_stacks must be int >= 1`)
   need(isStr(w.model) && !!ASSETS[w.model], `${label}: model ${w.model} is not an asset`)
+  if (w.orders !== undefined) {
+    need(w.orders && typeof w.orders === 'object' && Object.entries(w.orders).every(([i, n]) => ITEMS[i] && isInt(n) && n > 0),
+      `${label}: orders must map known items to whole targets`)
+  }
+  if (w.racks !== undefined) need(isInt(w.racks) && w.racks >= 1, `${label}: racks must be int >= 1`)
 }
 
 const isItemCounts = (v) => v && typeof v === 'object' && !Array.isArray(v) &&
@@ -205,7 +210,8 @@ for (const [id, r] of Object.entries(RECIPES)) {
   need(isItemCounts(r.outputs), `${w}: outputs must map known items to whole units`)
   need(isNum(r.work_hours) && r.work_hours > 0, `${w}: work_hours must be > 0`)
   need(SKILLS[r.skill], `${w}: skill ${r.skill}`)
-  need(isStr(r.tool) && (r.tool === '' || toolKinds.has(r.tool)), `${w}: tool ${r.tool}`)
+  need(typeof r.tool === 'string' && (r.tool === '' || toolKinds.has(r.tool)), `${w}: tool ${r.tool}`)
+  if (r.passive_hours !== undefined) need(isNum(r.passive_hours) && r.passive_hours > 0, `${w}: passive_hours must be > 0`)
 }
 
 // --- designs ------------------------------------------------------------------

@@ -16,3 +16,6 @@ Measured by `godot/tools/test_live.gd` (windowed, real renderer, 600 frames afte
 
 **M3 note:** the simulation adopts every tree and rock within 60 m of the camp and renders them itself. The first per-node version cost about 4,800 draw calls; batching by model with MultiMesh brought that to about 2,000.
 | 2026-12-09 | reboot/main, M4 | Apple M1 Pro, GL Compatibility (Metal) | 1280×720 | 37.1 | 33.1 | 69 | 2,154 | 14,429 | 249 MB |
+| 2026-12-09 | reboot/main, M5 | Apple M1 Pro, GL Compatibility (Metal) | 1280×720 | 33.5 | 48.3* | 157 | 2,151 | 14,619 | 281 MB |
+
+\* M5 process time varies a lot between identical runs (32.7–47.7 ms back to back in a probe). Switching the three M5 sim systems or the two M5 views off did not lower it. The sample is taken right after founding, before any field exists. Treat this row as noise until the M10 perf pass measures properly.

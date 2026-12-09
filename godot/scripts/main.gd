@@ -132,6 +132,14 @@ func _start(new_game: bool) -> void:
 	buildings.name = "Buildings"
 	add_child(buildings)
 
+	var fields := FieldWorldView.new()
+	fields.name = "Fields"
+	add_child(fields)
+
+	var weather := WeatherView.new()
+	weather.name = "Weather"
+	add_child(weather)
+
 	hud = HUD.new()
 	add_child(hud)
 	dialogue = DialogueUI.new()

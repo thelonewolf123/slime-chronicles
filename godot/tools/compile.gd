@@ -1,8 +1,9 @@
 extends Node
-# Loads every script under res://scripts and reports compile errors.
+# Loads every script under res://scripts and res://tools and reports compile
+# errors (a test script that fails to parse would otherwise hang its run).
 func _ready() -> void:
 	var bad := 0
-	for f in _walk("res://scripts"):
+	for f in _walk("res://scripts") + _walk("res://tools"):
 		var s = load(f)
 		if s == null or (s is GDScript and not s.can_instantiate()):
 			print("C FAIL ", f); bad += 1

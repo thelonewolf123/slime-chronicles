@@ -59,7 +59,7 @@
     "tags": [
       "building"
     ],
-    "model": "crate"
+    "model": "thatch_bundle"
   },
   "marrow_shard": {
     "name": "Marrow Shard",
@@ -97,7 +97,7 @@
       "raw"
     ],
     "nutrition": 8,
-    "model": "berries_basket"
+    "model": "root_pile"
   },
   "raw_meat": {
     "name": "Raw Meat",
@@ -110,7 +110,7 @@
       "raw"
     ],
     "nutrition": 10,
-    "model": "crate"
+    "model": "raw_meat"
   },
   "cooked_meal": {
     "name": "Cooked Meal",
@@ -123,7 +123,7 @@
       "meal"
     ],
     "nutrition": 30,
-    "model": "crate"
+    "model": "cooked_meal"
   },
   "dried_meat": {
     "name": "Dried Meat",
@@ -136,7 +136,7 @@
       "preserved"
     ],
     "nutrition": 14,
-    "model": "crate"
+    "model": "dried_meat"
   },
   "grain": {
     "name": "Grain",
@@ -149,7 +149,7 @@
       "raw"
     ],
     "nutrition": 5,
-    "model": "crate"
+    "model": "grain_sack"
   },
   "seed_grain": {
     "name": "Seed Grain",
@@ -161,7 +161,7 @@
     "tags": [
       "seed"
     ],
-    "model": "crate"
+    "model": "seed_pouch"
   },
   "water_bucket": {
     "name": "Bucket of Water",
@@ -173,7 +173,7 @@
     "tags": [
       "water"
     ],
-    "model": "crate"
+    "model": "water_bucket"
   },
   "axe_iron": {
     "name": "Iron Axe",
@@ -242,7 +242,8 @@
       "power": 1,
       "durability": 500,
       "skill": "farming"
-    }
+    },
+    "model": "hoe_iron"
   },
   "saw_iron": {
     "name": "Iron Saw",

@@ -182,7 +182,9 @@ func check_logistics_distance() -> void:
 	var centre_a := centroid(marked_a)
 	remove_camp_stockpile()
 	stake(walkable_spot(centre_a, base_pos() - centre_a, 8.0))
-	Sim.step(tpd())
+	# Two days: day 0 starts with purpose near full, so the camp barely works
+	# until the next morning; one day made the comparison depend on rng luck.
+	Sim.step(tpd() * 2)
 	var stored_a := Items.stockpile_total(Sim.world, "log")
 
 	found(63, false)
@@ -190,7 +192,7 @@ func check_logistics_distance() -> void:
 	var centre_b := centroid(marked_b) if marked_b.size() == marked_a.size() else centre_a
 	remove_camp_stockpile()
 	stake(walkable_spot(centre_b, centre_b - base_pos(), 45.0))
-	Sim.step(tpd())
+	Sim.step(tpd() * 2)
 	var stored_b := Items.stockpile_total(Sim.world, "log")
 
 	print("T INFO logistics_distance near=%d far=%d" % [stored_a, stored_b])

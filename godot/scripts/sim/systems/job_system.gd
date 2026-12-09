@@ -27,6 +27,14 @@ const WEAR_PRECISION := 6
 ## kind -> Callable(world, job_id, job, citizen_id, citizen_record)
 var _step_dispatch: Dictionary = {}
 
+## Job kinds owned by other systems (farming, ...): kind -> Callable with the
+## same signature. Systems register in their _init so this file stays small.
+static var _external_steps: Dictionary = {}
+
+
+static func register_step(kind: String, step: Callable) -> void:
+	_external_steps[kind] = step
+
 
 func _init() -> void:
 	id = "jobs"
@@ -107,6 +115,10 @@ static func create_job(world: SimWorld, kind: String, fields: Dictionary) -> int
 	}
 	if int(record["timeout"]) <= 0:
 		record["timeout"] = _default_timeout(world, pos, pos, 0.0)
+	# Kind-specific data (a farm job's tiles, ...) rides along unchanged.
+	for key in fields:
+		if not record.has(key):
+			record[key] = fields[key]
 	world.store("jobs")[id] = record
 	world.emit("job_created", {"id": id, "kind": kind})
 	return id
@@ -415,7 +427,8 @@ func _drive(world: SimWorld) -> void:
 		if str(record.get("status", "present")) != "present":
 			release(world, int(key), "claimant_gone")
 			continue
-		var step: Callable = _step_dispatch.get(str(job.get("kind", "")), Callable())
+		var kind := str(job.get("kind", ""))
+		var step: Callable = _step_dispatch.get(kind, _external_steps.get(kind, Callable()))
 		if step.is_valid():
 			step.call(world, int(key), job, citizen_id, record)
 
@@ -609,7 +622,7 @@ func _craft_to_tool(world: SimWorld, job_id: int, job: Dictionary, citizen_id: i
 		release(world, job_id, "target_invalid")
 		return
 	var tool_kind := str(job.get("tool", ""))
-	var status := ensure_tool(world, citizen_id, tool_kind)
+	var status := "" if tool_kind == "" else ensure_tool(world, citizen_id, tool_kind)
 	if status == "fetching":
 		return
 	if status == "none":
@@ -654,15 +667,20 @@ func _craft_work(world: SimWorld, job_id: int, job: Dictionary, citizen_id: int,
 	var skill := str(job.get("skill", ""))
 	var tool_kind := str(job.get("tool", ""))
 	var rate := work_rate(world, citizen_id, skill, tool_kind, false)
+	if tool_kind == "":
+		# Hand work (cooking, hanging meat): full power, no tool to wear.
+		rate = Sim.TICK_SECONDS * (0.5 + skill_level(world, citizen_id, skill) / 20.0)
 	var step := rate * float(DT)
 	job["work"] = float(job.get("work", 0.0)) + step
-	add_wear(world, citizen_id, step / work_seconds_per_hour(world))
+	if tool_kind != "":
+		add_wear(world, citizen_id, step / work_seconds_per_hour(world))
 	if float(job.get("work", 0.0)) < _work_needed(job):
 		return
 	if not WorkshopSystem.take_inputs(world, workshop_id, recipe):
 		release(world, job_id, "inputs_gone")
 		return
-	_craft_spawn_outputs(world, site, recipe)
+	if not WorkshopSystem.start_curing(world, workshop_id, recipe_id):
+		_craft_spawn_outputs(world, site, recipe)
 	world.emit("crafted", {"recipe": recipe_id, "workshop": workshop_id, "by": citizen_id})
 	complete(world, job_id)
 

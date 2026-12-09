@@ -88,7 +88,7 @@
 
 **Acceptance:** 🎮 stake a longhouse. Every stage is visible, needs delivered materials, and progresses with work. Citizens sleep in it once it's done. Decay creates repair jobs. `test_construction`.
 
-## M5: Agriculture · M
+## M5: Agriculture · M ✅ (2026-12-09)
 **Goal:** food from the land, shaped by seasons.
 - Fields (tiles: fertility, moisture, crop, growth stage), crop defs, till, sow, hand-water and harvest jobs.
 - Dry and wet seasons, rain, frost-free slice climate, crop stress (drought wilting, plus one pest event: rootworm).
