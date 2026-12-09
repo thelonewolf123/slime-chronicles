@@ -1,5 +1,20 @@
 // Voice cast for the Godot story: one TTS voice and delivery per speaker.
 export const CAST = {
+  // --- God's Heir ------------------------------------------------------------
+  Ethan: { voice: 'Alnilam', instructions: 'Ethan, a flood engineer in his thirties reborn as a tiny creature: grounded, practical and quietly determined, the kind of man who keeps his head in a crisis. Short, plain sentences; dry humour when scared; steady and kind with frightened people.' },
+  'Ethan (thought)': { voice: 'Alnilam', instructions: 'Ethan thinking to himself, close and intimate, almost under his breath: practical, a little shaken, working the problem out like an engineer. Quiet, never theatrical.' },
+  'Unknown Voice': { voice: 'Enceladus', instructions: 'An ancient, vast presence speaking from beneath the earth: a slow, breathy whisper that seems to come from everywhere at once. Calm, patient, unsettling but not evil.' },
+  'Rescue Worker': { voice: 'Orus', instructions: 'A rescue worker shouting over torrential rain and floodwater: urgent, out of breath, commanding, frightened underneath.' },
+  Refugee: { voice: 'Laomedeia', instructions: 'A frightened refugee woman screaming for help as wild beasts close in: panicked, breathless, desperate.' },
+  'Another Refugee': { voice: 'Umbriel', instructions: 'A terrified refugee man shouting a warning: panicked, hoarse, running.' },
+  Mira: { voice: 'Kore', instructions: 'Mira, the leader of a band of starving refugees, a woman in her forties: firm, tired and protective, wary of strangers, decisive. Warmth shows once she trusts you.' },
+  Ben: { voice: 'Schedar', instructions: 'Ben, a big, strong labourer in his thirties: plain-spoken, gruff and loyal, few words, a slow grin in his voice when something goes right.' },
+  Elsie: { voice: 'Leda', instructions: 'Elsie, a young woman who grew up farming: gentle, hopeful and observant, a little shy, speaks about land and water with quiet longing.' },
+  'Old Tom': { voice: 'Algenib', instructions: 'Old Tom, an elderly timber cutter: gravelly, slow and wry, with the patience of a man who has felled a thousand trees. Grumbles, but kindly.' },
+  Clara: { voice: 'Gacrux', instructions: 'Clara, a practical builder in her thirties: brisk, capable and matter-of-fact, thinks in measurements and loads, dry wit.' },
+  Nina: { voice: 'Zephyr', instructions: 'Nina, a brave little girl about eight years old: curious, quick and earnest, unafraid of the strange creature, whispers when excited. Natural, not cartoonish.' },
+  Stoneback: { voice: 'Fenrir', instructions: 'Stoneback, an ancient earth creature the size of a hill: deep, slow, grinding and enormous, every word like rocks shifting. Weary and territorial rather than cruel.' },
+  // --- legacy cast -----------------------------------------------------------
   Narrator: { voice: 'Iapetus', instructions: 'A storybook narrator: calm, warm and slightly wry, low and intimate. Unhurried, with a small dramatic pause before the punchline.' },
   Sage: { voice: 'Sadaltager', instructions: 'The Sage of Solitude, a wise inner voice living in the hero\'s head: calm, clear and precise, with bone-dry deadpan humour and a quiet fondness underneath. Speaks like a brilliant friend thinking out loud, crisp and confident, never robotic, never slow.' },
   Haru: { voice: 'Puck', instructions: 'A thirty-two-year-old Japanese delivery driver reborn as a slime: expressive, flustered and incredulous, quick comedic reactions, then sincere and steady when it matters.' },

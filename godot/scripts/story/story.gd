@@ -6,9 +6,25 @@ extends Node
 const ENEMY_PATH := "res://scripts/enemy/enemy.gd"
 const DEVOURABLE_PATH := "res://scripts/core/devourable.gd"
 const CARD_TIME := 3.2
-## A quest's closing conversation with someone standing in the world only
-## starts once the player is this close to them (flat metres).
-const OUTRO_TALK_RANGE := 9.0
+
+# --- scene staging (see _stage) ------------------------------------------------
+## A conversation with someone standing in the world starts once Ethan is this
+## close to them (flat metres), or when he talks to them (F) from further off.
+const TALK_RANGE := 6.0
+## A scene with a creature in it (the boss) starts once it is this close.
+const SIGHT_RANGE := 20.0
+## Scenes of at most this many lines with nobody in the world in them
+## (narration, the inner voice, distant shouts) play as subtitles, without
+## stopping the game.
+const AMBIENT_MAX_LINES := 4
+## No blocking scene starts while a hostile is fighting within this range.
+const CALM_RADIUS := 18.0
+## ...and none starts with a hostile, even an idle one, this close.
+const NEAR_HOSTILE := 10.0
+## Seconds a scene waits on a hostile that only idles near by.
+const IDLE_PATIENCE := 4.0
+## Speakers that are never "in the world" (they are heard, not met).
+const VOICES := ["Narrator", "Ethan", "Ethan (thought)"]
 
 var _queue: Array[Dictionary] = []
 var _active: Dictionary = {}
@@ -17,10 +33,14 @@ var _spawned: Array[Node] = []
 var _active_quest_id := ""
 var _completing_id := ""
 var _started := false
-## Quest whose objective is done but whose outro waits for the player to walk
-## up to the character who speaks it (see _complete).
-var _pending_outro: Dictionary = {}
-var _pending_npc := ""
+## The scene waiting for its moment (see _stage): {lines, quest, part, anchor,
+## anchor_id, blocking, on_done}. Empty when nothing waits.
+var _staged: Dictionary = {}
+## The anchor of the scene on screen right now, for the camera.
+var _live_anchor: Node3D = null
+## Dead bosses stay where they fell (their body is part of the next scenes).
+var _remains: Array[Node] = []
+var _idle_blocked := 0.0
 
 
 func _ready() -> void:
@@ -31,6 +51,7 @@ func _ready() -> void:
 	Events.building_built.connect(_on_building_built)
 	Events.dialogue_finished.connect(_on_dialogue_finished)
 	Events.choice_made.connect(_on_choice_made)
+	Events.dialogue_line_shown.connect(_on_line_shown)
 
 
 ## new_game: play the first quest's card and intro. Otherwise resume a save
@@ -99,6 +120,225 @@ func _on_choice_made(_id: String) -> void:
 	pass
 
 
+# --- scene staging ----------------------------------------------------------
+# Every intro and outro goes through _stage. Who is in a scene decides how and
+# when it plays, so nobody talks to Ethan from across the map:
+#  - lines on a backdrop (the Prologue's flood): a cutscene, at once.
+#  - someone standing in the world speaks (Mira, the boss): the scene waits
+#    until Ethan is near them (TALK_RANGE, SIGHT_RANGE for creatures) or talks
+#    to them (F), and the moment is calm (no fight nearby, on the ground).
+#    Meanwhile an NPC shows a "!", turns to him and calls out, the marker and
+#    objective point at them, and the camera frames them once it starts.
+#  - nobody in the world (narration, the inner voice, shouts from afar): a
+#    short scene plays as subtitles while play goes on; a long one, or one
+#    with a choice, waits for a calm moment.
+# Quests can override: intro_scene / outro_scene = "cutscene" | "ambient" |
+# "talk", and intro_with / outro_with = an NPC id, or "none".
+
+func _stage(lines: Array, quest: Dictionary, part: String, on_done: Callable) -> void:
+	_unstage()
+	var resolved := Data.resolve_lines(lines)
+	if resolved.is_empty():
+		on_done.call_deferred()
+		return
+
+	var anchor: Node3D = null
+	var with_id := str(quest.get(part + "_with", ""))
+	if with_id != "none":
+		anchor = _find_npc(with_id) if with_id != "" else _scene_anchor(resolved)
+	var mode := str(quest.get(part + "_scene", ""))
+	if mode == "":
+		mode = _scene_mode(resolved, anchor)
+
+	match mode:
+		"cutscene":
+			play_lines(lines, null, on_done)
+		"ambient":
+			Events.subtitles_requested.emit(resolved)
+			on_done.call_deferred()
+		_:
+			_staged = {"lines": lines, "quest": quest, "part": part, "on_done": on_done,
+				"anchor": anchor, "anchor_id": (anchor as NPC).npc_id if anchor is NPC else ""}
+			if anchor is NPC:
+				var npc := anchor as NPC
+				npc.set_story_cue(true)
+				var waiting := quest.duplicate()
+				waiting["type"] = "talk"
+				waiting["target"] = npc.npc_id
+				waiting["objective"] = "Talk to %s" % npc.display_name
+				Events.objective_changed.emit(waiting)
+			_tick_staged()  # already beside them and calm: play now
+
+
+func _scene_mode(resolved: Array, anchor: Node3D) -> String:
+	var choice := false
+	for line in resolved:
+		var l := line as Dictionary
+		if str(l.get("bg", "")) != "":
+			return "cutscene"
+		if l.has("choices"):
+			choice = true
+	if anchor != null:
+		return "talk"
+	if choice or resolved.size() > AMBIENT_MAX_LINES:
+		return "wait"
+	return "ambient"
+
+
+## The first speaker in the scene who is standing in the world: an NPC who is
+## present, or a creature (by its name: "Stoneback" is "Stoneback, the
+## Dam-King"), alive or fallen. null when the scene is only heard.
+func _scene_anchor(resolved: Array) -> Node3D:
+	var npc_ids := {}
+	var npcs: Dictionary = Data.raw.get("npcs", {})
+	for id in npcs:
+		npc_ids[str((npcs[id] as Dictionary).get("name", id))] = str(id)
+	for line in resolved:
+		var speaker := str((line as Dictionary).get("speaker", ""))
+		if speaker == "" or VOICES.has(speaker):
+			continue
+		if npc_ids.has(speaker):
+			var npc := _find_npc(str(npc_ids[speaker]))
+			if npc != null and npc.is_visible_in_tree():
+				return npc
+			continue
+		var creature := _find_creature(speaker)
+		if creature != null:
+			return creature
+	return null
+
+
+func _find_creature(speaker: String) -> Enemy:
+	var pool: Array = get_tree().get_nodes_in_group("enemies") + _remains
+	for node in pool:
+		if not (node is Enemy) or not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		var e := node as Enemy
+		var name := str(Data.enemy(e.kind).get("name", e.kind))
+		if name == speaker or name.begins_with(speaker + ",") or name.begins_with(speaker + " "):
+			return e
+	return null
+
+
+func _tick_staged() -> void:
+	if _staged.is_empty() or _dialogue_open():
+		return
+	var anchor = _staged.get("anchor", null)
+	if anchor != null and not is_instance_valid(anchor):
+		anchor = _scene_anchor(Data.resolve_lines(_staged.get("lines", [])))
+		_staged["anchor"] = anchor
+	var node := anchor as Node3D
+	if node is NPC:
+		if not _player_within(node.global_position, TALK_RANGE):
+			return
+	elif node != null:
+		if not _player_within(node.global_position, SIGHT_RANGE):
+			return
+	if not _calm(node):
+		return
+	# Narration waits its turn behind subtitles still running; a conversation
+	# with someone Ethan just walked up to starts at once (subtitles hold).
+	if node == null and _subtitles_busy():
+		return
+	_play_staged()
+
+
+func _play_staged() -> void:
+	var st := _staged
+	_staged = {}
+	_idle_blocked = 0.0
+	var anchor = st.get("anchor", null)
+	var node: Node3D = anchor as Node3D if anchor != null and is_instance_valid(anchor) else null
+	if node is NPC:
+		(node as NPC).set_story_cue(false)
+	_live_anchor = node
+	if node != null:
+		Events.scene_focus.emit(node)
+		if Game.player != null and Game.player.has_method("face_towards"):
+			Game.player.call("face_towards", node.global_position)
+	var done: Callable = st.get("on_done", Callable())
+	play_lines(st.get("lines", []), node if node is NPC else null, _scene_done.bind(done))
+
+
+func _scene_done(on_done: Callable) -> void:
+	_live_anchor = null
+	Events.scene_focus.emit(null)
+	if on_done.is_valid():
+		on_done.call()
+
+
+func _unstage() -> void:
+	var anchor = _staged.get("anchor", null)
+	if anchor is NPC and is_instance_valid(anchor):
+		(anchor as NPC).set_story_cue(false)
+	_staged = {}
+
+
+## No fight within CALM_RADIUS and no hostile within NEAR_HOSTILE, Ethan on
+## the ground and alive. The scene's own
+## creature (a boss listening to its intro) does not count.
+func _calm(anchor: Node3D) -> bool:
+	var p := Game.player
+	if p == null or not is_instance_valid(p):
+		return true
+	if float(Game.state.get("hp", 1.0)) <= 0.0:
+		return false
+	if p is CharacterBody3D and not (p as CharacterBody3D).is_on_floor():
+		return false
+	for node in get_tree().get_nodes_in_group("enemies"):
+		if not (node is Enemy) or node == anchor or not is_instance_valid(node):
+			continue
+		var e := node as Enemy
+		if e.dormant or e.state == "DEAD":
+			continue
+		var d := e.global_position.distance_to(p.global_position)
+		# Fighting nearby, or a hostile close enough to start one any second.
+		# A creature that just idles near by stops waiting after IDLE_PATIENCE.
+		if d < CALM_RADIUS and not e.state in ["IDLE", "PATROL", "RETURN"]:
+			return false
+		if d < NEAR_HOSTILE and _idle_blocked < IDLE_PATIENCE:
+			_idle_blocked += get_physics_process_delta_time()
+			return false
+	return true
+
+
+func _subtitles_busy() -> bool:
+	var sub := get_tree().get_first_node_in_group("subtitles")
+	return sub != null and sub.has_method("is_busy") and bool(sub.call("is_busy"))
+
+
+## Whoever the waiting scene is waiting beside (null if nobody, or none waits).
+func staged_anchor() -> Node3D:
+	var anchor = _staged.get("anchor", null)
+	if anchor != null and is_instance_valid(anchor):
+		return anchor as Node3D
+	return null
+
+
+## True while a scene waits for its moment (for tests and the HUD).
+func scene_waiting() -> bool:
+	return not _staged.is_empty()
+
+
+## During a scene, the camera turns to whoever is speaking.
+func _on_line_shown(line: Dictionary) -> void:
+	if _live_anchor == null or not is_instance_valid(_live_anchor):
+		return
+	var speaker := str(line.get("speaker", ""))
+	if speaker == "" or VOICES.has(speaker):
+		return
+	var npcs: Dictionary = Data.raw.get("npcs", {})
+	for id in npcs:
+		if str((npcs[id] as Dictionary).get("name", "")) == speaker:
+			var npc := _find_npc(str(id))
+			if npc != null and npc.is_visible_in_tree() and _player_within(npc.global_position, 15.0):
+				Events.scene_focus.emit(npc)
+			return
+	var creature := _find_creature(speaker)
+	if creature != null:
+		Events.scene_focus.emit(creature)
+
+
 # --- quest lifecycle --------------------------------------------------------
 
 func _begin(quest: Dictionary, resumed := false) -> void:
@@ -107,8 +347,7 @@ func _begin(quest: Dictionary, resumed := false) -> void:
 		return
 
 	_clear_spawned()
-	_pending_outro = {}
-	_pending_npc = ""
+	_unstage()
 	_active_quest_id = str(quest.get("id", ""))
 
 	if quest.has("skip_if"):
@@ -147,26 +386,41 @@ func _begin(quest: Dictionary, resumed := false) -> void:
 		_complete(quest)
 		return
 
-	_spawn_enemies(quest, false)
+	# A creature that listens through the intro (the boss) is there from the
+	# start; everything else arrives once the intro has played, so nothing
+	# attacks while Ethan is still on his way to hear it.
+	if bool(quest.get("wake_after_intro", false)):
+		_spawn_enemies(quest, false)
 	_spawn_pickups(quest)
 
 	if resumed:
 		_after_intro(quest)
 	else:
-		play_lines(quest.get("intro", []), null, _after_intro.bind(quest))
+		_stage(quest.get("intro", []), quest, "intro", _after_intro.bind(quest))
 
 
 func _after_intro(quest: Dictionary) -> void:
 	if not _is_current(quest):
 		return
 	_ready_id = str(quest.get("id", ""))  # reach checks start only after the intro
+	Events.objective_changed.emit(quest)  # back from "Talk to ..." to the real objective
 
 	# Creatures that stood and listened through the intro start fighting now.
 	for node in _spawned:
 		if is_instance_valid(node) and node is Enemy:
 			(node as Enemy).dormant = false
 
+	if not bool(quest.get("wake_after_intro", false)):
+		_spawn_enemies(quest, false)
 	_spawn_enemies(quest, true)
+
+	# Kills or pickups made before the intro played (it waited for Ethan to
+	# walk over) still count.
+	var kind := str(quest.get("type", ""))
+	if (kind == "kill" or kind == "devour") \
+			and int(Game.state.get("quest_progress", 0)) >= int(quest.get("count", 1)):
+		_complete(quest)
+		return
 
 	if str(quest.get("type", "")) == "reach" and quest.has("at"):
 		var radius := float(quest.get("radius", 10.0))
@@ -174,34 +428,12 @@ func _after_intro(quest: Dictionary) -> void:
 			_complete(quest)
 
 
-func _complete(quest: Dictionary, skip_outro := false, speaker_reached := false) -> void:
+func _complete(quest: Dictionary, skip_outro := false) -> void:
 	if not _is_current(quest):
 		return
 	var quest_id := str(quest.get("id", ""))
 	if _completing_id == quest_id:
 		return
-	# Already done and waiting for the player to reach the speaker: extra
-	# kills/devours must not start the outro early.
-	if not _pending_outro.is_empty() and not speaker_reached:
-		return
-
-	# Somebody in the world speaks the outro (Lyra after the wolves, say):
-	# don't start the conversation from across the map. Point the player at
-	# them and play it once they are close.
-	if not skip_outro and not speaker_reached:
-		var npc_id := _outro_npc(quest)
-		var npc := _find_npc(npc_id) if npc_id != "" else null
-		if npc != null and not _player_within(npc.global_position, OUTRO_TALK_RANGE):
-			_pending_outro = quest
-			_pending_npc = npc_id
-			var waiting := quest.duplicate()
-			waiting["type"] = "talk"
-			waiting["target"] = npc_id
-			waiting["objective"] = "Talk to %s" % npc.display_name
-			Events.quest_started.emit(waiting)
-			return
-	_pending_outro = {}
-	_pending_npc = ""
 	_completing_id = quest_id
 
 	Events.quest_completed.emit(quest)
@@ -209,11 +441,13 @@ func _complete(quest: Dictionary, skip_outro := false, speaker_reached := false)
 
 	# Dialogue-wrapped quests (notably the Den choice) must finish before the
 	# next quest's skip_if is evaluated, so the choice flag is already set.
+	# The outro waits for its moment like any scene: someone standing in the
+	# world speaks it only once Ethan walks up to them.
 	var outro: Array = quest.get("outro", [])
 	if skip_outro or Data.resolve_lines(outro).is_empty():
 		_finish_complete(quest)
 	else:
-		play_lines(outro, null, _finish_complete.bind(quest))
+		_stage(outro, quest, "outro", _finish_complete.bind(quest))
 
 
 func _finish_complete(quest: Dictionary) -> void:
@@ -458,8 +692,13 @@ func _spawn_pickups(quest: Dictionary) -> void:
 
 func _clear_spawned() -> void:
 	for node in _spawned:
-		if is_instance_valid(node):
-			node.queue_free()
+		if not is_instance_valid(node):
+			continue
+		# A fallen boss stays where it fell: the next scenes happen over it.
+		if node is Enemy and (node as Enemy).is_boss and (node as Enemy).state == "DEAD":
+			_remains.append(node)
+			continue
+		node.queue_free()
 	_spawned.clear()
 
 
@@ -495,12 +734,18 @@ func _add_progress(quest: Dictionary) -> void:
 	var progress := int(Game.state.get("quest_progress", 0)) + 1
 	Game.state.quest_progress = progress
 	Events.quest_progress.emit(quest, progress)
-	if progress >= int(quest.get("count", 1)):
+	# Before the intro has played, progress is kept; _after_intro completes it.
+	if progress >= int(quest.get("count", 1)) and _ready_id == str(quest.get("id", "")):
 		_complete(quest)
 
 
 func _on_npc_talked(npc_id: String) -> void:
 	if not _started:
+		return
+	# Talking to the person a scene is waiting for starts it right away.
+	if not _staged.is_empty() and str(_staged.get("anchor_id", "")) == npc_id:
+		if not _dialogue_open():
+			_play_staged()
 		return
 	var quest := current()
 	if quest.is_empty():
@@ -541,9 +786,8 @@ func _has_built(design: String) -> bool:
 func _physics_process(_delta: float) -> void:
 	if not _started:
 		return
-	if not _pending_outro.is_empty():
-		_tick_pending_outro()
-		return
+	if not _staged.is_empty():
+		_tick_staged()
 	var quest := current()
 	if quest.is_empty():
 		return
@@ -572,20 +816,6 @@ func _dialogue_open() -> bool:
 	return false
 
 
-## The first character in the quest's outro who is standing in the world (an
-## NPC), or "" when the outro is only narration and the inner voice.
-func _outro_npc(quest: Dictionary) -> String:
-	var names := {}
-	var npcs: Dictionary = Data.raw.get("npcs", {})
-	for id in npcs:
-		names[str((npcs[id] as Dictionary).get("name", id))] = str(id)
-	for line in Data.resolve_lines(quest.get("outro", [])):
-		var speaker := str((line as Dictionary).get("speaker", ""))
-		if names.has(speaker):
-			return str(names[speaker])
-	return ""
-
-
 func _player_within(at: Vector3, radius: float) -> bool:
 	if Game.player == null or not is_instance_valid(Game.player):
 		return true
@@ -593,22 +823,9 @@ func _player_within(at: Vector3, radius: float) -> bool:
 	return Vector2(p.x - at.x, p.z - at.z).length() <= radius
 
 
-func _tick_pending_outro() -> void:
-	if _pending_outro.is_empty() or _dialogue_open():
-		return
-	if not _is_current(_pending_outro):
-		_pending_outro = {}
-		_pending_npc = ""
-		return
-	var npc := _find_npc(_pending_npc)
-	if npc == null or _player_within(npc.global_position, OUTRO_TALK_RANGE):
-		var quest := _pending_outro
-		_complete(quest, false, true)
-
-
-## True while a finished quest waits for the player to reach its speaker.
+## True while a finished quest's closing scene waits for its moment.
 func outro_pending() -> bool:
-	return not _pending_outro.is_empty()
+	return not _staged.is_empty() and str(_staged.get("part", "")) == "outro"
 
 
 # --- marker -----------------------------------------------------------------
@@ -617,10 +834,10 @@ func marker() -> Vector3:
 	var quest := current()
 	if quest.is_empty():
 		return Vector3.INF
-	if not _pending_outro.is_empty():
-		var waiting := _find_npc(_pending_npc)
-		if waiting != null:
-			return waiting.global_position
+	# A scene waits for Ethan beside someone: point at them.
+	var anchor := staged_anchor()
+	if anchor != null:
+		return anchor.global_position
 
 	match str(quest.get("type", "")):
 		"talk":

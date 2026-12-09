@@ -28,7 +28,7 @@ func _ready() -> void:
 		stuck += 1
 		if stuck > 900: print("Q STUCK at ", q.id, " progress ", G.state.quest_progress); break
 		await _do(q)
-		await _walk_to_pending_outro()
+		await _walk_to_waiting_scene()
 	print("Q finished: complete=%s flags=%s forms=%s built=%s" % [G.flag("game_complete"), G.state.flags.keys(), G.state.forms, G.state.built])
 	print("Q skills=", G.state.skills, " hp_max=", G.state.hp_max, " organs=", G.state.get("organs", []))
 	get_tree().quit()
@@ -84,13 +84,22 @@ func _do(q: Dictionary) -> void:
 			await f(10)
 
 
-## Outros spoken by someone in the world wait until the player is near them.
-func _walk_to_pending_outro() -> void:
-	if not main.story.outro_pending():
+## A scene with someone in it waits until the player is near them: walk over.
+var _walked := {}
+func _walk_to_waiting_scene() -> void:
+	var anchor = main.story.staged_anchor()
+	if anchor == null:
 		return
-	print("Q   outro waits for its speaker; walking over")
-	var at: Vector3 = main.story.marker()
-	main.player.teleport(at + Vector3(0, 0.6, 2.5))
+	var key := "%s@%d" % [anchor.name, main.story.current().get("index", -1)]
+	if not _walked.has(key):
+		_walked[key] = true
+		print("Q   scene waits beside ", anchor.name, "; walking over")
+	main.player.teleport(anchor.global_position + Vector3(0, 0.6, 2.5))
+	await f(5)
+	# Scenes wait out fights: deal with anything hostile close by, as a player would.
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e != anchor and e.hp > 0 and not e.is_boss and e.global_position.distance_to(main.player.global_position) < 25.0:
+			e.take_hit(99999.0, "physical", e.global_position)
 	await f(20)
 
 

@@ -18,6 +18,10 @@ signal quest_started(quest: Dictionary)
 signal quest_progress(quest: Dictionary, progress: int)
 signal quest_completed(quest: Dictionary)
 signal chapter_started(chapter: Dictionary)
+signal objective_changed(quest: Dictionary)     ## HUD objective only (e.g. "Talk to Mira" while a scene waits)
+signal subtitles_requested(lines: Array)        ## non-blocking lines: narration and inner voice during play
+signal subtitles_finished
+signal scene_focus(node: Node3D)                ## camera frames this speaker during a scene; null releases
 signal npc_talked(npc_id: String)
 signal building_built(building_id: String)
 signal resources_changed

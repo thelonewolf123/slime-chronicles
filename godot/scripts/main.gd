@@ -12,6 +12,7 @@ var menus: Menus
 var player: Player
 var hud: HUD
 var dialogue: DialogueUI
+var subtitles: Subtitles
 var story: Story
 var npcs: NPCDirector
 var spawner: Spawner
@@ -178,6 +179,9 @@ func _start(new_game: bool) -> void:
 	add_child(knowledge)
 	dialogue = DialogueUI.new()
 	add_child(dialogue)
+	subtitles = Subtitles.new()
+	subtitles.name = "Subtitles"
+	add_child(subtitles)
 
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	Events.game_started.emit(new_game)

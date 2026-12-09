@@ -103,6 +103,7 @@ func _ready() -> void:
 	_enter_idle()
 	Events.dialogue_requested.connect(_on_dialogue_requested)
 	Events.dialogue_finished.connect(_on_dialogue_finished)
+	Events.dialogue_line_shown.connect(_on_line_shown)
 
 
 func set_home(pos: Vector3) -> void:
@@ -144,6 +145,7 @@ func _physics_process(delta: float) -> void:
 
 	var player := Game.player
 	_check_greet(player)
+	_tick_cue(delta, player)
 	velocity.y -= GRAVITY * delta
 
 	match _state:
@@ -152,7 +154,10 @@ func _physics_process(delta: float) -> void:
 		State.GREET:
 			_process_greet(delta, player)
 		_:
-			_process_schedule(delta, player)
+			if _cue or _speak_face > 0.0:
+				_process_cue(delta, player)
+			else:
+				_process_schedule(delta, player)
 
 	move_and_slide()
 	_check_blocked(delta)
@@ -715,3 +720,121 @@ func _update_label(delta: float) -> void:
 	var alpha := move_toward(_label.modulate.a, target, delta * LABEL_FADE_SPEED)
 	_label.modulate = Color(label_color.r, label_color.g, label_color.b, alpha)
 	_label.visible = alpha > 0.001
+
+
+# --- story cue ---------------------------------------------------------------
+# While a story scene waits for Ethan beside this NPC (Story._stage), they
+# leave their routine, show a bobbing "!", turn to him and call him over now
+# and then, so the player knows who to walk up to.
+
+const CUE_CALL_RANGE := 34.0
+const CUE_QUIET_RANGE := 7.0    ## close enough: no need to shout
+const CUE_CALL_EVERY := 9.0
+const CUE_BARK_TIME := 2.6
+const CUE_BARKS := ["Over here!", "Hey! This way!", "Little one! Over here!", "Come here, quick!"]
+
+var _cue := false
+var _cue_mark: Label3D = null
+var _bark: Label3D = null
+var _bark_time := 0.0
+var _bark_cd := 0.0
+var _cue_t := 0.0
+var _speak_face := 0.0
+
+
+func set_story_cue(on: bool) -> void:
+	if on == _cue:
+		return
+	_cue = on
+	if on:
+		_reset_pose()     # off the bench, out of bed
+		_enter_idle()
+		_bark_cd = 1.2
+		if _cue_mark == null:
+			_cue_mark = _make_label("!", 96, Color("#ffd24a"))
+			_cue_mark.no_depth_test = true
+			add_child(_cue_mark)
+	if _cue_mark != null:
+		_cue_mark.visible = on
+	if not on and _bark != null:
+		_bark.visible = false
+
+
+func has_story_cue() -> bool:
+	return _cue
+
+
+## The bark on screen ("" when none), for tests.
+func bark_text() -> String:
+	return _bark.text if _bark != null and _bark.visible else ""
+
+
+func _make_label(text: String, size: int, color: Color) -> Label3D:
+	var l := Label3D.new()
+	l.text = text
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.font_size = size
+	l.outline_size = 14
+	l.modulate = color
+	# Same size on screen near or far: readable from across the camp.
+	l.fixed_size = true
+	l.pixel_size = 0.0011
+	l.position = Vector3(0.0, model_height + 0.75, 0.0)
+	return l
+
+
+func _tick_cue(delta: float, player: Node3D) -> void:
+	_speak_face = maxf(0.0, _speak_face - delta)
+	if _bark != null and _bark.visible:
+		_bark_time -= delta
+		_bark.modulate.a = clampf(_bark_time / 0.4, 0.0, 1.0)
+		if _bark_time <= 0.0:
+			_bark.visible = false
+	if not _cue:
+		return
+	_cue_t += delta
+	if _cue_mark != null:
+		_cue_mark.position.y = model_height + 0.75 + sin(_cue_t * 3.2) * 0.08
+	if player == null or not is_instance_valid(player):
+		return
+	var dist := global_position.distance_to(player.global_position)
+	_bark_cd -= delta
+	if _bark_cd <= 0.0 and dist > CUE_QUIET_RANGE and dist < CUE_CALL_RANGE:
+		_bark_cd = CUE_CALL_EVERY
+		_say(CUE_BARKS[randi() % CUE_BARKS.size()])
+		if _model != null and _model.has_anim(greet_anim):
+			_model.play_once(greet_anim, "Idle")
+
+
+## A short line over the head that does not stop anything.
+func _say(text: String) -> void:
+	if _bark == null:
+		_bark = _make_label(text, 40, Color("#fff4d6"))
+		_bark.offset = Vector2(0.0, 70.0)   # screen pixels above the "!"
+		_bark.no_depth_test = true
+		add_child(_bark)
+	_bark.text = text
+	_bark.visible = true
+	_bark.modulate.a = 1.0
+	_bark_time = CUE_BARK_TIME
+
+
+## Waiting for Ethan (or just spoke a line): stand still and face him.
+func _process_cue(delta: float, player: Node3D) -> void:
+	_stop()
+	if _model != null and _model.current in ["Walk", "Run"]:
+		_model.play("Idle")
+	if player == null or not is_instance_valid(player):
+		return
+	if global_position.distance_to(player.global_position) < CUE_CALL_RANGE:
+		_face(player.global_position - global_position, delta, DIALOGUE_TURN_SPEED)
+
+
+## Anyone whose line is on screen turns to Ethan while saying it.
+func _on_line_shown(line: Dictionary) -> void:
+	if str(line.get("speaker", "")) != display_name or not visible:
+		return
+	var player := Game.player
+	if player != null and is_instance_valid(player) \
+			and global_position.distance_to(player.global_position) < 15.0:
+		_speak_face = 3.0

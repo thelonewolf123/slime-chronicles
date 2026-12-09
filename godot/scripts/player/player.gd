@@ -258,6 +258,17 @@ func _animate_body(delta: float) -> void:
 		remaining -= dt
 
 
+## Turn to look at a point (whoever Ethan is about to talk to). Movement
+## turns him again as soon as he moves.
+func face_towards(at: Vector3) -> void:
+	var dir := at - global_position
+	dir.y = 0.0
+	if dir.length_squared() > 0.0001 and body != null:
+		var tw := create_tween()
+		tw.tween_method(func(y: float) -> void: body.rotation.y = y,
+			body.rotation.y, body.rotation.y + angle_difference(body.rotation.y, atan2(-dir.x, -dir.z)), 0.3)
+
+
 func _face_move(wish: Vector3, delta: float) -> void:
 	var want := atan2(-wish.x, -wish.z)
 	body.rotation.y = lerp_angle(body.rotation.y, want, 1.0 - exp(-12.0 * delta))

@@ -32,7 +32,8 @@ const direction = (l, cast) => {
   return d
 }
 // The inner voices sit "inside the head": a little closer and roomier.
-const FX = { Sage: 'highpass=f=90,aecho=0.85:0.55:28|46:0.18|0.10', Narrator: 'highpass=f=70' }
+const FX = { Sage: 'highpass=f=90,aecho=0.85:0.55:28|46:0.18|0.10', Narrator: 'highpass=f=70',
+  'Ethan (thought)': 'highpass=f=90,aecho=0.85:0.55:24|40:0.14|0.08', 'Unknown Voice': 'highpass=f=60,aecho=0.8:0.7:90|160:0.35|0.22' }
 // Level every clip to the same loudness, add a breath of lead-in and a soft tail
 // so lines neither jump in volume nor start/stop on a hard edge.
 const post = (speaker) => [FX[speaker], 'adelay=70', 'loudnorm=I=-16:TP=-1.5:LRA=9', 'afade=t=in:d=0.03', 'apad=pad_dur=0.22']

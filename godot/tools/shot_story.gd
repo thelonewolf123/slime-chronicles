@@ -59,9 +59,34 @@ func _ready() -> void:
 	G.state.time = 11.0
 	await view("spawn", 10, 18, 20.0, -0.3, 9.0)
 	await shot("camp")
+	# Smart scenes: Elsie waits with a "!" and calls Ethan over, then the
+	# camera frames the conversation once he walks up.
+	await skip()
+	main.story.debug_jump("c2_wood")
+	for i in 260: await f(1)
+	var elsie = main.story._find_npc("elsie")
+	if elsie != null:
+		var spot: Vector3 = elsie.global_position + Vector3(0, 0, 14)
+		main.player.teleport(Vector3(spot.x, main.world.height_at(spot.x, spot.z) + 1.0, spot.z))
+		main.rig.yaw = 0.0; main.rig.pitch = -0.2; main.rig.spring.spring_length = 6.5
+		for i in 200:
+			await f(1)
+			if elsie.bark_text() != "": break
+		await f(10)
+		await shot("cue")
+		var near: Vector3 = elsie.global_position + Vector3(0, 0, 3.5)
+		main.player.teleport(Vector3(near.x, main.world.height_at(near.x, near.z) + 1.0, near.z))
+		for i in 120:
+			await f(1)
+			if main.dialogue.is_open(): break
+		await f(90)
+		await shot("talk")
+		await skip()
+	main.story.debug_jump("c3_trace"); await f(40)
+	await shot("subtitles")
 	main.story.debug_jump("c3_stoneback"); await f(30)
 	await view("dam", 0, 18, 0.0, -0.18, 9.0)
-	await f(60)
+	await f(120)
 	await shot("dam")
 	await skip(); await f(20)
 	await view("dam", 0, 6, 0.0, -0.2, 8.0)

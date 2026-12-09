@@ -11,6 +11,8 @@ const LOCK_RATE := 8.0
 
 var target: Node3D = null
 var lock_target: Node3D = null
+## During a story scene: who the camera frames (Events.scene_focus).
+var focus: Node3D = null
 var yaw := 0.0
 var pitch := -0.35
 
@@ -43,6 +45,7 @@ func _ready() -> void:
 	spring.add_child(camera)
 
 	rotation = Vector3(pitch, yaw, 0.0)
+	Events.scene_focus.connect(func(node: Node3D) -> void: focus = node)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -71,6 +74,8 @@ func _process(delta: float) -> void:
 	pitch = clampf(pitch - look.y, MIN_PITCH, MAX_PITCH)
 	_auto_follow(delta)
 
+	_frame_scene(delta)
+
 	if lock_target != null and is_instance_valid(lock_target):
 		var to_target := lock_target.global_position - global_position
 		if to_target.length_squared() > 0.0001:
@@ -88,6 +93,35 @@ func _process(delta: float) -> void:
 
 	rotation = Vector3(pitch, yaw, 0.0)
 	_update_shake(delta)
+
+
+const SCENE_RATE := 3.0
+const SCENE_LENGTH := 4.6     ## closer than play (6.5) for conversations
+const SCENE_SIDE := 0.42      ## radians off the line of sight: over the shoulder
+
+
+## Story scenes: swing round behind Ethan's shoulder to frame whoever is
+## speaking, pull in a little, and look up at anything big. Released (and the
+## arm eased back) when the scene ends.
+func _frame_scene(delta: float) -> void:
+	var length := 6.5
+	if focus != null and is_instance_valid(focus) and target != null and is_instance_valid(target):
+		var to := focus.global_position - target.global_position
+		to.y = 0.0
+		var dist := to.length()
+		if dist > 0.3:
+			var k := 1.0 - exp(-SCENE_RATE * delta)
+			yaw = lerp_angle(yaw, atan2(-to.x, -to.z) + SCENE_SIDE, k)
+			# Look up at a creature that towers over Ethan (the boss).
+			var tall := 0.0
+			if focus is Enemy:
+				tall = clampf(float((focus as Enemy).model_height) / maxf(dist, 1.0), 0.0, 0.5)
+			pitch = lerpf(pitch, -0.14 + tall * 0.6, k)
+			length = clampf(dist * 0.8 + 2.4, 3.6, SCENE_LENGTH) if not (focus is Enemy) else 6.5
+	elif focus != null and not is_instance_valid(focus):
+		focus = null
+	if spring != null:
+		spring.spring_length = lerpf(spring.spring_length, length, 1.0 - exp(-4.0 * delta))
 
 
 ## On a controller, when the player is running and has left the right stick

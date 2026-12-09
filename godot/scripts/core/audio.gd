@@ -707,6 +707,11 @@ func _on_dialogue_line_shown(line: Dictionary) -> void:
 		_set_music_ducked(true)
 
 
+## True while a voice line is still being spoken (subtitles wait for it).
+func voice_playing() -> bool:
+	return _voice_player != null and _voice_player.playing
+
+
 func _on_dialogue_finished(_source: Node) -> void:
 	_voice_player.stop()
 	_set_music_ducked(false)

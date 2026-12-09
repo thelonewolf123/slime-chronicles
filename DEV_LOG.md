@@ -11,6 +11,43 @@ Newest entries first. Every test listed here was actually run; results are copie
 
 ---
 
+## 2026-12-09: Smart story scenes (nobody talks from across the map)
+
+Before this, every quest intro opened a dialogue box the moment the quest began, wherever Ethan was. Now every intro and outro goes through `Story._stage`, and who is in the scene decides when and how it plays:
+
+- **Someone in the world speaks** (an NPC, or a creature such as the Stoneback):
+  - **Waiting:** the scene waits. The NPC drops their routine, shows a bobbing "!", turns to Ethan and calls him over (barks like "Over here!") once he is within 34 m. The objective reads "Talk to Elsie" and the marker points at her.
+  - **Starting:** the scene starts when he is within 6 m of the NPC (20 m for a creature), or when he talks to the NPC (F). It also has to be a calm moment: no fight within 18 m, no hostile within 10 m (an idle one only holds it for 4 s), and Ethan on the ground.
+  - **Camera:** it eases to an over-the-shoulder shot of whoever is speaking (`Events.scene_focus`), pulls in for conversations and looks up at the boss. Speakers turn to face Ethan on their lines.
+- **Nobody in the world** (narration, the inner voice, distant shouts):
+  - Up to 4 lines play as **subtitles** (`scripts/ui/subtitles.gd`) while play goes on.
+  - Longer scenes, or ones with a choice, wait for a calm moment.
+- **Lines on a backdrop** (the Prologue flood): a cutscene at once.
+- **Overrides** per quest: `intro_scene`/`outro_scene` (`cutscene`, `ambient`, `talk`) and `intro_with`/`outro_with` (an NPC id, or `none`).
+
+### Supporting changes
+- Quest enemies now arrive after the intro has played (bosses with `wake_after_intro` still stand there dormant). Kills and pickups made before the intro still count.
+- A fallen boss's body stays for the scenes that follow.
+- The old "pending outro" path is folded into staging. `outro_pending()` and `marker()` still work.
+- A story line and a skill description that still mentioned tendrils were reworded to match the tendril-free slime.
+
+### Voices
+- All 164 story lines are voiced (`story-src/gen-voices.mjs`, Gemini TTS).
+- New cast in `story-src/cast.mjs`: Ethan, his inner voice, Mira, Ben, Elsie, Old Tom, Clara, Nina, the Stoneback, the rescue worker, the refugees and the Unknown Voice. Ethan's thoughts and the Unknown Voice get a light echo.
+- Subtitles stay up until their spoken line ends (`Audio.voice_playing()`).
+
+### Tests
+- `test_intro` has a new section H:
+  - Elsie does not talk from 128 m away.
+  - She waits with her cue, the objective and the marker, and calls Ethan over from 20 m.
+  - Walking up starts her scene, the camera frames her, and controls return afterwards.
+  - Narration plays as subtitles without locking input.
+  - Ben's scene waits while a thornhound attacks and starts after the fight.
+- `test_story` walks to whoever a scene waits beside. Both endings complete.
+- Full suite: **23 passed, 0 failed**.
+
+---
+
 ## 2026-12-09: God's Heir story draft (Prologue to Stoneback)
 
 Adopted `STORY.md` ("God's Heir") as the game's story, as a first draft that runs up to the first boss. Branch `story/gods-heir` (from `main`), not committed yet. STORY.md now takes precedence over the names in NAMING_BIBLE where they conflict.

@@ -10,7 +10,11 @@ extends Node
 #  F. Stoneback: armour, rear weak point, exposed after its slam, solid pillars,
 #     and it falls (not freed) so the choice can follow.
 #  G. Controller basics still hold (deadzone, trigger fires).
-var G; var main; var fails := 0; var first_lines: Array = []
+#  H. Smart scenes: nobody talks to Ethan from across the map. A scene with
+#     Elsie waits (she shows "!", calls out, the objective says "Talk to
+#     Elsie"), starts when he walks up, and the camera frames her. Narration
+#     plays as subtitles without stopping play. No scene starts mid-fight.
+var G; var E; var main; var fails := 0; var first_lines: Array = []
 func f(n: int) -> void:
 	for i in n: await get_tree().physics_frame
 func tap(a: String) -> void:
@@ -24,6 +28,15 @@ func skip_dialogue() -> void:
 		var btns = main.dialogue.find_children("*", "Button", true, false).filter(func(b): return b.is_visible_in_tree())
 		if btns.size() > 0: btns[-1].emit_signal("pressed"); await f(8); continue
 		await tap("advance"); await f(3); guard += 1
+## Let waiting scenes play out: skip dialogue boxes and wait for subtitles and
+## for scenes that only wait for a calm moment (not for someone to walk to).
+func settle(max_frames := 900) -> void:
+	for i in max_frames:
+		if main.dialogue.is_open():
+			await skip_dialogue(); continue
+		var waiting: bool = main.story.scene_waiting() and main.story.staged_anchor() == null
+		if not waiting and not main.subtitles.is_busy(): return
+		await f(5)
 func put(at: Vector3) -> void:
 	main.player.teleport(Vector3(at.x, main.world.height_at(at.x, at.z) + 0.8, at.z))
 func spawn(kind: String, at: Vector3) -> Enemy:
@@ -36,7 +49,7 @@ func spawn(kind: String, at: Vector3) -> Enemy:
 	return e
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	G = get_tree().root.get_node("Game"); var E = get_tree().root.get_node("Events")
+	G = get_tree().root.get_node("Game"); E = get_tree().root.get_node("Events")
 	G.use_test_save_root("test_intro")
 	main = load("res://scenes/main.tscn").instantiate()
 	get_parent().add_child.call_deferred(main)
@@ -90,7 +103,7 @@ func _ready() -> void:
 		await f(40)
 	check(G.has_organ("voice") and G.has_organ("scurry_legs"), "B organs grown: %s" % [G.state.organs])
 	check(bool(G.state.skills.get("scurry", false)), "B Scurry unlocked")
-	await skip_dialogue(); await f(10)
+	await settle(); await f(10)
 
 	# --- C ---------------------------------------------------------------------
 	check(main.story.current().get("id", "") == "c1_refugees", "C the refugees quest (%s)" % main.story.current().get("id", ""))
@@ -140,12 +153,73 @@ func _ready() -> void:
 	check(ran, "E and ran off with it")
 	raider.queue_free()
 
+	# --- H ---------------------------------------------------------------------
+	await settle()
+	var objective := [""]
+	E.objective_changed.connect(func(q): objective[0] = str(q.get("objective", "")))
+	var far_spot: Vector3 = main.world.place_position("riverbed")
+	put(far_spot); await f(5)
+	main.story.debug_jump("c2_wood")
+	for i in 300: await f(1)   # past the chapter card, if any
+	var elsie = main.story._find_npc("elsie")
+	check(elsie != null and not main.dialogue.is_open(), "H Elsie does not talk to Ethan from %.0f m away" % (main.player.global_position.distance_to(elsie.global_position) if elsie else -1.0))
+	check(main.story.scene_waiting() and main.story.staged_anchor() == elsie, "H her scene waits beside her")
+	check(elsie != null and elsie.has_story_cue(), "H she shows the \"!\" cue")
+	check(objective[0] == "Talk to Elsie", "H the objective says so (%s)" % objective[0])
+	check(elsie != null and main.story.marker().distance_to(elsie.global_position) < 0.5, "H the marker points at her")
+	if elsie != null:
+		put(elsie.global_position + Vector3(0, 0, 20.0))
+		var called := false
+		for i in 240:
+			await f(1)
+			if elsie.bark_text() != "": called = true; break
+		check(called and not main.dialogue.is_open(), "H from 20 m she calls him over (\"%s\")" % elsie.bark_text())
+		put(elsie.global_position + Vector3(0, 0, 4.0))
+		var started := false
+		for i in 60:
+			await f(1)
+			if main.dialogue.is_open(): started = true; break
+		check(started, "H walking up to her starts the scene")
+		check(main.rig.focus == elsie, "H the camera frames her")
+		check(not elsie.has_story_cue(), "H and her \"!\" goes")
+		await skip_dialogue(); await f(10)
+		check(main.rig.focus == null and not main.player.input_locked, "H after the scene the camera and controls come back")
+	# Narration only: subtitles, and Ethan keeps control.
+	main.story.debug_jump("c3_trace"); await f(20)
+	check(main.subtitles.is_busy() and not main.dialogue.is_open() and not main.player.input_locked, "H the inner voice plays as subtitles, play goes on")
+	await settle()
+	# No scene mid-fight: Ben's scene waits while a thornhound is on Ethan.
+	main.story.debug_jump("c2_stone")
+	for i in 30: await f(1)
+	var ben = main.story._find_npc("ben")
+	if ben != null:
+		var hound := spawn("thornhound", ben.global_position + Vector3(6, 0, 0))
+		put(ben.global_position + Vector3(0, 0, 3.0))
+		for i in 90: await f(1)
+		check(not main.dialogue.is_open() and main.story.scene_waiting(), "H Ben's scene waits while a thornhound attacks (%s)" % hound.state)
+		G.state.hp = G.state.hp_max
+		hound.take_hit(99999.0, "physical", hound.global_position)
+		put(ben.global_position + Vector3(0, 0, 3.0))
+		var after := false
+		for i in 180:
+			await f(1)
+			if main.dialogue.is_open(): after = true; break
+		check(after, "H and starts once the fight is over")
+		await skip_dialogue()
+	await settle()
+
 	# --- F ---------------------------------------------------------------------
 	main.story.debug_jump("c3_stoneback"); await f(20)
 	var boss: Enemy = null
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if e.kind == "stoneback": boss = e
-	check(boss != null and boss.dormant, "F Stoneback waits through its intro")
+	check(boss != null and boss.dormant and not main.dialogue.is_open(), "F Stoneback waits, and its intro waits for Ethan to come")
+	if boss != null:
+		put(boss.global_position + boss._forward() * 12.0)
+	for i in 120:
+		if main.dialogue.is_open(): break
+		await f(1)
+	check(main.dialogue.is_open() and main.rig.focus == boss, "F arriving at the dam starts its intro, the camera on the boss")
 	await skip_dialogue(); await f(10)
 	check(boss != null and not boss.dormant, "F and attacks once it ends")
 	if boss != null:

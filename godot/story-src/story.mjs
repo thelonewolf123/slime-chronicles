@@ -37,7 +37,7 @@ export const SPEAKERS = {
 // --- skills -------------------------------------------------------------------
 // action: which button. kind 'lash' is a short-range whip (no projectile).
 export const SKILLS = {
-  tendril_lash: { name: 'Tendril Lash', action: 'attack', kind: 'lash', mana: 0, cooldown: 0.42, damage: 16, range: 4.4, arc: 75, element: 'physical', desc: 'Whip a tendril at whatever is in front of you.' },
+  tendril_lash: { name: 'Tendril Lash', action: 'attack', kind: 'lash', mana: 0, cooldown: 0.42, damage: 16, range: 4.4, arc: 75, element: 'physical', desc: 'Lash out a whip of jelly at whatever is in front of you.' },
   scurry: { name: 'Scurry', action: 'dash', mana: 8, cooldown: 0.9, damage: 0, element: 'physical', desc: 'A scavenger’s sprint. Dart out of the way.' },
   thorn_burst: { name: 'Thorn Burst', action: 'skill', mana: 16, cooldown: 4, damage: 38, element: 'thorn', radius: 5, desc: 'Thorns burst from your hide in a ring.' },
   stone_surge: { name: 'Stone Surge', action: 'burst', mana: 35, cooldown: 10, damage: 85, element: 'earth', radius: 8, desc: 'Stone rises from the ground at your call.' },
@@ -251,7 +251,7 @@ export const CHAPTERS = [
         intro: [
           N('A small scavenger approached. It looked like a rat with too many teeth and a throat that constantly clicked.'),
           N('It attacked.'),
-          T('Tendrils. I have tendrils. Okay. Okay!'),
+          T('I can stretch. I can lash out. Okay. Okay!'),
         ],
         outro: [] },
       { id: 'c1_absorb', title: 'A New Organ', type: 'devour', target: 'scavenger_remains', count: 1,

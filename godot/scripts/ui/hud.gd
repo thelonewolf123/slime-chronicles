@@ -162,6 +162,7 @@ func _ready() -> void:
 	Events.toast.connect(_on_toast)
 	Events.interact_hint.connect(_on_interact_hint)
 	Events.quest_started.connect(_on_quest_started)
+	Events.objective_changed.connect(_on_quest_started)
 	Events.quest_progress.connect(_on_quest_progress)
 	Events.quest_completed.connect(_on_quest_completed)
 	Events.chapter_started.connect(_on_chapter_started)
