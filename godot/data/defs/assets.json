@@ -546,5 +546,72 @@
       "SoilRidge",
       "Stubble"
     ]
+  },
+  "channel_stakes": {
+    "path": "res://assets/models/buildings/channel_stakes.glb",
+    "category": "building",
+    "max_tris": 120,
+    "anims": [],
+    "materials": [
+      "Timber",
+      "Cord",
+      "Soil"
+    ]
+  },
+  "channel_trench": {
+    "path": "res://assets/models/buildings/channel_trench.glb",
+    "category": "building",
+    "max_tris": 240,
+    "anims": [],
+    "materials": [
+      "WetSoil",
+      "Soil"
+    ]
+  },
+  "channel_lined": {
+    "path": "res://assets/models/buildings/channel_lined.glb",
+    "category": "building",
+    "max_tris": 200,
+    "anims": [],
+    "materials": [
+      "Plank",
+      "Timber",
+      "Soil"
+    ]
+  },
+  "channel_water": {
+    "path": "res://assets/models/buildings/channel_water.glb",
+    "category": "building",
+    "max_tris": 80,
+    "anims": [],
+    "materials": [
+      "Water",
+      "Foam"
+    ]
+  },
+  "headgate": {
+    "path": "res://assets/models/buildings/headgate.glb",
+    "category": "building",
+    "max_tris": 400,
+    "anims": [],
+    "materials": [
+      "Stone",
+      "Timber",
+      "Plank",
+      "Iron"
+    ]
+  },
+  "spring_pool": {
+    "path": "res://assets/models/nature/spring_pool.glb",
+    "category": "nature",
+    "max_tris": 600,
+    "anims": [],
+    "materials": [
+      "Water",
+      "WetSoil",
+      "Stone",
+      "Moss",
+      "Reed"
+    ]
   }
 }

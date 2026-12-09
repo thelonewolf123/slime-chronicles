@@ -114,6 +114,8 @@ func _apply_found_settlement(world: SimWorld, cmd: SimCommand) -> void:
 	_spawn_starting_citizens(world, pos)
 	NatureSystem.adopt(world, pos)
 	WeatherSystem.locate_water(world, pos)
+	IrrigationSystem.locate_river(world, pos)
+	KnowledgeSystem.ensure_started(world)
 	# M4: the camp sawpit is a complete building placed through construction, so
 	# its workshop, site record and events all take the normal path.
 	if bool(cmd.args.get("sawpit", true)):
@@ -176,6 +178,7 @@ func _make_record(key: String, at: Vector3, rng: SimRng) -> Dictionary:
 		"health": 100.0,
 		"temperament": temperament,
 		"skills": skills,
+		"knows": {},
 		"trust": 50.0,
 		"loyalty": 50.0,
 		"fear": 0.0,
@@ -663,7 +666,7 @@ func _set_activity(world: SimWorld, record: Dictionary, id: int, activity: Strin
 	world.emit("citizen_activity", {"id": id, "activity": activity})
 
 
-func _note(record: Dictionary, tick: int, kind: String, text: String) -> void:
+static func _note(record: Dictionary, tick: int, kind: String, text: String) -> void:
 	var memory: Array = record.get("memory", [])
 	memory.append({"tick": tick, "kind": kind, "text": text})
 	while memory.size() > 8:

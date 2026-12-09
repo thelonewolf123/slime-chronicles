@@ -97,7 +97,7 @@
 
 **Acceptance:** 🎮 citizens farm through a full season. Dry-season crops visibly wilt without water. Food is cooked, stored and eaten, and spoils without preservation. `test_agriculture`.
 
-## M6: Engineering · L
+## M6: Engineering · L ✅ (2026-12-09)
 **Goal:** knowledge transforms the settlement.
 - `Knowledge`: concept triggers, pitching to a specialist (temperament-aware), requirements, Experiment (prototype blueprint), failure modes → Findings, testing period with a measured metric, the Design granted to the specialist, dissemination (apprenticeship, teaching, recording) and loss.
 - `concept_sawpit` retrofitted. **`concept_irrigation`:** survey, test channel plus headgate, channel network → field moisture. The water source in the test bed is a river flag. In M10 it's tied to the Ossuant outcome.

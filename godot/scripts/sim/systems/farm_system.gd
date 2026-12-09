@@ -240,6 +240,10 @@ func _grow(world: SimWorld, field_id: int, field: Dictionary) -> void:
 				world.emit("pest_spread", {"field": field_id, "tile": target})
 
 
+static func harvest_yield(t: Dictionary) -> int:
+	return maxi(1, roundi(1.0 + 3.0 * clampf(float(t.get("health", 100.0)), 0.0, 100.0) / 100.0))
+
+
 static func moisture_factor(moist: float) -> float:
 	if moist > 90.0:
 		return 0.7
@@ -540,13 +544,15 @@ func _apply(world: SimWorld, kind: String, field: Dictionary, t: Dictionary, ind
 		"harvest":
 			var at := tile_pos(field, index)
 			var crop := str(field.get("crop", "grain"))
-			Items.spawn(world, crop, 4, at)
+			# Healthy plants yield 4 as before; stressed ones less (M6).
+			var grain := harvest_yield(t)
+			Items.spawn(world, crop, grain, at)
 			Items.spawn(world, seed_of(field), 2 if float(t.get("health", 0.0)) > 80.0 else 1, at + Vector3(0.4, 0.0, 0.0))
 			Items.spawn(world, "thatch", 1, at + Vector3(-0.4, 0.0, 0.0))
 			t["state"] = "tilled"
 			t["growth"] = 0.0
 			t["fert"] = snappedf(maxf(0.0, float(t.get("fert", 55.0)) - FERT_DRAIN), 0.01)
-			world.emit("harvested", {"field": field_id, "tile": index, "crop": crop, "by": citizen_id})
+			world.emit("harvested", {"field": field_id, "tile": index, "crop": crop, "by": citizen_id, "count": grain})
 		"pull_pests":
 			t["pest"] = false
 	world.emit("tile_worked", {"field": field_id, "tile": index, "kind": kind, "by": citizen_id})

@@ -72,6 +72,9 @@ func sync() -> void:
 	var seen: Dictionary = {}
 	for key in sites:
 		var site_id := int(key)
+		# Channels (line designs) are drawn by ChannelWorldView.
+		if IrrigationSystem.is_line(sites[key]):
+			continue
 		seen[site_id] = true
 		_sync_site(site_id, sites[key])
 

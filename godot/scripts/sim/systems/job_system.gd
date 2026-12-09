@@ -153,6 +153,8 @@ static func best_job(world: SimWorld, citizen_id: int) -> int:
 		var job: Dictionary = jobs[key]
 		if str(job.get("status", "open")) != "open":
 			continue
+		if not _reserved_ok(job, citizen_id):
+			continue
 		var tool_kind := str(job.get("tool", ""))
 		if tool_kind != "" and not _tool_available(world, citizen_id, tool_kind) \
 				and not _bare_hands_ok(world, job):
@@ -169,6 +171,13 @@ static func best_job(world: SimWorld, citizen_id: int) -> int:
 	return best
 
 
+## A job reserved for one citizen (a lesson's teacher or student) is only
+## claimable by them.
+static func _reserved_ok(job: Dictionary, citizen_id: int) -> bool:
+	var reserved := int(job.get("reserved_for", 0))
+	return reserved == 0 or reserved == citizen_id
+
+
 ## Claim a job for a citizen. Returns false when it is no longer claimable.
 static func claim(world: SimWorld, job_id: int, citizen_id: int) -> bool:
 	var jobs := world.store("jobs")
@@ -177,6 +186,8 @@ static func claim(world: SimWorld, job_id: int, citizen_id: int) -> bool:
 		return false
 	var job: Dictionary = jobs[job_id]
 	if str(job.get("status", "open")) != "open":
+		return false
+	if not _reserved_ok(job, citizen_id):
 		return false
 	var tool_kind := str(job.get("tool", ""))
 	if tool_kind != "" and not _tool_available(world, citizen_id, tool_kind) \
@@ -416,6 +427,9 @@ func _drive(world: SimWorld) -> void:
 	var keys: Array = jobs.keys()
 	keys.sort()
 	for key in keys:
+		# A step can finish another job (a lesson ends both partners' jobs).
+		if not jobs.has(key):
+			continue
 		var job: Dictionary = jobs[key]
 		if str(job.get("status", "open")) != "claimed":
 			continue

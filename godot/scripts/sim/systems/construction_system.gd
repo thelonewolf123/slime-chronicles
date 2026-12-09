@@ -355,21 +355,35 @@ static func complete_stage(world: SimWorld, site_id: int, stage_index: int) -> b
 # --- commands ----------------------------------------------------------------
 
 func _validate_stake_site(world: SimWorld, cmd: SimCommand) -> String:
-	var design_id := str(cmd.args.get("design", ""))
+	var design_id := Defs.design_id(str(cmd.args.get("design", "")))
 	var design := Defs.design(design_id)
 	if design.is_empty():
-		return "unknown design: %s" % design_id
-	if str(design.get("known", "")) != "start":
-		return "design is not known yet: %s" % design_id
-	var pos := Items.vec(cmd.args.get("pos", []))
-	if not SimNav.shared().is_walkable(pos):
+		return "unknown design: %s" % str(cmd.args.get("design", ""))
+	# M6: a design is staked by someone who holds it (or from a record).
+	var unknown := KnowledgeSystem.can_stake(world, design_id)
+	if unknown != "":
+		return unknown
+	var geo := _stake_geometry(design, cmd)
+	var is_line := not (design.get("line", {}) as Dictionary).is_empty()
+	if is_line:
+		if not (cmd.args.has("from") and cmd.args.has("to")):
+			return "a channel is staked from one end to the other"
+		var reason := KnowledgeSystem.validate_line(world, design_id,
+			Items.vec(cmd.args.get("from", [])), Items.vec(cmd.args.get("to", [])))
+		if reason != "":
+			return reason
+	var pos: Vector3 = geo["pos"]
+	var rot: float = geo["rot"]
+	var half: Vector2 = geo["half"]
+	if not is_line and not SimNav.shared().is_walkable(pos):
 		return "site is not walkable"
-	var rot := float(cmd.args.get("rot", 0.0))
-	var half := _footprint(design) * 0.5
 
 	var sites := world.store("sites")
 	for key in sites:
 		var other: Dictionary = sites[key]
+		# Channels join each other end to side, so lines may touch lines.
+		if is_line and IrrigationSystem.is_line(other):
+			continue
 		if _rects_overlap(pos, half, rot, Items.vec(other.get("pos", [])), _site_half(other), float(other.get("rot", 0.0))):
 			return "site overlaps site %d" % int(key)
 
@@ -378,11 +392,27 @@ func _validate_stake_site(world: SimWorld, cmd: SimCommand) -> String:
 		var record: Dictionary = containers[container_id]
 		if _rect_circle_overlap(pos, half, rot, Items.vec(record.get("pos", [])), float(record.get("radius", 0.0))):
 			return "site overlaps stockpile %d" % container_id
-	var bound := _rotated_half(half, rot)
-	var field := FarmSystem.overlaps_field(world, pos, bound)
-	if field != 0:
-		return "site overlaps field %d" % field
+	if not is_line:
+		# (validate_line already keeps channels off fields, end beside them.)
+		var field := FarmSystem.overlaps_field(world, pos, _rotated_half(half, rot))
+		if field != 0:
+			return "site overlaps field %d" % field
 	return ""
+
+
+## Centre, rotation (radians, sim convention: local x = (cos, sin) in x/z) and
+## half extents of a site about to be staked. Line designs span from..to.
+static func _stake_geometry(design: Dictionary, cmd: SimCommand) -> Dictionary:
+	var line: Dictionary = design.get("line", {})
+	if line.is_empty() or not (cmd.args.has("from") and cmd.args.has("to")):
+		return {"pos": Items.vec(cmd.args.get("pos", [])), "rot": float(cmd.args.get("rot", 0.0)),
+			"half": _footprint(design) * 0.5, "length": 0.0}
+	var from := Items.vec(cmd.args.get("from", []))
+	var to := Items.vec(cmd.args.get("to", []))
+	var d := Vector2(to.x - from.x, to.z - from.z)
+	var length := maxf(0.5, d.length())
+	return {"pos": from.lerp(to, 0.5), "rot": atan2(d.y, d.x),
+		"half": Vector2(length * 0.5, float(line.get("width", 1.0)) * 0.5), "length": length}
 
 
 ## Axis-aligned half extents of a rotated footprint (for field overlap tests).
@@ -395,11 +425,12 @@ static func _rotated_half(half: Vector2, rot: float) -> Vector2:
 func _apply_stake_site(world: SimWorld, cmd: SimCommand) -> void:
 	var design_id := Defs.design_id(str(cmd.args.get("design", "")))
 	var design := Defs.design(design_id)
-	var pos := Items.vec(cmd.args.get("pos", []))
-	var rot := float(cmd.args.get("rot", 0.0))
+	var geo := _stake_geometry(design, cmd)
+	var pos: Vector3 = geo["pos"]
+	var rot: float = geo["rot"]
+	var half: Vector2 = geo["half"]
 	var sites := world.store("sites")
 	var site_id: int = world.ids.next()
-	var half := _footprint(design) * 0.5
 	var container := Items.make_container(
 		world, "site", pos, maxf(half.x, half.y), SITE_STACKS, site_id,
 		str(design.get("name", design_id)))
@@ -415,6 +446,11 @@ func _apply_stake_site(world: SimWorld, cmd: SimCommand) -> void:
 		"built_tick": 0,
 		"footprint": [half.x * 2.0, half.y * 2.0],
 	}
+	if float(geo["length"]) > 0.0:
+		var from := Items.vec(cmd.args.get("from", []))
+		var to := Items.vec(cmd.args.get("to", []))
+		sites[site_id]["ends"] = [Items.arr(from), Items.arr(to)]
+	KnowledgeSystem.experiment_staked(world, design_id, site_id)
 	world.emit("site_staked", {"site": site_id, "design": design_id, "pos": Items.arr(pos)})
 
 
@@ -613,7 +649,7 @@ func _keep_building(world: SimWorld, site_id: int, site: Dictionary, stage_def: 
 	if _has_build_job(world, site_id):
 		return
 	var skill := str(stage_def.get("skill", ""))
-	var hours := float(stage_def.get("work_hours", 1.0))
+	var hours := float(stage_def.get("work_hours", 1.0)) * _length_scale(site)
 	var site_pos := Items.vec(site.get("pos", []))
 	var travel := JobSystem._flat_dist(CitizenSystem.settlement_pos(world), site_pos)
 	JobSystem.create_job(world, "build", {
@@ -717,6 +753,18 @@ static func _take(world: SimWorld, container_id: int, def_id: String, count: int
 
 
 # --- geometry ----------------------------------------------------------------
+
+## A line site's work scales with its staked length against the nominal one.
+static func _length_scale(site: Dictionary) -> float:
+	var design := Defs.design(str(site.get("design", "")))
+	if (design.get("line", {}) as Dictionary).is_empty():
+		return 1.0
+	var nominal := _footprint(design).x
+	var fp: Array = site.get("footprint", [])
+	if fp.size() < 2 or nominal <= 0.0:
+		return 1.0
+	return clampf(float(fp[0]) / nominal, 0.25, 4.0)
+
 
 static func _footprint(design: Dictionary) -> Vector2:
 	var fp: Array = design.get("footprint", [1.0, 1.0])

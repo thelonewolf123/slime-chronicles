@@ -91,4 +91,11 @@ export const ASSETS = {
   field_grain_ripe: { path: 'res://assets/models/nature/field_grain_ripe.glb', category: 'nature', max_tris: 700, anims: [], materials: ['Soil', 'SoilRidge', 'Straw', 'Wheat'] },
   field_grain_wilted: { path: 'res://assets/models/nature/field_grain_wilted.glb', category: 'nature', max_tris: 300, anims: [], materials: ['Soil', 'SoilRidge', 'Wilted'] },
   field_dead: { path: 'res://assets/models/nature/field_dead.glb', category: 'nature', max_tris: 300, anims: [], materials: ['Soil', 'SoilRidge', 'Stubble'] },
+  // M6 irrigation (1 m sections tile along +X)
+  channel_stakes: { path: 'res://assets/models/buildings/channel_stakes.glb', category: 'building', max_tris: 120, anims: [], materials: ['Timber', 'Cord', 'Soil'] },
+  channel_trench: { path: 'res://assets/models/buildings/channel_trench.glb', category: 'building', max_tris: 240, anims: [], materials: ['WetSoil', 'Soil'] },
+  channel_lined: { path: 'res://assets/models/buildings/channel_lined.glb', category: 'building', max_tris: 200, anims: [], materials: ['Plank', 'Timber', 'Soil'] },
+  channel_water: { path: 'res://assets/models/buildings/channel_water.glb', category: 'building', max_tris: 80, anims: [], materials: ['Water', 'Foam'] },
+  headgate: { path: 'res://assets/models/buildings/headgate.glb', category: 'building', max_tris: 400, anims: [], materials: ['Stone', 'Timber', 'Plank', 'Iron'] },
+  spring_pool: { path: 'res://assets/models/nature/spring_pool.glb', category: 'nature', max_tris: 600, anims: [], materials: ['Water', 'WetSoil', 'Stone', 'Moss', 'Reed'] },
 }

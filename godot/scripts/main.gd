@@ -136,12 +136,19 @@ func _start(new_game: bool) -> void:
 	fields.name = "Fields"
 	add_child(fields)
 
+	var channels := ChannelWorldView.new()
+	channels.name = "Channels"
+	add_child(channels)
+
 	var weather := WeatherView.new()
 	weather.name = "Weather"
 	add_child(weather)
 
 	hud = HUD.new()
 	add_child(hud)
+	var knowledge := KnowledgePanel.new()
+	knowledge.name = "Knowledge"
+	add_child(knowledge)
 	dialogue = DialogueUI.new()
 	add_child(dialogue)
 

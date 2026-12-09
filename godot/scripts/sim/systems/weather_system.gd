@@ -139,3 +139,21 @@ static func _load_heights() -> void:
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(META_PATH))
 	if typeof(parsed) == TYPE_DICTIONARY:
 		_water_level = float((parsed as Dictionary).get("water", -1.2))
+
+
+## Ground height at a world position (bilinear over the height grid), or NAN
+## when no height data is loaded. Irrigation uses it to judge a channel's fall.
+static func ground_height(pos: Vector3) -> float:
+	_load_heights()
+	var nav := SimNav.shared()
+	if _heights.is_empty() or nav.size <= 0:
+		return NAN
+	var fx := (pos.x + nav.half) / nav.step
+	var fz := (pos.z + nav.half) / nav.step
+	var i := int(floorf(fx))
+	var j := int(floorf(fz))
+	var tx := fx - float(i)
+	var tz := fz - float(j)
+	var a := lerpf(_h(nav.size, i, j), _h(nav.size, i + 1, j), tx)
+	var b := lerpf(_h(nav.size, i, j + 1), _h(nav.size, i + 1, j + 1), tx)
+	return lerpf(a, b, tz)

@@ -219,7 +219,7 @@
         5,
         4
       ],
-      "known": "start",
+      "known": "concept_sawpit",
       "stages": [
         {
           "name": "Pit",
@@ -247,6 +247,90 @@
         "sawpit_s0",
         "sawpit_s0",
         "sawpit"
+      ]
+    },
+    "test_channel": {
+      "name": "Test channel",
+      "footprint": [
+        12,
+        1.4
+      ],
+      "line": {
+        "min": 6,
+        "max": 30,
+        "width": 1.4
+      },
+      "intake": true,
+      "experiment": "concept_irrigation",
+      "known": "concept_irrigation",
+      "stages": [
+        {
+          "name": "Dig",
+          "materials": {},
+          "work_hours": 2,
+          "skill": "digging"
+        },
+        {
+          "name": "Lining",
+          "materials": {
+            "plank": 6
+          },
+          "work_hours": 1,
+          "skill": "carpentry"
+        },
+        {
+          "name": "Headgate",
+          "materials": {
+            "stone": 6,
+            "plank": 4
+          },
+          "work_hours": 1,
+          "skill": "masonry"
+        }
+      ],
+      "provides": {},
+      "decay_per_day": 0,
+      "model_stages": [
+        "channel_stakes",
+        "channel_trench",
+        "channel_lined",
+        "channel_lined"
+      ]
+    },
+    "channel": {
+      "name": "Channel",
+      "footprint": [
+        10,
+        1.2
+      ],
+      "line": {
+        "min": 4,
+        "max": 24,
+        "width": 1.2
+      },
+      "known": "concept_irrigation",
+      "stages": [
+        {
+          "name": "Dig",
+          "materials": {},
+          "work_hours": 1.5,
+          "skill": "digging"
+        },
+        {
+          "name": "Lining",
+          "materials": {
+            "plank": 4
+          },
+          "work_hours": 0.75,
+          "skill": "carpentry"
+        }
+      ],
+      "provides": {},
+      "decay_per_day": 0,
+      "model_stages": [
+        "channel_stakes",
+        "channel_trench",
+        "channel_lined"
       ]
     },
     "lodge": {

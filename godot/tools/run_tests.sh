@@ -187,6 +187,7 @@ run_godot_test test_forestry
 run_godot_test test_timber
 run_godot_test test_construction
 run_godot_test test_agriculture
+run_godot_test test_knowledge_irrigation
 run_godot_test test_nav
 run_godot_test test_save
 

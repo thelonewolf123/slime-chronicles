@@ -479,12 +479,137 @@ func _ready() -> void:
 	check("m5_rain_visible", weather_view != null and weather_view.raining() and (weather_view.get_node("Rain") as GPUParticles3D).emitting, "weather view missing or idle")
 	shot("rain.png")
 	Sim.execute(SimCommand.new("set_weather", {"rain": false}, 0))
+
+	# --- M6 engineering: pitch through the panel, stake a test channel with the
+	# tool, citizens build it and water reaches the field. The drought trigger
+	# and the failed attempts are covered headless (test_knowledge_irrigation);
+	# here the idea starts remembered with those two findings already learned.
+	var m6c := KnowledgeSystem.concept(Sim.world, "concept_irrigation")
+	m6c["state"] = "remembered"
+	m6c["findings"] = ["steeper_fall", "better_joinery"]
+	var kp = main.get_node_or_null("Knowledge")
+	tap_action("knowledge")
+	await f(10)
+	check("m6_panel_opens", kp != null and kp.is_open(), "knowledge panel missing or closed")
+	shot("knowledge.png")
+	var m6_bek := CitizenSystem.by_key(Sim.world, "bek")
+	var m6_pressed := false
+	if kp != null:
+		for row in kp._rows.get_children():
+			if row is HBoxContainer and row.get_child_count() > 1 and row.get_child(0) is Label and (row.get_child(0) as Label).text == KnowledgePanel._name(m6_bek):
+				for b in row.get_children():
+					if b is Button and (b as Button).text == "The puzzle":
+						(b as Button).pressed.emit()
+						m6_pressed = true
+	await f(5)
+	check("m6_pitch_through_panel", m6_pressed and KnowledgeSystem.state_of(Sim.world, "concept_irrigation") == "accepted",
+		"pressed=%s state=%s" % [str(m6_pressed), KnowledgeSystem.state_of(Sim.world, "concept_irrigation")])
+	shot("knowledge_accepted.png")
+	tap_action("knowledge")
+	await f(5)
+	# Survey: an intake upslope of the field with a 1-3% fall (the brook flag).
+	var m6_line := {}
+	var m6_field_pos := Items.vec(Sim.world.store("fields").get(m5_field, {}).get("pos", []))
+	var m6_saved_river: Dictionary = (Sim.world.flags.get("river", {}) as Dictionary).duplicate(true)
+	for m6_dist in [12.0, 15.0, 18.0, 22.0]:
+		for m6_i in 24:
+			var a6 := TAU * float(m6_i) / 24.0
+			var from6 := m6_field_pos + Vector3(cos(a6) * m6_dist, 0.0, sin(a6) * m6_dist)
+			var fld: Dictionary = Sim.world.store("fields")[m5_field]
+			var half6 := FarmSystem.half_extents(fld)
+			var edge := Vector3(clampf(from6.x, m6_field_pos.x - half6.x, m6_field_pos.x + half6.x), 0.0,
+				clampf(from6.z, m6_field_pos.z - half6.y, m6_field_pos.z + half6.y))
+			var to6 := edge + (Vector3(from6.x - edge.x, 0.0, from6.z - edge.z)).normalized() * 1.5
+			var fall6 := KnowledgeSystem.fall_of(from6, to6)
+			if is_nan(fall6) or fall6 < 0.01 or fall6 > 0.03:
+				continue
+			Sim.world.flags["river"] = {"pos": Items.arr(from6), "flow": 1.0}
+			if KnowledgeSystem.validate_line(Sim.world, "test_channel", from6 + (to6 - from6).normalized() * 1.2, to6) == "":
+				m6_line = {"from": from6, "to": to6}
+				break
+		if not m6_line.is_empty():
+			break
+	Sim.world.flags["river"] = m6_saved_river
+	check("m6_survey_found_line", not m6_line.is_empty(), "no 1-3% line near the field")
+	var m6_reason := "no line"
+	if not m6_line.is_empty():
+		Sim.execute(SimCommand.new("set_river", {"pos": Items.arr(m6_line["from"]), "flow": 1.0}, 0))
+		Sim.execute(SimCommand.new("spawn_in_container", {"container": int(Sim.world.flags["settlement"]["stockpile"]), "def": "plank", "count": 40}, 0))
+		Sim.execute(SimCommand.new("spawn_in_container", {"container": int(Sim.world.flags["settlement"]["stockpile"]), "def": "stone", "count": 30}, 0))
+		st.choose("test_channel")
+		for m6_target in [m6_line["from"], m6_line["to"]]:
+			var fwd6: Vector3 = -Game.player.global_transform.basis.z
+			fwd6.y = 0.0
+			fwd6 = fwd6.normalized()
+			var stand6: Vector3 = m6_target - fwd6 * StakeTool.GHOST_DISTANCE
+			stand6.y = Game.height_at(stand6.x, stand6.z) + 1.0
+			if Game.player.has_method("teleport"):
+				Game.player.teleport(stand6)
+			else:
+				Game.player.global_position = stand6
+			await pf(3)
+			m6_reason = st.confirm()
+			if m6_reason != "":
+				break
+		await f(5)
+	var m6_site := int(KnowledgeSystem.concept(Sim.world, "concept_irrigation").get("site", 0))
+	check("m6_test_channel_staked_with_tool", m6_reason == "" and m6_site != 0, "reason=%s" % m6_reason)
+	var m6_flowing := false
+	for _m6 in 100:
+		Sim.step(900)
+		await get_tree().process_frame
+		var sites6 := Sim.world.store("sites")
+		if sites6.has(m6_site) and float((sites6[m6_site] as Dictionary).get("flow", 0.0)) > 0.0:
+			m6_flowing = true
+			break
+	check("m6_channel_built_and_flowing", m6_flowing,
+		"state=%s site=%s" % [KnowledgeSystem.state_of(Sim.world, "concept_irrigation"), str(Sim.world.store("sites").get(m6_site, {}))])
+	var chv6 = main.get_node_or_null("Channels")
+	if chv6 != null:
+		chv6.sync()
+	if fv != null:
+		fv.sync()
+	Sim.world.clock.set_hour(12.0)
+	Sim.execute(SimCommand.new("set_weather", {"rain": false}, 0))
+	if not m6_line.is_empty():
+		var m6_mid: Vector3 = (m6_line["from"] as Vector3).lerp(m6_line["to"], 0.5)
+		var m6_dir: Vector3 = (m6_line["to"] - m6_line["from"]).normalized()
+		var m6_side := Vector3(-m6_dir.z, 0.0, m6_dir.x)
+		var m6_view := m6_mid + m6_side * 7.0 - m6_dir * 3.0
+		m6_view.y = Game.height_at(m6_view.x, m6_view.z) + 1.0
+		if Game.player.has_method("teleport"):
+			Game.player.teleport(m6_view)
+		else:
+			Game.player.global_position = m6_view
+		var look6 := m6_mid - m6_view
+		main.rig.yaw = atan2(-look6.x, -look6.z)
+		main.rig.pitch = -0.5
+	await f(40)
+	var lined6: int = chv6.count("channel_lined") if chv6 != null else 0
+	var water6: int = chv6.count("channel_water") if chv6 != null else 0
+	check("m6_channel_visible", lined6 >= 5 and water6 >= 5 and chv6.count("headgate") == 1 and chv6.count("spring_pool") == 1,
+		"lined=%d water=%d headgate=%d spring=%d" % [lined6, water6, chv6.count("headgate") if chv6 else -1, chv6.count("spring_pool") if chv6 else -1])
+	check("m6_field_irrigated", float(Sim.world.store("fields").get(m5_field, {}).get("irrigated", 0.0)) > 0.0,
+		"irrigated=%s" % str(Sim.world.store("fields").get(m5_field, {}).get("irrigated", 0.0)))
+	shot("channel.png")
+	if fv != null:
+		fv.cycle_lens()
+		fv.sync()
+	await f(10)
+	shot("channel_lens.png")
+	if fv != null:
+		fv.cycle_lens()
+		fv.cycle_lens()
+	var m6_state_saved := KnowledgeSystem.state_of(Sim.world, "concept_irrigation")
 	var saved_fields: int = Sim.world.store("fields").size()
 
 	var stock_before := JSON.stringify(_stock_totals(Sim.world))
 
 	var saved_tick: int = Sim.world.clock.tick
 	var saved_pos: Vector3 = Game.player.global_position
+	# The felled tree may have regrown during the long fast-forwards; what must
+	# persist is its state at save time.
+	var saved_tree_state := str((Sim.world.store("trees").get(m3_tree, {}) as Dictionary).get("state", ""))
 	Game.save()
 	check("slot_written", Saves.has_slot("main"), "no slot at %s" % Saves.slot_path("main"))
 
@@ -513,6 +638,9 @@ func _ready() -> void:
 		JSON.stringify(_stock_totals(Sim.world)) == stock_before,
 		"before=%s after=%s" % [stock_before, JSON.stringify(_stock_totals(Sim.world))]
 	)
+	check("m6_knowledge_persists", KnowledgeSystem.state_of(Sim.world, "concept_irrigation") == m6_state_saved
+		and Sim.world.store("sites").has(m6_site),
+		"saved=%s now=%s" % [m6_state_saved, KnowledgeSystem.state_of(Sim.world, "concept_irrigation")])
 	check("m5_fields_persist", Sim.world.store("fields").size() == saved_fields,
 		"before=%d after=%d" % [saved_fields, Sim.world.store("fields").size()])
 	check(
@@ -527,8 +655,8 @@ func _ready() -> void:
 			continued_state = str((continued_trees[m3_tree] as Dictionary).get("state", ""))
 	check(
 		"m3_stump_persists",
-		continued_state == "stump",
-		"tree=%d state=%s" % [m3_tree, continued_state]
+		continued_state == saved_tree_state and continued_state in ["stump", "sapling"],
+		"tree=%d saved=%s state=%s" % [m3_tree, saved_tree_state, continued_state]
 	)
 	check(
 		"m4_buildings_persist",

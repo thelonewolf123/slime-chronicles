@@ -151,7 +151,7 @@ export const DESIGNS = {
   sawpit: {
     name: 'Sawpit',
     footprint: [5, 4],
-    known: 'start',
+    known: 'concept_sawpit',
     stages: [
       { name: 'Pit', materials: { stone: 4 }, work_hours: 2, skill: 'digging' },
       { name: 'Trestles', materials: { log: 2, plank: 4 }, work_hours: 2, skill: 'carpentry' },
@@ -159,6 +159,37 @@ export const DESIGNS = {
     provides: { workshop: 'sawpit' },
     decay_per_day: 0.5,
     model_stages: ['sawpit_s0', 'sawpit_s0', 'sawpit'],
+  },
+
+  // --- M6 irrigation: line designs, staked by two end points -----------------
+  test_channel: {
+    name: 'Test channel',
+    footprint: [12, 1.4],          // nominal; the staked length replaces footprint[0]
+    line: { min: 6, max: 30, width: 1.4 },
+    intake: true,                  // starts at the brook with a headgate
+    experiment: 'concept_irrigation',
+    known: 'concept_irrigation',
+    stages: [
+      { name: 'Dig', materials: {}, work_hours: 2, skill: 'digging' },
+      { name: 'Lining', materials: { plank: 6 }, work_hours: 1, skill: 'carpentry' },
+      { name: 'Headgate', materials: { stone: 6, plank: 4 }, work_hours: 1, skill: 'masonry' },
+    ],
+    provides: {},
+    decay_per_day: 0,
+    model_stages: ['channel_stakes', 'channel_trench', 'channel_lined', 'channel_lined'],
+  },
+  channel: {
+    name: 'Channel',
+    footprint: [10, 1.2],
+    line: { min: 4, max: 24, width: 1.2 },
+    known: 'concept_irrigation',
+    stages: [
+      { name: 'Dig', materials: {}, work_hours: 1.5, skill: 'digging' },
+      { name: 'Lining', materials: { plank: 4 }, work_hours: 0.75, skill: 'carpentry' },
+    ],
+    provides: {},
+    decay_per_day: 0,
+    model_stages: ['channel_stakes', 'channel_trench', 'channel_lined'],
   },
 
   // --- legacy story buildings (two-stage, converted costs) -------------------

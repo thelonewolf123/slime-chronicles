@@ -14,6 +14,8 @@ var citizens: Dictionary = {}
 var recipes: Dictionary = {}
 var workshops: Dictionary = {}
 var designs: Dictionary = {}
+var concepts: Dictionary = {}
+var findings: Dictionary = {}
 var design_aliases: Dictionary = {}
 var errors: Array[String] = []
 
@@ -41,6 +43,8 @@ func load_all() -> void:
 	workshops = {}
 	designs = {}
 	design_aliases = {}
+	concepts = {}
+	findings = {}
 
 	var manifest: Dictionary = _read("manifest")
 	version = int(manifest.get("defs_version", 0))
@@ -68,6 +72,9 @@ func load_all() -> void:
 			"designs":
 				designs = data.get("designs", {})
 				design_aliases = data.get("aliases", {})
+			"concepts":
+				concepts = data.get("concepts", {})
+				findings = data.get("findings", {})
 	_check()
 	for e in errors:
 		push_error(e)

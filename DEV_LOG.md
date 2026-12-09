@@ -222,3 +222,58 @@ Spec: `docs/specs/m5-agriculture.md` (drought damage and watering numbers were t
 - Day 0 work is slow (purpose starts near full); citizens mostly start working the next morning (M2 behaviour, unchanged).
 - In the story regression, one hearth build timed out once before succeeding on retry (it was waiting on firewood).
 - No frost or winter (the slice climate is frost-free by design).
+
+---
+
+## 2026-12-09: M6 Engineering complete
+
+Spec: `docs/specs/m6-engineering.md`.
+
+### Built
+- **Concepts** (`defs-src/concepts.mjs`, validated in `build.mjs`): sawpit (retrofitted: Sabine holds it from founding), irrigation, and lift-wheel (citizen-invented). A design's `known` names the concept that grants it. Line designs (`line`, `intake`, `experiment`) are new, and design stages may cost labour only.
+- **`KnowledgeSystem`.** State lives in `flags.knowledge` plus a `lessons` store; citizens gain `knows: {design: proficiency}`. The full pipeline:
+  - Trigger: a dry-season wilt.
+  - Pitch: three approaches scored from skill, temperament and trust. A refusal costs trust and blocks that citizen for a day.
+  - Requirements, then the experiment: a staked `test_channel` built by citizens through normal construction.
+  - Deterministic evaluation from gradient (real terrain heights), joinery, skill, fidelity, findings and seeded noise. Failure modes are `too_shallow` / `too_steep` / `gate_leaks` / `poor_layout`, each adding a named finding.
+  - A 3-day test period that measures fed against unfed field moisture.
+  - The design is granted to the specialist.
+  - Lessons (reserved teacher and student jobs that meet at the works) and records (the scribe needs scholarship ≥ 3).
+  - Loss when no holder or record remains; the concept reverts to remembered.
+  - Proposals: Bek proposes the lift-wheel 2 days after mastering channels.
+- **`IrrigationSystem`.**
+  - `flags.river` intake: founding finds an upslope spot; M10 ties it to Ossuant.
+  - Flow propagates through the network (intake with a working headgate, then branches that do not run uphill).
+  - Fed fields get a moisture floor of 50 + 35·strength; capacity is shared beyond flow × 4 fields.
+- Harvest yield is now health-based: healthy tiles still give 4.
+- Jobs can be `reserved_for` one citizen.
+- **Player surface.**
+  - The Knowledge panel (N) has pitch buttons per specialist, requirements, failure text, findings, test progress, holders, teach (cycle teacher and student) and record. It toasts on remembered, failed, worked, granted, taught, recorded, lost and proposed.
+  - Build tool: knowledge-gated entries and two-press line staking. The start snaps to the brook, and a length and fall readout shows (the target range appears after a gradient finding).
+- **`ChannelWorldView`.** 1 m sections are tiled per stage (stakes, trench, lined), with water where a channel flows, a headgate and the spring pool. Grass is cleared along channels (shader limit raised to 64 rects). The lens highlights irrigated tiles.
+- **Assets** (Blender, generated): channel_stakes, channel_trench, channel_lined, channel_water, headgate, spring_pool.
+
+### Tests actually run
+- **`test_knowledge_irrigation`, 52 checks, all passing.**
+  - The idea is remembered on a wilt. The craft pitch is refused (trust down, cooldown); the puzzle pitch is accepted. Harl is rejected as unskilled.
+  - Attempt 1 fails `too_shallow` (level line). Attempt 2 fails `gate_leaks` (good 1.3% fall, Bek's joinery 0.2). Attempt 3 succeeds (quality 1.03).
+  - The test passes with gain 85. Fed field 89.8 against control 4.8.
+  - Branch channel staked. Bek taught Harl. Bek proposed the lift-wheel.
+  - Yield over 9 dry days: fed 32 grain against control 0.
+  - Loss: Bek departs untaught and the channel is lost; Sabine departs and the sawpit is lost and its stake rejected. Nessa's record survives Bek and can be taught from.
+  - Determinism and save continuity.
+- **`test_live` windowed, 37 checks.** The panel opens with N; the pitch goes through the panel button; the test channel is staked with the build tool's two presses; citizens build it and water flows; lined, water, headgate and spring are drawn; the field is irrigated; knowledge persists through Continue. Screenshots: `knowledge.png`, `knowledge_accepted.png`, `channel.png`, `channel_lens.png`.
+- **Full suite 22/22.**
+
+### Bugs found and fixed
+- `JobSystem._drive` crashed when a step finished another job (a lesson ends both partners' jobs). It now skips vanished jobs.
+- World stores re-key every record to int on load, so string-keyed state must live in flags. Caught while designing; knowledge uses `flags.knowledge`.
+- The live test's stump check failed once the fast-forwards grew long enough for the stump to regrow. It now compares against the state at save time.
+
+### Known gaps
+- In the live test the irrigation idea starts as remembered with both findings preset. The drought trigger and the failures are covered headless only.
+- The test bed moves the brook flag to a surveyed spot. There is no in-game survey action yet (GDD: Marrow Sense / Sounding).
+- Passive apprenticeship (learning by working beside a holder) is not built; teaching and records are.
+- Skeptics cannot yet be won over by demonstration. Wren's fidelity is fixed per concept (Dissonance arrives in M7).
+- The lift-wheel is recorded only and cannot be built in the slice.
+- The Knowledge panel is keyboard and mouse only (no pad binding), with unstyled buttons.

@@ -26,6 +26,7 @@ const DRY := Color("#b58a3c")
 const WET := Color("#2f8f9d")
 const POOR := Color("#6e6a63")
 const RICH := Color("#5f9a3a")
+const IRRIGATED := Color("#46c8e8")
 
 static var lens := "off"
 
@@ -169,7 +170,7 @@ func sync() -> void:
 		_ensure_label(int(key), field)
 	for asset in MODELS.values():
 		_batches.set_instances(str(asset), pending.get(asset, []), sigs.get(asset, []))
-	_clear_grass(clear)
+	_clear_grass(clear + ChannelWorldView.clear_rects)
 	_fill(_stakes, stakes, [])
 	_fill(_pests, pests, [])
 	_fill(_overlay, overlay_x, overlay_c)
@@ -178,7 +179,7 @@ func sync() -> void:
 			(_labels[field_id] as Label3D).queue_free()
 			_labels.erase(field_id)
 	_legend.visible = lens != "off"
-	_legend.text = "Lens: moisture  (ochre dry → teal wet)   L to cycle" if lens == "moisture" \
+	_legend.text = "Lens: moisture  (ochre dry → teal wet, bright = irrigated)   L to cycle" if lens == "moisture" \
 		else "Lens: fertility  (grey poor → green rich)   L to cycle"
 
 
@@ -196,6 +197,8 @@ static func lens_color(t: Dictionary) -> Color:
 	var col: Color
 	if lens == "moisture":
 		col = DRY.lerp(WET, clampf(float(t.get("moist", 0.0)) / 100.0, 0.0, 1.0))
+		if bool(t.get("irrigated", false)):
+			col = col.lerp(IRRIGATED, 0.5)
 	else:
 		col = POOR.lerp(RICH, clampf((float(t.get("fert", 0.0)) - 20.0) / 70.0, 0.0, 1.0))
 	col.a = 0.55
@@ -235,7 +238,9 @@ static func summary(field: Dictionary) -> String:
 		if counts.has(s):
 			parts.append("%d %s" % [int(counts[s]), s])
 	var line := "Grain field — " + " · ".join(parts)
-	if thirsty > 0:
+	if float(field.get("irrigated", 0.0)) > 0.0:
+		line += "\nirrigated by channel"
+	elif thirsty > 0:
 		line += "\n%d tiles need water" % thirsty
 	if pests > 0:
 		line += "\nrootworm on %d tiles" % pests

@@ -49,6 +49,11 @@ const hasDesigns = existsSync(resolve(args.src, 'designs.mjs'))
 const { DESIGNS = {}, DESIGN_ALIASES = {} } = hasDesigns
   ? await load('designs.mjs')
   : {}
+// concepts are optional; fixtures predate knowledge (M6).
+const hasConcepts = existsSync(resolve(args.src, 'concepts.mjs'))
+const { CONCEPTS = {}, FINDING_NAMES = {} } = hasConcepts
+  ? await load('concepts.mjs')
+  : {}
 // version describes the output format, so it always comes from this folder.
 const { DEFS_VERSION } = await import(new URL('./version.mjs', import.meta.url).href)
 
@@ -224,14 +229,26 @@ for (const [id, d] of Object.entries(DESIGNS)) {
   need(isStr(d.name), `${w}: name`)
   need(Array.isArray(d.footprint) && d.footprint.length === 2 &&
     d.footprint.every((v) => isNum(v) && v > 0), `${w}: footprint must be [w, d] > 0`)
-  need(isStr(d.known), `${w}: known`)
+  need(isStr(d.known) && (d.known === 'start' || !!CONCEPTS[d.known]),
+    `${w}: known must be "start" or a concept id (${d.known})`)
+  if (d.line !== undefined) {
+    const l = d.line || {}
+    need(isNum(l.min) && isNum(l.max) && isNum(l.width) && l.min > 0 && l.max >= l.min && l.width > 0,
+      `${w}: line must be {min, max, width} with 0 < min <= max`)
+  }
+  if (d.intake !== undefined) need(d.intake === true && d.line !== undefined, `${w}: intake must be true on a line design`)
+  if (d.experiment !== undefined) {
+    need(!!CONCEPTS[d.experiment], `${w}: experiment ${d.experiment} is not a concept`)
+  }
 
   const stages = Array.isArray(d.stages) ? d.stages : []
   need(stages.length > 0, `${w}: stages must not be empty`)
   stages.forEach((s, i) => {
     const sw = `${w} stage ${i}`
     need(s && isStr(s.name), `${sw}: name`)
-    need(isItemCounts(s && s.materials), `${sw}: materials must map known items to whole units`)
+    // A stage may cost labour only (digging a channel): materials {}.
+    const labourOnly = s && s.materials && typeof s.materials === 'object' && !Array.isArray(s.materials) && Object.keys(s.materials).length === 0
+    need(labourOnly || isItemCounts(s && s.materials), `${sw}: materials must map known items to whole units`)
     need(isNum(s && s.work_hours) && s.work_hours > 0, `${sw}: work_hours must be > 0`)
     need(s && !!SKILLS[s.skill], `${sw}: skill ${s && s.skill}`)
   })
@@ -272,6 +289,38 @@ for (const [id, d] of Object.entries(DESIGNS)) {
   }
 }
 
+// --- concepts -----------------------------------------------------------------
+const TRIGGERS = ['start', 'drought_wilt', 'proposal']
+for (const [id, c] of Object.entries(CONCEPTS)) {
+  const w = `concept ${id}`
+  need(ID_RE.test(id), `${w}: bad id`)
+  need(isStr(c.name) && isStr(c.summary) && isStr(c.field), `${w}: name, summary, field`)
+  need(isNum(c.fidelity) && c.fidelity >= 0 && c.fidelity <= 1, `${w}: fidelity must be 0..1`)
+  need(TRIGGERS.includes(c.trigger), `${w}: trigger ${c.trigger}`)
+  need(c.specialist && !!SKILLS[c.specialist.skill] && isNum(c.specialist.min), `${w}: specialist {skill, min}`)
+  need(Array.isArray(c.grants) && c.grants.every((g) => !!DESIGNS[g]), `${w}: grants must list designs`)
+  for (const g of c.grants || []) {
+    need(DESIGNS[g] && DESIGNS[g].known === id, `${w}: granted design ${g} must have known: '${id}'`)
+  }
+  if (c.trigger === 'start') {
+    need(Array.isArray(c.start_holders) && c.start_holders.length > 0 && c.start_holders.every((k) => !!CITIZENS[k]),
+      `${w}: start_holders must list citizens`)
+  }
+  if (c.experiment) {
+    const e = c.experiment
+    need(DESIGNS[e.design] && DESIGNS[e.design].experiment === id, `${w}: experiment design ${e.design} must have experiment: '${id}'`)
+    need(isNum(e.test_days) && e.test_days > 0 && isNum(e.pass_gain), `${w}: experiment test_days, pass_gain`)
+    for (const [mode, f] of Object.entries(e.failure_modes || {})) {
+      need(isStr(f.finding) && isStr(f.text) && !!FINDING_NAMES[f.finding], `${w}: failure ${mode} needs a named finding and text`)
+    }
+    need(c.requirements && isStr(c.requirements.text) && isItemCounts(c.requirements.materials), `${w}: requirements`)
+  }
+  if (c.trigger === 'proposal') {
+    const p = c.proposal || {}
+    need(!!DESIGNS[p.from_design] && isNum(p.min_curiosity) && isNum(p.after_days), `${w}: proposal {from_design, min_curiosity, after_days}`)
+  }
+}
+
 for (const [alias, target] of Object.entries(DESIGN_ALIASES)) {
   need(ID_RE.test(alias), `design alias ${alias}: bad id`)
   need(!DESIGNS[alias], `design alias ${alias}: shadows a design`)
@@ -302,7 +351,8 @@ const nCitizens = Object.keys(CITIZENS).length
 const nRecipes = Object.keys(RECIPES).length
 const nWorkshops = Object.keys(WORKSHOPS).length
 const nDesigns = Object.keys(DESIGNS).length
-const summary = `defs OK v${DEFS_VERSION}: ${nItems} items, ${nSkills} skills, ${nNeeds} needs, ${nAssets} assets, ${nCitizens} citizens, ${nRecipes} recipes, ${nWorkshops} workshops, ${nDesigns} designs`
+const nConcepts = Object.keys(CONCEPTS).length
+const summary = `defs OK v${DEFS_VERSION}: ${nItems} items, ${nSkills} skills, ${nNeeds} needs, ${nAssets} assets, ${nCitizens} citizens, ${nRecipes} recipes, ${nWorkshops} workshops, ${nDesigns} designs, ${nConcepts} concepts`
 
 if (args.check) {
   console.log(summary)
@@ -315,6 +365,7 @@ const write = (name, value) => writeFileSync(new URL(`${name}.json`, outDir), JS
 
 const files = ['items', 'skills', 'needs', 'tuning', 'assets', 'citizens', 'recipes']
 if (hasDesigns) files.push('designs')
+if (hasConcepts) files.push('concepts')
 
 write('items', ITEMS)
 write('skills', { skills: SKILLS, max: SKILL_MAX })
@@ -324,6 +375,7 @@ write('assets', ASSETS)
 write('citizens', { peoples: PEOPLES, citizens: CITIZENS })
 write('recipes', { recipes: RECIPES, workshops: WORKSHOPS })
 if (hasDesigns) write('designs', { designs: DESIGNS, aliases: DESIGN_ALIASES })
+if (hasConcepts) write('concepts', { concepts: CONCEPTS, findings: FINDING_NAMES })
 write('manifest', { defs_version: DEFS_VERSION, files })
 
 console.log(summary)

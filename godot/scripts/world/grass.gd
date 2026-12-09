@@ -27,7 +27,7 @@ uniform float grid_step;
 uniform float grid_size;
 uniform sampler2D height_map : filter_linear, repeat_disable;
 // Axis-aligned ground rectangles with no grass (fields, floors): x0, z0, x1, z1.
-uniform vec4 clear_rects[32];
+uniform vec4 clear_rects[64];
 uniform int clear_count = 0;
 
 uniform vec3 base_color : source_color;
@@ -245,7 +245,7 @@ func _process(_delta: float) -> void:
 
 ## Ground rectangles (Rect2 in x/z) where no grass grows: tilled fields etc.
 ## At most MAX_CLEAR are used; called by views when the sim's areas change.
-const MAX_CLEAR := 32
+const MAX_CLEAR := 64
 
 func set_clear_rects(rects: Array) -> void:
 	if _material == null:

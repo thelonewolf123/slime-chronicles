@@ -39,6 +39,9 @@ var _valid := true
 var _validate_timer := 0.0
 ## Field size while placing a field (metres, 2 m steps; [ ] or wheel resize).
 var field_size := Vector2(8.0, 8.0)
+## Line designs (channels, M6) are staked by two presses: start, then end.
+var line_start: Variant = null
+var _readout: Label3D = null
 
 var _picker_layer: CanvasLayer = null
 var _entries: Array[String] = []
@@ -171,6 +174,9 @@ func _known_entries() -> Array[String]:
 		var id := str(key)
 		var design: Dictionary = Defs.designs[key]
 		if str(design.get("known", "")) != "start":
+			# M6: designs someone here holds (or a record), and experiments.
+			if KnowledgeSystem.can_stake(Sim.world, id) == "":
+				ids.append(id)
 			continue
 		var legacy: Dictionary = design.get("legacy", {})
 		if legacy.is_empty() or id == target:
@@ -291,6 +297,15 @@ func confirm() -> String:
 	if not _placing:
 		return "nothing to place"
 	_update_ghost_transform()
+	if _is_line() and line_start == null:
+		var why := KnowledgeSystem.can_stake(Sim.world, _entry_id)
+		if why != "":
+			Events.toast.emit(why.capitalize())
+			return why
+		line_start = ghost_position
+		_build_ghost()
+		Events.toast.emit("Start staked. Walk to the end and press B again")
+		return ""
 	var reason := Sim.execute(_ghost_command())
 	if reason != "":
 		Events.toast.emit(reason.capitalize())
@@ -323,7 +338,26 @@ func is_placing() -> bool:
 func _finish_placement() -> void:
 	_placing = false
 	_entry_id = ""
+	line_start = null
 	_clear_ghost()
+
+
+func _is_line() -> bool:
+	return _entry_id != "" and not (Defs.design(_entry_id).get("line", {}) as Dictionary).is_empty()
+
+
+## Where a line's start snaps: the brook intake for an intake design, else the
+## nearest flowing channel, when the ghost is close enough.
+func _snap_line_start(at: Vector3) -> Vector3:
+	var design := Defs.design(_entry_id)
+	if bool(design.get("intake", false)):
+		var river: Variant = IrrigationSystem.river_pos(Sim.world)
+		if river != null and Vector2(at.x - river.x, at.z - river.z).length() <= IrrigationSystem.INTAKE_REACH * 1.5:
+			var r: Vector3 = river
+			var toward := Vector3(at.x - r.x, 0.0, at.z - r.z)
+			var p := r + (toward.normalized() * 1.2 if toward.length() > 0.1 else Vector3.ZERO)
+			return Vector3(p.x, Game.height_at(p.x, p.z), p.z)
+	return at
 
 
 func _process(delta: float) -> void:
@@ -357,6 +391,11 @@ func _update_ghost_transform() -> void:
 		reach += maxf(field_size.x, field_size.y) * 0.5   # keep the field ahead of the player
 	var at := player.global_position + forward * reach
 	ghost_position = Vector3(at.x, Game.height_at(at.x, at.z), at.z)
+	if _is_line():
+		if line_start == null:
+			ghost_position = _snap_line_start(ghost_position)
+		_update_line_ghost()
+		return
 	if _ghost_root != null and is_instance_valid(_ghost_root):
 		_ghost_root.global_position = ghost_position
 		_ghost_root.rotation.y = _field_rot_rad() if _entry_id == FIELD_ID else _rot
@@ -383,6 +422,11 @@ func _ghost_command() -> SimCommand:
 			"pos": Items.arr(ghost_position),
 			"radius": STOCKPILE_RADIUS,
 		}, -1)
+	if _is_line():
+		var start: Vector3 = line_start if line_start != null else ghost_position
+		return SimCommand.new("stake_site", {
+			"design": _entry_id, "from": Items.arr(start), "to": Items.arr(ghost_position),
+		}, -1)
 	return SimCommand.new("stake_site", {
 		"design": _entry_id,
 		"pos": Items.arr(ghost_position),
@@ -393,7 +437,10 @@ func _ghost_command() -> SimCommand:
 func _refresh_validity() -> void:
 	var valid := false
 	if Sim.world != null and _placing and _entry_id != "":
-		valid = Sim.validate(_ghost_command()) == ""
+		if _is_line() and line_start == null:
+			valid = KnowledgeSystem.can_stake(Sim.world, _entry_id) == ""
+		else:
+			valid = Sim.validate(_ghost_command()) == ""
 	_set_valid(valid)
 
 
@@ -417,6 +464,22 @@ func _build_ghost() -> void:
 		root.add_child(_ring_ghost())
 	elif _entry_id == FIELD_ID:
 		root.add_child(_box_ghost(field_size.x, 0.12, field_size.y))
+	elif _is_line():
+		var width := float((Defs.design(_entry_id).get("line", {}) as Dictionary).get("width", 1.2))
+		var peg := _box_ghost(0.15, 0.9, 0.15)
+		peg.name = "EndPeg"
+		root.add_child(peg)
+		if line_start != null:
+			var span := _box_ghost(1.0, 0.25, width)
+			span.name = "Span"
+			root.add_child(span)
+		_readout = Label3D.new()
+		_readout.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_readout.font_size = 40
+		_readout.pixel_size = 0.008
+		_readout.outline_size = 10
+		_readout.no_depth_test = true
+		root.add_child(_readout)
 	else:
 		var design := Defs.design(_entry_id)
 		var legacy: Dictionary = design.get("legacy", {})
@@ -577,3 +640,43 @@ func _button_style(active: bool, bright: bool) -> StyleBoxFlat:
 	sb.content_margin_right = 12.0
 	sb.content_margin_bottom = 6.0
 	return sb
+
+
+## Line ghost: a peg at the cursor, and once the start is set a span from it to
+## the cursor, with a length / fall readout (the survey).
+func _update_line_ghost() -> void:
+	if _ghost_root == null or not is_instance_valid(_ghost_root):
+		return
+	_ghost_root.global_position = Vector3.ZERO
+	_ghost_root.rotation = Vector3.ZERO
+	var peg := _ghost_root.get_node_or_null("EndPeg") as Node3D
+	if peg != null:
+		peg.position = ghost_position + Vector3(0.0, 0.45, 0.0)
+	var text := "Start here (at the brook)" if bool(Defs.design(_entry_id).get("intake", false)) else "Start on a flowing channel"
+	var span := _ghost_root.get_node_or_null("Span") as Node3D
+	if line_start != null and span != null:
+		var a: Vector3 = line_start
+		var d := Vector3(ghost_position.x - a.x, 0.0, ghost_position.z - a.z)
+		var length := maxf(0.1, d.length())
+		var mid := a.lerp(ghost_position, 0.5)
+		span.position = Vector3(mid.x, (a.y + ghost_position.y) * 0.5 + 0.12, mid.z)
+		span.rotation = Vector3(0.0, atan2(-d.z, d.x), 0.0)
+		span.scale = Vector3(length, 1.0, 1.0)
+		text = line_readout(_entry_id, a, ghost_position)
+	if _readout != null:
+		_readout.position = ghost_position + Vector3(0.0, 1.4, 0.0)
+		_readout.text = text
+
+
+## "12 m · fall 1.3%" plus the target range once an experiment taught it.
+static func line_readout(design_id: String, a: Vector3, b: Vector3) -> String:
+	var length := Vector2(b.x - a.x, b.z - a.z).length()
+	var fall := KnowledgeSystem.fall_of(a, b)
+	var text := "%.0f m" % length
+	if not is_nan(fall):
+		text += " · fall %.1f%%" % (fall * 100.0)
+	var concept_id := str(Defs.design(design_id).get("known", ""))
+	var findings: Array = (KnowledgeSystem.peek(Sim.world).get("concepts", {}) as Dictionary).get(concept_id, {}).get("findings", [])
+	if "steeper_fall" in findings or "gentler_slope" in findings or design_id == "channel":
+		text += "  (aim 0.5–4%)"
+	return text

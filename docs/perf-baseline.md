@@ -19,3 +19,4 @@ Measured by `godot/tools/test_live.gd` (windowed, real renderer, 600 frames afte
 | 2026-12-09 | reboot/main, M5 | Apple M1 Pro, GL Compatibility (Metal) | 1280×720 | 33.5 | 48.3* | 157 | 2,151 | 14,619 | 281 MB |
 
 \* M5 process time varies a lot between identical runs (32.7–47.7 ms back to back in a probe). Switching the three M5 sim systems or the two M5 views off did not lower it. The sample is taken right after founding, before any field exists. Treat this row as noise until the M10 perf pass measures properly.
+| 2026-12-09 | reboot/main, M6 | Apple M1 Pro, GL Compatibility (Metal) | 1280×720 | 37.0 | 40.6 | 92 | 2,176 | 14,692 | 283 MB |
