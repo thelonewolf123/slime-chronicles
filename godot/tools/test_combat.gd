@@ -1,5 +1,5 @@
 extends Node
-# Real-input combat: lock on and fight a wolf pack with Aqua Bolt, then with the Warden form.
+# Real-input combat: lock on and fight a thornhound pack with Aqua Bolt, then with the Stoneback form.
 var G; var main; var kills := 0; var dmg := 0.0
 func f(n: int) -> void:
 	for i in n: await get_tree().physics_frame
@@ -23,14 +23,14 @@ func _ready() -> void:
 	print("B input_locked after intro: ", main.player.input_locked)
 	main.story.set_process(false); main.story.set_physics_process(false)
 	G.state.mana_max = 400; G.state.hp_max = 400; G.state.hp = 400; G.unlock_skill("water_bolt")
-	for round in ["slime", "warden"]:
-		if round == "warden":
-			G.unlock_form("warden"); await f(5); await tap("form_cycle"); await f(60)
+	for round in ["slime", "stoneback"]:
+		if round == "stoneback":
+			G.unlock_form("stoneback"); await f(5); await tap("form_cycle"); await f(60)
 			print("B form now ", main.player.get_node("Forms").current())
 		var base: Vector3 = main.world.place_position("meadow") + Vector3(60, 0, 40)
 		var wolves := []
 		for i in 3:
-			var e = Enemy.new(); e.configure("wolf"); e.home = Vector3(base.x + i * 2, main.world.height_at(base.x + i * 2, base.z), base.z)
+			var e = Enemy.new(); e.configure("thornhound"); e.home = Vector3(base.x + i * 2, main.world.height_at(base.x + i * 2, base.z), base.z)
 			main.add_child(e); e.global_position = e.home + Vector3(0, 0.5, 0); wolves.append(e)
 		main.player.teleport(base + Vector3(0, main.world.height_at(base.x, base.z + 10) - base.y + 1, 10))
 		kills = 0; dmg = 0.0
@@ -43,7 +43,7 @@ func _ready() -> void:
 			main.rig.yaw = atan2(-to.x, -to.z)
 			main.player.get_node("Body").rotation.y = atan2(-to.x, -to.z)
 			if main.rig.lock_target == null: await tap("lock_on")
-			if round == "warden" and Vector2(to.x, to.z).length() > 3.5:
+			if round == "stoneback" and Vector2(to.x, to.z).length() > 3.5:
 				Input.action_press("move_forward"); await f(3); Input.action_release("move_forward")
 			else:
 				await tap("attack")

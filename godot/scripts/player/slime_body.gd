@@ -178,11 +178,13 @@ func _build_mesh() -> void:
 		core_node.name = "Core"
 		core_node.transform = Transform3D.IDENTITY
 		var core_mat := StandardMaterial3D.new()
-		core_mat.albedo_color = Color("#c6f6ff")
+		# The darker blue heart you can see through the jelly.
+		core_mat.albedo_color = Color(0.40, 0.58, 0.88, 0.85)
+		core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		core_mat.emission_enabled = true
-		core_mat.emission = Color("#7fe8ff")
-		core_mat.emission_energy_multiplier = 1.6
-		core_mat.roughness = 0.2
+		core_mat.emission = Color("#3f74c4")
+		core_mat.emission_energy_multiplier = 0.35
+		core_mat.roughness = 0.35
 		core_node.material_override = core_mat
 		add_child(core_node)
 
@@ -221,6 +223,14 @@ func _build_eyes() -> void:
 		glint.position = Vector3(0.022 * side, 0.032, -0.06)
 		eye.add_child(glint)
 		_eyes.append(eye)
+
+
+## Body colours: the translucent skin, the deep core and its glow.
+func set_palette(body: Color, deep: Color, emission: Color) -> void:
+	if _material != null:
+		_material.set_shader_parameter("body_color", body)
+		_material.set_shader_parameter("deep_color", Vector3(deep.r, deep.g, deep.b))
+		_material.set_shader_parameter("emission_color", emission)
 
 
 ## Damage glow: colour and strength of the body's emission.

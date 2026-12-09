@@ -72,7 +72,7 @@
       ]
     },
     "longhouse": {
-      "name": "Longhouse",
+      "name": "Great Hall",
       "footprint": [
         9,
         6
@@ -134,7 +134,7 @@
       ]
     },
     "storage_shed": {
-      "name": "Storage Shed",
+      "name": "Storehouse",
       "footprint": [
         5,
         4

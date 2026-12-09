@@ -51,7 +51,7 @@ var _biome_colors := PackedColorArray([
 	Color("#4f6e35"),  # 3 forest
 	Color("#8a8580"),  # 4 rock
 	Color("#eef2f5"),  # 5 snow
-	Color("#7a5a3c"),  # 6 soil: cleared, bare earth under villages and buildings
+	Color("#8c7254"),  # 6 soil: dry, bare earth (the valley, under buildings)
 	Color("#93765a"),  # 7 path: packed, trodden earth
 ])
 const BIOME_SOIL := 6

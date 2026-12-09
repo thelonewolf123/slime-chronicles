@@ -58,6 +58,7 @@ func reset() -> void:
 		"quest_index": 0,                # index into Data.quests (flattened chapters)
 		"quest_progress": 0,
 		"forms": ["slime"],              # unlocked forms
+		"organs": [],                    # organ ids grown from absorbed remains
 		"form": "slime",
 		"resources": {"wood": 0, "stone": 0, "food": 0, "essence": 0},
 		"built": [],                     # building ids
@@ -260,13 +261,69 @@ func add_resources(res: Dictionary, at: Variant = null) -> void:
 		var amount := int(res[k])
 		if amount <= 0:
 			continue
-		var def_id := str(LEGACY_ITEMS.get(str(k), ""))
+		var def_id := _item_def(str(k))
 		if def_id == "":
 			continue
 		var offset := Vector3(cos(float(i) * 2.1), 0.0, sin(float(i) * 2.1)) * 1.2
 		_cmd("spawn_item", {"def": def_id, "count": amount, "pos": Items.arr(pos + offset)})
 		i += 1
 	Events.resources_changed.emit()
+
+
+## A legacy resource key (wood, stone, food, essence) or an item id.
+func _item_def(key: String) -> String:
+	if LEGACY_ITEMS.has(key):
+		return str(LEGACY_ITEMS[key])
+	return key if not Defs.item(key).is_empty() else ""
+
+
+## Put items (item id -> count) straight into the camp stores, or at the
+## player's feet when there is no camp yet.
+func grant_items(items: Dictionary) -> void:
+	if Sim.world == null:
+		return
+	var stockpile := int(Sim.world.flags.get("settlement", {}).get("stockpile", 0))
+	for k in items:
+		var def_id := _item_def(str(k))
+		var count := int(items[k])
+		if def_id == "" or count <= 0:
+			continue
+		if stockpile != 0:
+			var room := Items.room_for(Sim.world, stockpile, def_id)
+			var stored := mini(count, room)
+			if stored > 0:
+				_cmd("spawn_in_container", {"container": stockpile, "def": def_id, "count": stored})
+			count -= stored
+		if count > 0:
+			var at := kingdom_centre() if stockpile != 0 else (player.global_position if player else Vector3.ZERO)
+			_cmd("spawn_item", {"def": def_id, "count": count, "pos": Items.arr(at)})
+	Events.resources_changed.emit()
+
+
+func has_organ(id: String) -> bool:
+	return Array(state.get("organs", [])).has(id)
+
+
+## Grow an organ: remember it, then unlock whatever skill or form it carries.
+## Returns false when Ethan already has it.
+func grant_organ(id: String) -> bool:
+	if id == "" or has_organ(id):
+		return false
+	if not state.has("organs"):
+		state["organs"] = []
+	(state.organs as Array).append(id)
+	var info: Dictionary = Data.organ(id)
+	Events.organ_gained.emit(id)
+	Events.toast.emit("New organ: " + str(info.get("name", id)))
+	var skill_id := str(info.get("skill", ""))
+	if skill_id != "":
+		unlock_skill(skill_id)
+		Events.toast.emit("New skill: " + str(Data.skill(skill_id).get("name", skill_id)))
+	var form_id := str(info.get("form", ""))
+	if form_id != "":
+		unlock_form(form_id)
+		Events.toast.emit("New form: " + str(Data.form(form_id).get("name", form_id)))
+	return true
 
 
 func can_afford(cost: Dictionary) -> bool:

@@ -53,7 +53,7 @@ func _ready() -> void:
 		await f(1)
 	while main.dialogue.is_open(): await tap("advance"); await f(4)
 	main.story.set_process(false); main.story.set_physics_process(false)
-	G.state.mana_max = 400; G.state.hp_max = 4000; G.state.hp = 4000; G.unlock_skill("water_bolt")
+	G.state.mana_max = 400; G.state.hp_max = 4000; G.state.hp = 4000; G.unlock_skill("water_bolt"); G.state.skills.erase("tendril_lash")  # the legacy ranged attack only fires without the lash
 
 	# --- A: straight, level flight -------------------------------------------
 	var base: Vector3 = await clear_spot(main.world.place_position("meadow"))
@@ -84,7 +84,7 @@ func _ready() -> void:
 	# --- B: wolves shot from 30 m die ------------------------------------------
 	var wolves := []
 	for i in 3:
-		var e = Enemy.new(); e.configure("wolf")
+		var e = Enemy.new(); e.configure("thornhound")
 		var hx := base.x + i * 3.0; var hz := base.z - 30.0
 		e.home = Vector3(hx, main.world.height_at(hx, hz), hz)
 		main.add_child(e); e.global_position = e.home + Vector3(0, 0.5, 0); wolves.append(e)
@@ -108,7 +108,7 @@ func _ready() -> void:
 	check(kills == 3, "B all three wolves killed from range (kills=%d)" % kills)
 
 	# --- C: a wounded wolf that breaks off must not heal while you are near ----
-	var w = Enemy.new(); w.configure("wolf")
+	var w = Enemy.new(); w.configure("thornhound")
 	var wx := base.x + 4.0; var wz := base.z - 30.0
 	w.home = Vector3(wx, main.world.height_at(wx, wz), wz)
 	main.add_child(w)

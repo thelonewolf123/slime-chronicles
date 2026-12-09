@@ -69,6 +69,7 @@ var _compass: Control
 # Boss bar.
 var _boss_panel: PanelContainer
 var _boss_name: Label
+var _boss_status: Label
 var _boss_fill: ProgressBar
 var _boss_trail: ProgressBar
 var _boss_enemy: Node = null
@@ -211,7 +212,7 @@ func _build_stats() -> void:
 
 	var mana := _make_bar(MANA_COLOR, false)
 	_mana_fill = mana["fill"] as ProgressBar
-	_mana_label = _make_label("MP 60 / 60")
+	_mana_label = _make_label("Lifeblood 60 / 60")
 	_stats.add_child(_mana_label)
 	_stats.add_child(mana["holder"] as Control)
 
@@ -405,7 +406,7 @@ func _tick_vitals(delta: float) -> void:
 
 	_mana_fill.max_value = mana_max
 	_mana_fill.value = mana
-	_mana_label.text = "MP %d / %d" % [roundi(mana), roundi(mana_max)]
+	_mana_label.text = "Lifeblood %d / %d" % [roundi(mana), roundi(mana_max)]
 
 
 func _tick_prompt() -> void:
@@ -913,12 +914,17 @@ func _build_boss_bar() -> void:
 	_boss_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_boss_name)
 
+	_boss_status = _make_label_sized("", 13, Color("#ffb38a"))
+	_boss_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_boss_status.visible = false
+
 	var bar := _make_bar(BOSS_RED, true)
 	_boss_fill = bar.get("fill") as ProgressBar
 	_boss_trail = bar.get("trail") as ProgressBar
 	var holder := bar.get("holder") as Control
 	holder.custom_minimum_size = Vector2(BOSS_WIDTH - 28.0, BOSS_BAR_HEIGHT)
 	box.add_child(holder)
+	box.add_child(_boss_status)
 	_boss_panel.visible = false
 
 
@@ -972,6 +978,12 @@ func _tick_boss(delta: float) -> void:
 		_boss_trail_value = maxf(hp, _boss_trail_value - _boss_trail_speed * delta)
 	else:
 		_boss_trail_value = hp
+
+	if _boss_status != null:
+		var status := str(_boss_enemy.call("boss_status")) if _boss_enemy.has_method("boss_status") else ""
+		_boss_status.text = status
+		_boss_status.visible = status != ""
+		_boss_status.add_theme_color_override("font_color", Color("#ffd27a") if status.begins_with("ROOTS") else Color("#c9b8a8"))
 
 	if _boss_fill != null:
 		_boss_fill.max_value = hp_max
@@ -1161,13 +1173,26 @@ func _rebuild_skill_bar() -> void:
 			_add_skill_slot("skill", skill_name, "skill", skill_cd)
 	else:
 		var skills: Dictionary = Game.state.get("skills", {})
-		for skill_id: String in SLIME_SKILLS:
+		for skill_id: String in _slot_order():
 			if not bool(skills.get(skill_id, false)):
 				continue
 			var skill: Dictionary = Data.skill(skill_id)
 			var action := str(skill.get("action", "attack"))
 			var skill_name := str(skill.get("name", skill_id.capitalize()))
 			_add_skill_slot(action, skill_name, skill_id, float(skill.get("cooldown", 0.0)))
+
+
+## Base-body skills in button order (attack, skill, burst, dash), one per button.
+func _slot_order() -> Array[String]:
+	var out: Array[String] = []
+	var skills: Dictionary = Game.state.get("skills", {})
+	var all: Dictionary = Data.raw.get("skills", {})
+	for action in ["attack", "skill", "burst", "dash"]:
+		for id in all:
+			if str((all[id] as Dictionary).get("action", "")) == action and bool(skills.get(id, false)):
+				out.append(str(id))
+				break
+	return out
 
 
 func _add_skill_slot(action: String, skill_name: String, cooldown_id: String, max_cooldown: float) -> void:

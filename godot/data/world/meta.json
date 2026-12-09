@@ -9,24 +9,82 @@
   "grass",
   "forest",
   "rock",
-  "snow"
+  "snow",
+  "soil",
+  "path"
  ],
  "places": {
   "spawn": {
-   "name": "Mossy Hollow",
+   "name": "The Camp",
    "at": [
     0,
     0
    ],
    "y": 3
   },
+  "sinkhole": {
+   "name": "The Sinkhole",
+   "at": [
+    50,
+    20
+   ],
+   "y": 4.11
+  },
+  "sinkholeMouth": {
+   "name": "Sinkhole Mouth",
+   "at": [
+    60,
+    23
+   ],
+   "y": 3.09
+  },
+  "riverbed": {
+   "name": "The Dry Riverbed",
+   "at": [
+    70,
+    62
+   ],
+   "y": 2.14
+  },
+  "crossing": {
+   "name": "Refugee Crossing",
+   "at": [
+    62,
+    128
+   ],
+   "y": 1.32
+  },
+  "terraces": {
+   "name": "The Old Terraces",
+   "at": [
+    -26,
+    -22
+   ],
+   "y": 3.48
+  },
+  "waterTrace": {
+   "name": "Damp Stones",
+   "at": [
+    49,
+    -104
+   ],
+   "y": 6.25
+  },
+  "dam": {
+   "name": "Stoneback's Dam",
+   "at": [
+    55,
+    -168
+   ],
+   "y": 9.05
+  },
   "pond": {
-   "name": "Glimmer Pond",
+   "name": "Stagnant Pool",
    "at": [
     38,
     -34
    ],
-   "y": -3
+   "y": 1.27
   },
   "meadow": {
    "name": "Boar Meadow",
@@ -58,7 +116,7 @@
     40,
     -230
    ],
-   "y": 9.79
+   "y": 24.89
   },
   "shrine": {
    "name": "Skyreach Shrine",

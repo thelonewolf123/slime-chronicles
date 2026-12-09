@@ -11,6 +11,43 @@ Newest entries first. Every test listed here was actually run; results are copie
 
 ---
 
+## 2026-12-09: God's Heir story draft (Prologue to Stoneback)
+
+Adopted `STORY.md` ("God's Heir") as the game's story, as a first draft that runs up to the first boss. Branch `story/gods-heir` (from `main`), not committed yet. STORY.md now takes precedence over the names in NAMING_BIBLE where they conflict.
+
+### What changed
+- **Story** (`godot/story-src/story.mjs`, rewritten; build: 4 chapters, 21 quests, 164 lines, 6 NPCs, 4 enemies):
+  - Prologue: the flood, then Ethan wakes in the sinkhole.
+  - Chapter 1: scavenger, first absorb, refugees and thornhounds.
+  - Chapter 2: the camp, the hearth, the Great Hall, the night raid, the storehouse.
+  - Chapter 3: Elsie's fields, the water trace, the dam, then the **Stoneback** fight and an Absorb/Spare choice. Ends on "to be continued".
+- **Ethan's body**: a semi-transparent sky-blue slime with a darker blue heart showing through. The tendrils were tried, then removed at the user's request; Tendril Lash now flicks out a blue jelly whip.
+  - **Tendril Lash** is the starting attack: a cone that hits up to 3 enemies.
+  - Absorbing remains grows **organs** (`Game.grant_organ`, `state.organs`, a Journal section). Each organ unlocks a skill or form: Scurry dash, Thorn Burst, Stone Surge and the Stoneback form.
+- **New enemy types**:
+  - `thief`: raiders go for the camp stores, steal food and run home.
+  - `stoneback.gd`: the boss, armoured at the front, weak at the rear roots, exposed for 2.8 s after a slam. Its Rising Earth and Stone Cage pillars are solid.
+- **World** (`src/world/valley.js`): a dry riverbed from the reservoir and dam gorge down past the sinkhole crater, with a dry-earth band, dead-tree scatter and new places. Set pieces (`setpieces.gd`): the God's rib arches, vertebrae, the dam with its reservoir, and a pulsing lifeblood glow in the sinkhole.
+- **Presentation**: full-screen rain/flood and black backdrops behind the dialogue for the Prologue, "(thought)" lines in italics, the "Lifeblood" bar, and a boss status line.
+- **Fix**: enemies now drop their remains *before* `enemy_killed` fires, so a quest that ends on the kill no longer spawns a second, fallback copy of the remains.
+
+### Stoneback model
+- A stone golem modelled in Sculta from a reference image and rigged in Blender: 108 rigid boulder parts, about 5.3k tris. Used for both the boss and the player form.
+- Its glowing back roots (material `RootGlow`) replace the runtime capsules, and `stoneback.gd` pulses them.
+- Enemies now play `Raise`, when the model has it, during the slam windup.
+- `lowpoly.import_sculta` now gives each part its own mesh copy. Sculta shares one mesh between mirrored parts, and Blender cannot apply a transform to shared mesh data.
+
+### Tests
+- `tools/test_story.gd -- spare` and `-- absorb`: both play through to `game_complete`.
+- `tools/test_intro.gd` was rewritten for the new opening and boss: **0 fails**.
+- `test_combat` and `test_aquabolt` now use `thornhound` and the `stoneback` form.
+- `tools/shot_story.gd` is a new windowed screenshot tour. It needs `--always-on-top` on macOS, or a covered window stops redrawing.
+
+### Not done yet
+- No voice lines were generated (the TTS is paid).
+
+---
+
 ## 2026-12-09: M0 started: audit verified, checkpoint, creative identity
 
 ### Audit re-verification

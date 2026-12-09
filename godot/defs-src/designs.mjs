@@ -101,7 +101,7 @@ export const DESIGNS = {
     model_stages: ['lean_to_s0', 'lean_to_s0', 'lean_to'],
   },
   longhouse: {
-    name: 'Longhouse',
+    name: 'Great Hall',
     footprint: [9, 6],
     known: 'start',
     stages: [
@@ -124,7 +124,7 @@ export const DESIGNS = {
     ],
   },
   storage_shed: {
-    name: 'Storage Shed',
+    name: 'Storehouse',
     footprint: [5, 4],
     known: 'start',
     stages: [

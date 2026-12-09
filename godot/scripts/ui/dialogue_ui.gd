@@ -33,6 +33,43 @@ var _body: RichTextLabel
 var _hint: Label
 var _choice_box: VBoxContainer
 var _tween: Tween
+## Full-screen scene behind the box for lines with a `bg` ("flood", "black").
+var _backdrop: ColorRect
+var _backdrop_mat: ShaderMaterial
+var _backdrop_tween: Tween
+var _backdrop_kind := ""
+
+const BACKDROP_SHADER := """
+shader_type canvas_item;
+uniform float rain = 0.0;     // 1 = the flood: rain, water, lightning
+uniform float flash = 0.0;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void fragment() {
+	vec2 uv = UV;
+	vec3 col = vec3(0.0);
+	if (rain > 0.5) {
+		// Storm sky over dark, rising water.
+		col = mix(vec3(0.05, 0.07, 0.1), vec3(0.11, 0.14, 0.18), 1.0 - uv.y);
+		float surface = 0.64 + sin(uv.x * 9.0 + TIME * 1.1) * 0.006 + sin(uv.x * 23.0 - TIME * 1.7) * 0.003;
+		float water = smoothstep(surface - 0.01, surface + 0.01, uv.y);
+		vec3 deep = mix(vec3(0.06, 0.09, 0.11), vec3(0.02, 0.04, 0.05), (uv.y - surface) * 2.5);
+		col = mix(col, deep, water);
+		col += vec3(0.12, 0.14, 0.16) * (1.0 - smoothstep(0.0, 0.012, abs(uv.y - surface))) * 0.6;
+		// Slanted rain streaks in two layers.
+		for (int layer = 0; layer < 2; layer++) {
+			float scale = layer == 0 ? 70.0 : 120.0;
+			vec2 r = vec2(uv.x * scale + uv.y * scale * 0.18, uv.y * 3.0 - TIME * (layer == 0 ? 2.4 : 3.4));
+			vec2 cell = floor(r);
+			float h = hash(cell + float(layer) * 17.0);
+			float streak = step(0.86, h) * smoothstep(0.0, 0.25, fract(r.y + h)) * (1.0 - smoothstep(0.25, 0.6, fract(r.y + h)));
+			streak *= smoothstep(0.45, 0.5, fract(r.x)) * (1.0 - smoothstep(0.5, 0.55, fract(r.x)));
+			col += vec3(0.32, 0.38, 0.45) * streak * (layer == 0 ? 0.55 : 0.3);
+		}
+		col += vec3(0.55, 0.6, 0.75) * flash;
+	}
+	COLOR = vec4(col, 1.0);
+}
+"""
 
 
 func _ready() -> void:
@@ -59,6 +96,20 @@ func _build() -> void:
 	_root.anchor_bottom = 1.0
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
+
+	_backdrop = ColorRect.new()
+	_backdrop.name = "Backdrop"
+	_backdrop.anchor_right = 1.0
+	_backdrop.anchor_bottom = 1.0
+	_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_backdrop_mat = ShaderMaterial.new()
+	var shader := Shader.new()
+	shader.code = BACKDROP_SHADER
+	_backdrop_mat.shader = shader
+	_backdrop.material = _backdrop_mat
+	_backdrop.modulate = Color(1.0, 1.0, 1.0, 0.0)
+	_backdrop.visible = false
+	_root.add_child(_backdrop)
 
 	_slide = Control.new()
 	_slide.name = "Slide"
@@ -180,10 +231,13 @@ func _show_line(index: int) -> void:
 	var line := _line_at(index)
 	var speaker_text := str(line.get("speaker", ""))
 	var color_text := str(line.get("color", "#ffd58a"))
+	var thought := speaker_text.ends_with("(thought)")
 	_speaker.text = speaker_text
 	_speaker.add_theme_color_override("font_color", Color.from_string(color_text, SPEAKER_COLOR))
+	_set_backdrop(str(line.get("bg", "")))
 
-	_body.text = _format(str(line.get("text", "")))
+	var body_text := _format(str(line.get("text", "")))
+	_body.text = "[i]" + body_text + "[/i]" if thought else body_text
 	Events.dialogue_line_shown.emit(line)
 	_body.visible_characters = 0
 	_length = _body.get_parsed_text().length()
@@ -293,6 +347,12 @@ func _advance() -> void:
 
 
 func _process(delta: float) -> void:
+	if _backdrop_kind == "flood":
+		# Lightning: rare, brief double flashes.
+		var t := Time.get_ticks_msec() / 1000.0
+		var f := fposmod(t, 6.3)
+		var lit := (f < 0.08) or (f > 0.2 and f < 0.26)
+		_backdrop_mat.set_shader_parameter("flash", 0.35 if lit else 0.0)
 	if not _open:
 		return
 
@@ -358,6 +418,7 @@ func _close() -> void:
 	if Game.player is Player:
 		(Game.player as Player).input_locked = false
 
+	_set_backdrop("")
 	_animate_out()
 	Events.dialogue_finished.emit(source)
 
@@ -383,6 +444,28 @@ func _animate_out() -> void:
 	_tween.tween_property(_slide, "position:y", 20.0, FADE_TIME) \
 		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 	_tween.chain().tween_callback(_hide_slide)
+
+
+## Fade the full-screen backdrop in (a kind) or out ("").
+func _set_backdrop(kind: String) -> void:
+	if kind == _backdrop_kind:
+		return
+	_backdrop_kind = kind
+	if _backdrop_tween != null and _backdrop_tween.is_valid():
+		_backdrop_tween.kill()
+	_backdrop_tween = create_tween()
+	if kind == "":
+		_backdrop_tween.tween_property(_backdrop, "modulate:a", 0.0, 0.9)
+		_backdrop_tween.tween_callback(func() -> void: _backdrop.visible = false)
+		return
+	_backdrop_mat.set_shader_parameter("rain", 1.0 if kind == "flood" else 0.0)
+	_backdrop.visible = true
+	_backdrop_tween.tween_property(_backdrop, "modulate:a", 1.0, 0.6)
+
+
+## The backdrop kind showing now ("" when none), for tests.
+func backdrop() -> String:
+	return _backdrop_kind if _backdrop != null and _backdrop.visible else ""
 
 
 func _hide_slide() -> void:

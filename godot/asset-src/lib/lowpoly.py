@@ -230,6 +230,10 @@ def import_sculta(path, rigid=None, auto=("Skin",), exclude=None):
         if o.type != "MESH":
             continue
         _select_only(o)
+        if o.data.users > 1:
+            # Sculta instances mirrored copies of one mesh; give each part its
+            # own data so its transform can be applied.
+            o.data = o.data.copy()
         mw = o.matrix_world.copy()
         o.parent = None
         o.matrix_world = mw

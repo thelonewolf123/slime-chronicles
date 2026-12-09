@@ -10,6 +10,7 @@ export const WATER_LEVEL = -1.2
 
 // Places (landmarks) live in world/places.js; re-exported for older imports.
 import { PLACES, LANDMARKS } from './world/places.js'
+import { shapeValley, valleyBiome } from './world/valley.js'
 export { PLACES, LANDMARKS }
 
 function mulberry32(seed) {
@@ -91,6 +92,8 @@ const SHAPERS = Object.values(PLACES)
 export function getHeight(x, z) {
   let h = baseHeight(x, z)
   for (const s of SHAPERS) if (s.flatten) h = flatten(h, x, z, s.at, s.flatten.r, s.flatten.h)
+  // God's Heir: the dry riverbed, the gorge at the dam and the sinkhole.
+  h = shapeValley(h, x, z, ridged(x * 0.03, z * 0.03))
   // Basins are dug after all levelling so their banks stay dry.
   for (const s of SHAPERS) if (s.carve) h -= (1 - smoothstep(0, s.carve.r, dist(x, z, s.at))) * s.carve.depth
   return h
@@ -103,11 +106,13 @@ const inForestPlace = (x, z) => FOREST_PLACES.some((p) => dist(x, z, p.at) < p.f
 export function getBiome(x, z, h = getHeight(x, z)) {
   if (h < WATER_LEVEL + 0.2) return 'water'
   if (h < WATER_LEVEL + 1.2) return 'sand'
+  const valley = valleyBiome(x, z, h)
   if (h > 115) return 'snow'
   // slope estimate
   const e = 1.5
   const slope = Math.hypot(getHeight(x + e, z) - getHeight(x - e, z), getHeight(x, z + e) - getHeight(x, z - e)) / (2 * e)
   if (slope > 0.9 || h > 70) return 'rock'
+  if (valley) return valley
   const forestNoise = noise(x * 0.008 + 100, z * 0.008 - 50)
   if (forestNoise > 0.25 || inForestPlace(x, z)) return 'forest'
   return 'grass'

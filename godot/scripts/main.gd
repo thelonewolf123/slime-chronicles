@@ -37,6 +37,9 @@ func _ready() -> void:
 	var villages := VillageView.new()
 	villages.name = "Villages"
 	world.add_child(villages)
+	var setpieces := SetPieces.new()
+	setpieces.name = "SetPieces"
+	world.add_child(setpieces)
 	var settings: Dictionary = Game.state.get("settings", {})
 	grass.setup(world, Grass.count_for(float(settings.get("draw_distance", 700.0))))
 	nav = Nav.new()
@@ -61,17 +64,29 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if not _title_orbit:
 		return
-	# Slow orbit over Hollowhaven's hollow behind the title screen.
+	# Slow orbit over the ribs of the sinkhole behind the title screen.
 	_orbit_t += delta * 0.05
-	var c := world.place_position("spawn")
-	rig.global_position = c + Vector3(cos(_orbit_t) * 30.0, 10.0, sin(_orbit_t) * 30.0)
+	var c := world.place_position("sinkhole")
+	rig.global_position = c + Vector3(cos(_orbit_t) * 30.0, 14.0, sin(_orbit_t) * 30.0)
 	rig.yaw = -_orbit_t + PI * 0.5
 	rig.pitch = -0.28
+
+
+## Where a new game wakes up (story.json "start"): the bottom of the sinkhole.
+func _start_position() -> Vector3:
+	var start: Dictionary = Data.raw.get("start", {})
+	var at := world.place_position(str(start.get("place", "spawn")))
+	var off: Array = start.get("offset", [0, 0])
+	var x := at.x + float(off[0])
+	var z := at.z + float(off[1])
+	return Vector3(x, world.height_at(x, z) + 1.0, z)
 
 
 func _start(new_game: bool) -> void:
 	if new_game or not Game.load_save():
 		Game.reset()
+		Game.state.time = float(Data.raw.get("start", {}).get("hour", 9.0))
+		Game.state.skills["tendril_lash"] = true
 	_title_orbit = false
 	Game.begin_sim()
 	menus.apply_settings()
@@ -98,12 +113,18 @@ func _start(new_game: bool) -> void:
 	add_child(player)
 	rig.target = player
 
-	var spawn := world.place_position("spawn") + Vector3(0, 1, 0)
+	var spawn := _start_position()
 	var pos := spawn
 	if Game.state.position is Array and Game.state.position.size() == 3:
 		pos = Vector3(Game.state.position[0], Game.state.position[1] + 0.5, Game.state.position[2])
 	player.teleport(pos)
 	player.respawn_point = spawn
+	if new_game:
+		# Wake facing the way out of the sinkhole.
+		var mouth := world.place_position("sinkholeMouth")
+		var look := mouth - pos
+		rig.yaw = atan2(-look.x, -look.z)
+		rig.pitch = -0.22
 	# The colony (citizens, camp stores, sawpit) only exists once the story
 	# brings settlers; a save that already has one keeps it.
 	Game.ensure_settlement()

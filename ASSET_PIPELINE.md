@@ -99,6 +99,7 @@ asset-src/sculta-out/citizen_<id>.{sculta,glb}   generated (the .sculta script i
 | Asset | Source | Output | Notes |
 |---|---|---|---|
 | Slime | `godot/asset-src/slime/slime.sculta` | `assets/models/slime/slime.glb` | Parts `body` and `core`. The body is deformed at runtime by `SlimeBody` (soft-body shader), so keep it smooth and evenly tessellated. |
+| Stoneback (boss and form) | `godot/asset-src/creatures/stoneback_sculta.py` (generates `sculta-out/stoneback.sculta`), rigged by `godot/asset-src/creatures/stoneback.py` | `assets/models/characters/stoneback.glb` | Stone golem, about 5.3k tris. Each boulder is a part named `<bone>__<n>`, bound rigidly to that bone. The glowing back roots use material `RootGlow`, which `stoneback.gd` pulses. Animations: Idle, Walk, Raise, Attack, HitReact (stuck), Punch, Wave, Death. Build: `blender -b -P asset-src/creatures/stoneback.py` (rebuilds the Sculta parts when they are stale). |
 | Bell tower, well, fence | `godot/asset-src/village/*.sculta` | `assets/models/village/*.glb` | Emberfall set dressing, placed by `VILLAGES` in `story-src/story.mjs`. |
 
 Build any of them with `sculta eval --strict --json --scene --out <glb> <file>.sculta`, then `godot --headless --import`. Sculta comments start with `#`; `//` is a syntax error.

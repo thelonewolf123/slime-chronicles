@@ -20,13 +20,14 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { WORLD_HALF, WATER_LEVEL, getHeight, getBiome, seededRandom } from '../src/worldgen.js'
 import { PLACES, CLEARINGS } from '../src/world/places.js'
+import { riverbedAt } from '../src/world/valley.js'
 
 const OUT = new URL('../godot/data/world/', import.meta.url)
 mkdirSync(OUT, { recursive: true })
 
 const STEP = 2
 const N = (WORLD_HALF * 2) / STEP + 1
-const BIOMES = ['water', 'sand', 'grass', 'forest', 'rock', 'snow']
+const BIOMES = ['water', 'sand', 'grass', 'forest', 'rock', 'snow', 'soil', 'path']
 
 // --- height + biome --------------------------------------------------------
 const height = new Float32Array(N * N)
@@ -113,6 +114,24 @@ scatter(1600, 18000, (x, z, h, b) => {
   if (b !== 'grass' && b !== 'rock') return false
   add(pick(PEBBLES), x, h - 0.05, z, rnd() * TAU, 0.7 + rnd() * 1.2)
 })
+
+// God's Heir: leafless trees and bare rocks along the dry valley. Their own
+// random stream, so the scatter above keeps its sequence.
+{
+  const vr = seededRandom(7331)
+  let placed = 0
+  for (let i = 0; i < 6000 && placed < 260; i++) {
+    const x = 20 + vr() * 110, z = -160 + vr() * 420
+    const r = riverbedAt(x, z)
+    if (r.d < r.w + 3 || r.d > r.w + 40 || !clear(x, z)) continue
+    const h = getHeight(x, z)
+    if (h < WATER_LEVEL + 1.4) continue
+    const roll = vr()
+    if (roll < 0.55) add(DEAD[(vr() * DEAD.length) | 0], x, h - 0.1, z, vr() * TAU, 1.1 + vr() * 0.9)
+    else add(ROCKS[(vr() * ROCKS.length) | 0], x, h - 0.2, z, vr() * TAU, 0.8 + vr() * 1.6)
+    placed++
+  }
+}
 
 writeFileSync(new URL('props.json', OUT), JSON.stringify({ models, solid: models.filter((m) => SOLID.includes(m)), items }))
 

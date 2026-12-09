@@ -134,6 +134,9 @@ func _begin(quest: Dictionary, resumed := false) -> void:
 		if not _is_current(quest):
 			return
 
+	if quest.has("hour") and not resumed:
+		_set_hour(float(quest.get("hour", 12.0)))
+
 	Events.quest_started.emit(quest)
 
 	# A save taken while the outro was waiting: the objective is already met.
@@ -157,6 +160,11 @@ func _after_intro(quest: Dictionary) -> void:
 	if not _is_current(quest):
 		return
 	_ready_id = str(quest.get("id", ""))  # reach checks start only after the intro
+
+	# Creatures that stood and listened through the intro start fighting now.
+	for node in _spawned:
+		if is_instance_valid(node) and node is Enemy:
+			(node as Enemy).dormant = false
 
 	_spawn_enemies(quest, true)
 
@@ -255,6 +263,11 @@ func _apply_rewards(quest: Dictionary) -> void:
 	if typeof(resources) == TYPE_DICTIONARY and not resources.is_empty():
 		Game.add_resources(resources)
 
+	var items = r.get("items", {})
+	if typeof(items) == TYPE_DICTIONARY and not items.is_empty():
+		Game.grant_items(items)
+		Events.toast.emit("Supplies added to the camp stores")
+
 	var flag_name := str(r.get("flag", ""))
 	if flag_name != "":
 		Game.set_flag(flag_name)
@@ -268,6 +281,12 @@ func _apply_rewards(quest: Dictionary) -> void:
 	if mana_max > 0.0:
 		Game.state.mana_max = float(Game.state.get("mana_max", 60.0)) + mana_max
 		Game.state.mana = float(Game.state.mana_max)
+
+
+func _set_hour(hour: float) -> void:
+	Game.state.time = hour
+	if Sim.world != null:
+		Sim.world.clock.set_hour(hour)
 
 
 func _finish_game() -> void:
@@ -332,11 +351,16 @@ func _spawn_enemies(quest: Dictionary, bosses: bool) -> void:
 			# Spread the pack out around the offset so they do not stack.
 			var ring := Vector3(cos(t * TAU), 0.0, sin(t * TAU)) * spread * 0.35
 			var home := _ground(base + offset + scatter + ring)
-			_spawn_enemy(kind, home, bool(spawn.get("boss", false)))
+			var enemy := _spawn_enemy(kind, home, bool(spawn.get("boss", false)))
+			if enemy is Enemy and bool(quest.get("wake_after_intro", false)) and not bosses:
+				(enemy as Enemy).dormant = true
 
 
-func _spawn_enemy(kind: String, home: Vector3, boss: bool) -> void:
-	var enemy: Node = load(ENEMY_PATH).new()
+func _spawn_enemy(kind: String, home: Vector3, boss: bool) -> Node:
+	var script_path := str(Data.enemy(kind).get("script", ENEMY_PATH))
+	if not ResourceLoader.exists(script_path):
+		script_path = ENEMY_PATH
+	var enemy: Node = load(script_path).new()
 	_configure_enemy(enemy, kind)
 	if boss and "is_boss" in enemy:
 		enemy.set("is_boss", true)
@@ -350,6 +374,7 @@ func _spawn_enemy(kind: String, home: Vector3, boss: bool) -> void:
 	if enemy is Node3D:
 		(enemy as Node3D).global_position = home + Vector3(0.0, 0.5, 0.0)
 	_spawned.append(enemy)
+	return enemy
 
 
 func _configure_enemy(enemy: Node, kind: String) -> void:
@@ -395,6 +420,9 @@ func _spawn_pickups(quest: Dictionary) -> void:
 			continue
 		var pickup: Dictionary = entry
 		var kind := str(pickup.get("kind", ""))
+		# A fallback for remains the fight already dropped (lost on a reload).
+		if bool(quest.get("pickups_if_missing", false)) and _nearest_devourable(kind) != null:
+			continue
 		var info: Dictionary = Data.collectible(kind)
 		var spots = pickup.get("spots", [])
 		if typeof(spots) != TYPE_ARRAY:

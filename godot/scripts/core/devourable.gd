@@ -62,7 +62,7 @@ func _snap_to_ground() -> void:
 func _build_interactable() -> void:
 	_interactable = Interactable.new()
 	_interactable.position = Vector3(0.0, 0.5, 0.0)
-	_interactable.prompt_text = "Devour " + display_name
+	_interactable.prompt_text = "Absorb " + display_name
 	_interactable.radius = 2.2
 	_interactable.require_facing = false
 	_interactable.hold_time = 0.45
@@ -78,6 +78,8 @@ func _on_interacted(player: Node3D) -> void:
 	if _interactable != null:
 		_interactable.enabled = false
 	Game.record_devour(kind, id)
+	for organ_id in Data.collectible(kind).get("organs", []):
+		Game.grant_organ(str(organ_id))
 	if heal > 0.0:
 		Game.heal(heal)
 	Game.state.mana = minf(float(Game.state.mana_max), float(Game.state.mana) + mana)
@@ -88,7 +90,7 @@ func _on_interacted(player: Node3D) -> void:
 	if reward != "":
 		Events.toast.emit(reward)
 	else:
-		Events.toast.emit("Devoured " + display_name)
+		Events.toast.emit("Absorbed " + display_name)
 
 	var target := global_position + Vector3(0.0, 0.5, 0.0)
 	if player != null and is_instance_valid(player):

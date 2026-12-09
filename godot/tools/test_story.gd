@@ -30,7 +30,7 @@ func _ready() -> void:
 		await _do(q)
 		await _walk_to_pending_outro()
 	print("Q finished: complete=%s flags=%s forms=%s built=%s" % [G.flag("game_complete"), G.state.flags.keys(), G.state.forms, G.state.built])
-	print("Q skills=", G.state.skills, " hp_max=", G.state.hp_max)
+	print("Q skills=", G.state.skills, " hp_max=", G.state.hp_max, " organs=", G.state.get("organs", []))
 	get_tree().quit()
 func _dlg_open() -> bool:
 	return main.dialogue and main.dialogue.is_open()
@@ -42,8 +42,8 @@ func _drive_dialogue() -> void:
 		if btns.size() > 0:
 			var pick = btns[0]
 			for b in btns:
-				if choice_pick == "fight" and b.text.begins_with("Fight"): pick = b
-				if choice_pick == "spare" and b.text.begins_with("Offer"): pick = b
+				if choice_pick == "absorb" and b.text.begins_with("Absorb"): pick = b
+				if choice_pick == "spare" and b.text.begins_with("Spare"): pick = b
 			pick.emit_signal("pressed"); await f(10); continue
 		Input.action_press("advance"); await f(2); Input.action_release("advance"); await f(6)
 func _do(q: Dictionary) -> void:
@@ -99,7 +99,9 @@ func _walk_to_pending_outro() -> void:
 func _build_quest(target: String) -> void:
 	var design := Defs.design_id(target)
 	var camp: Vector3 = main.world.place_position("spawn") + Vector3(-12, 0, 8)
-	G.grant_stockpiled({"wood": 200, "stone": 200, "food": 200, "essence": 200}, camp)
+	# Only what the design needs (topped up below): a stockpile stuffed with
+	# everything leaves no room for the stage materials.
+	G.grant_stockpiled({"food": 20}, camp)
 	await f(3)
 	var stockpile := Items.stockpile_at(Sim.world, camp)
 	if stockpile == 0:

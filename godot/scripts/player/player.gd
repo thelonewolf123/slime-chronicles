@@ -31,8 +31,12 @@ const BOLT_LIFE := 1.6
 const MANA_REGEN := 4.0
 const REGEN_DELAY := 1.0
 
-const BODY_COLOR := Color("#5fd0ff")
-const EMISSION_COLOR := Color("#1b5f80")
+## Ethan's body: a pale, translucent creature with a lifeblood core.
+# Sky-blue jelly: pale and see-through in the middle, a deeper blue at the rim.
+const BODY_COLOR := Color(0.56, 0.80, 0.98, 0.52)
+const DEEP_COLOR := Color(0.80, 0.91, 0.98)
+const EMISSION_COLOR := Color(0.26, 0.48, 0.70)
+const BODY_SCALE := 0.8
 const SCALE_K := 180.0
 const SCALE_DAMPING := 14.0
 
@@ -121,7 +125,9 @@ func _build_visual() -> void:
 	# The Sculta-modelled slime with soft-body jelly physics (slime_body.gd).
 	slime = SlimeBody.new()
 	slime.name = "Slime"
+	slime.scale = Vector3.ONE * BODY_SCALE
 	body.add_child(slime)
+	slime.set_palette(BODY_COLOR, DEEP_COLOR, EMISSION_COLOR)
 
 
 func _physics_process(delta: float) -> void:
@@ -258,10 +264,11 @@ func _face_move(wish: Vector3, delta: float) -> void:
 
 
 func _handle_dash(skill_gale: bool) -> void:
-	if not skill_gale or _dash_cool > 0.0 or not Input.is_action_just_pressed("dash"):
+	var dash_id := "gale_step" if skill_gale else ("scurry" if _has_skill("scurry") else "")
+	if dash_id == "" or _dash_cool > 0.0 or not Input.is_action_just_pressed("dash"):
 		return
-	if not Game.spend_mana(_skill_num("gale_step", "mana", DASH_COST)):
-		Events.toast.emit("Not enough mana")
+	if not Game.spend_mana(_skill_num(dash_id, "mana", DASH_COST)):
+		Events.toast.emit("Not enough lifeblood")
 		return
 	var dir := -body.global_transform.basis.z
 	dir.y = 0.0
@@ -269,18 +276,21 @@ func _handle_dash(skill_gale: bool) -> void:
 		dir = Vector3.FORWARD
 	_dash_dir = dir.normalized()
 	_dash_time = DASH_TIME
-	_dash_cool = maxf(0.05, _skill_num("gale_step", "cooldown", DASH_COOLDOWN))
+	_dash_cool = maxf(0.05, _skill_num(dash_id, "cooldown", DASH_COOLDOWN))
 	Events.sfx.emit("dash", global_position)
 
 
 func _handle_attack() -> void:
+	if _has_skill("tendril_lash"):
+		_handle_lash()
+		return
 	if not _has_skill("water_bolt") or _attack_cool > 0.0:
 		return
 	# Hold to keep firing at the skill's cooldown (RT on a pad, LMB, J).
 	if not Input.is_action_pressed("attack"):
 		return
 	if not Game.spend_mana(_skill_num("water_bolt", "mana", ATTACK_COST)):
-		Events.toast.emit("Not enough mana")
+		Events.toast.emit("Not enough lifeblood")
 		return
 	_attack_cool = maxf(0.05, _skill_num("water_bolt", "cooldown", ATTACK_COOLDOWN))
 	_since_attack = 0.0
@@ -400,20 +410,25 @@ func _enemy_under_crosshair(from: Vector3, dir: Vector3) -> Node3D:
 
 ## Foxfire Burst: an expanding ring of fire that scorches everything close.
 func _handle_skill() -> void:
-	if not _has_skill("flame_burst") or _skill_cool > 0.0:
+	var id := "thorn_burst" if _has_skill("thorn_burst") else ("flame_burst" if _has_skill("flame_burst") else "")
+	if id == "" or _skill_cool > 0.0:
 		return
 	if not Input.is_action_just_pressed("skill"):
 		return
-	var cost := _skill_num("flame_burst", "mana", 18.0)
+	var cost := _skill_num(id, "mana", 18.0)
 	if not Game.spend_mana(cost):
-		Events.toast.emit("Not enough mana")
+		Events.toast.emit("Not enough lifeblood")
 		return
-	_skill_cool = maxf(0.05, _skill_num("flame_burst", "cooldown", 4.0))
-	var radius := _skill_num("flame_burst", "radius", 5.0)
-	var damage := _skill_num("flame_burst", "damage", 40.0)
+	_skill_cool = maxf(0.05, _skill_num(id, "cooldown", 4.0))
+	var radius := _skill_num(id, "radius", 5.0)
+	var damage := _skill_num(id, "damage", 40.0)
 
-	_flame_ring(radius)
-	_damage_ring(radius, damage, "fire")
+	if id == "thorn_burst":
+		_thorn_ring(radius)
+		_damage_ring(radius, damage, str(Data.skill(id).get("element", "thorn")))
+	else:
+		_flame_ring(radius)
+		_damage_ring(radius, damage, "fire")
 	Events.sfx.emit("burst", global_position)
 
 
@@ -467,17 +482,18 @@ func _flame_ring(radius: float) -> void:
 
 ## Earthshatter: stone spikes erupt in a ring and a line ahead.
 func _handle_burst() -> void:
-	if not _has_skill("earthshatter") or _burst_cool > 0.0:
+	var id := "stone_surge" if _has_skill("stone_surge") else ("earthshatter" if _has_skill("earthshatter") else "")
+	if id == "" or _burst_cool > 0.0:
 		return
 	if not Input.is_action_just_pressed("burst"):
 		return
-	var cost := _skill_num("earthshatter", "mana", 35.0)
+	var cost := _skill_num(id, "mana", 35.0)
 	if not Game.spend_mana(cost):
-		Events.toast.emit("Not enough mana")
+		Events.toast.emit("Not enough lifeblood")
 		return
-	_burst_cool = maxf(0.05, _skill_num("earthshatter", "cooldown", 10.0))
-	var radius := _skill_num("earthshatter", "radius", 8.0)
-	var damage := _skill_num("earthshatter", "damage", 85.0)
+	_burst_cool = maxf(0.05, _skill_num(id, "cooldown", 10.0))
+	var radius := _skill_num(id, "radius", 8.0)
+	var damage := _skill_num(id, "damage", 85.0)
 
 	_stone_spikes(radius)
 	_damage_ring(radius, damage, "earth")
@@ -533,6 +549,143 @@ func _spike(host: Node, at: Vector3, delay: float) -> void:
 	tw.tween_property(spike, "global_position:y", at.y - height, 0.5) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_callback(spike.queue_free)
+
+
+## Thorn Burst: a ring of thorns punches out of the hide.
+func _thorn_ring(radius: float) -> void:
+	var host := _host()
+	if host == null:
+		return
+	var count := 14
+	for i in count:
+		var angle := TAU * float(i) / float(count)
+		for ring_i in 2:
+			var r := radius * (0.45 + 0.4 * float(ring_i))
+			var at := global_position + Vector3(cos(angle + ring_i * 0.2), 0.0, sin(angle + ring_i * 0.2)) * r
+			at.y = Game.height_at(at.x, at.z)
+			_thorn(host, at, 0.03 * float(ring_i) + randf() * 0.04, Vector3(cos(angle), 0.0, sin(angle)))
+
+
+func _thorn(host: Node, at: Vector3, delay: float, out: Vector3) -> void:
+	var height := randf_range(0.7, 1.2)
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.0
+	cone.bottom_radius = randf_range(0.08, 0.14)
+	cone.height = height
+	cone.radial_segments = 5
+	cone.rings = 1
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("#6f7a3a").lerp(Color("#a3915e"), randf())
+	mat.roughness = 0.8
+	var thorn := MeshInstance3D.new()
+	thorn.mesh = cone
+	thorn.material_override = mat
+	thorn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	host.add_child(thorn)
+	thorn.global_position = at - Vector3(0.0, height, 0.0)
+	# Lean outwards, like quills.
+	thorn.rotation = Vector3(out.z * 0.5, 0.0, -out.x * 0.5)
+	var tw := create_tween()
+	tw.tween_interval(delay)
+	tw.tween_property(thorn, "global_position:y", at.y + height * 0.3, 0.1) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(0.35)
+	tw.tween_property(thorn, "global_position:y", at.y - height, 0.3)
+	tw.tween_callback(thorn.queue_free)
+
+
+# --- Tendril Lash ----------------------------------------------------------
+
+const LASH_MAX_TARGETS := 3
+
+## A short-range whip in the aim direction. Hits up to three creatures in a
+## cone; holding attack keeps lashing at the skill's cooldown.
+func _handle_lash() -> void:
+	if _attack_cool > 0.0 or not Input.is_action_pressed("attack"):
+		return
+	var info := Data.skill("tendril_lash")
+	_attack_cool = maxf(0.05, float(info.get("cooldown", 0.42)))
+	_since_attack = 0.0
+	var reach := float(info.get("range", 4.4))
+	var arc := deg_to_rad(float(info.get("arc", 75.0)) * 0.5)
+	var damage := float(info.get("damage", 16.0))
+	var element := str(info.get("element", "physical"))
+
+	var origin := global_position + Vector3(0.0, 0.5, 0.0)
+	var dir := _aim_direction(origin)
+	dir.y = 0.0
+	if dir.length_squared() < 0.001:
+		dir = facing()
+	dir = dir.normalized()
+	body.rotation.y = atan2(-dir.x, -dir.z)
+
+	var hits: Array = []
+	for node in get_tree().get_nodes_in_group("enemies"):
+		var e := node as Node3D
+		if e == null or not is_instance_valid(e) or not node.has_method("take_hit"):
+			continue
+		if "state" in node and str(node.get("state")) == "DEAD":
+			continue
+		var to := e.global_position - global_position
+		to.y = 0.0
+		var dist := to.length()
+		var size := 0.6 + float(node.get("model_height")) * 0.25 if "model_height" in node else 0.6
+		if dist > reach + size:
+			continue
+		if dist > 0.4 and dir.angle_to(to / dist) > arc:
+			continue
+		hits.append([dist, node])
+	hits.sort_custom(func(a, b): return a[0] < b[0])
+
+	var tip := origin + dir * reach
+	if not hits.is_empty():
+		var first := hits[0][1] as Node3D
+		tip = first.global_position + Vector3(0.0, 0.5, 0.0)
+	for i in mini(hits.size(), LASH_MAX_TARGETS):
+		(hits[i][1] as Node).call("take_hit", damage, element, global_position)
+	_lash_visual(origin, tip)
+	Events.sfx.emit("shoot" if hits.is_empty() else "enemy_hit", global_position)
+	Inputs.rumble(0.15, 0.1 if hits.is_empty() else 0.35, 0.07)
+	if slime != null:
+		slime.hit(origin + dir * 0.5, 0.3)
+
+
+func _lash_visual(from: Vector3, to: Vector3) -> void:
+	var host := _host()
+	if host == null:
+		return
+	var length := maxf(0.5, from.distance_to(to))
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = 0.035
+	mesh.bottom_radius = 0.11
+	mesh.height = 1.0
+	mesh.radial_segments = 6
+	var mat := StandardMaterial3D.new()
+	# A jelly pseudopod flicked out of the body, same sky blue as the slime.
+	mat.albedo_color = Color(0.62, 0.84, 0.98, 0.7)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.emission_enabled = true
+	mat.emission = Color("#5aa8e8")
+	mat.emission_energy_multiplier = 0.8
+	var whip := MeshInstance3D.new()
+	whip.mesh = mesh
+	whip.material_override = mat
+	whip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var pivot := Node3D.new()
+	host.add_child(pivot)
+	pivot.add_child(whip)
+	pivot.global_position = from
+	pivot.look_at(to, Vector3.UP)
+	# The cylinder's axis is +Y; lay it along the pivot's -Z, starting at the pivot.
+	whip.rotation.x = -PI * 0.5
+	whip.position = Vector3(0.0, 0.0, -0.5)
+	pivot.scale = Vector3(1.0, 1.0, 0.05)
+	var tw := create_tween()
+	tw.tween_property(pivot, "scale", Vector3(1.0, 1.0, length), 0.07) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(pivot, "scale", Vector3(0.6, 0.6, 0.05), 0.12) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_callback(pivot.queue_free)
 
 
 func _damage_ring(radius: float, damage: float, element: String) -> void:

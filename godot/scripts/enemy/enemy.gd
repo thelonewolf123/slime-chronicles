@@ -9,8 +9,9 @@ extends CharacterBody3D
 ##
 ## Archetypes (from Data.enemy(kind).archetype) change the attack:
 ## pack (melee + howl + flank), charger (straight rush + stun), brute (slam
-## ring) and caster (bolt + blink). Bosses use their `base` archetype and gain
-## phases and summons.
+## ring), caster (bolt + blink) and thief (raids the camp stores and runs off
+## with food). Bosses use their `base` archetype and gain phases and summons.
+## `dormant` creatures stand and watch (a boss listening to its intro).
 
 enum State {
 	IDLE,
@@ -137,6 +138,7 @@ var flee_below := 0.0      ## hp fraction that triggers FLEE (0 = never)
 ## Data-driven behaviour.
 var archetype := "pack"
 var is_boss := false
+var dormant := false   ## stands still, facing the player, until woken (Story)
 var adds := ""   ## enemy kind summoned by a boss
 var base := ""   ## archetype a boss fights like
 
@@ -193,6 +195,12 @@ var _slam_tween: Tween = null
 
 ## Far culling.
 var _far_tick := 0
+
+# thief
+const THIEF_GRAB_RANGE := 3.0
+const THIEF_FIGHT_RANGE := 5.0
+var _loot := false
+static var _theft_toast_at := -100.0
 
 
 ## Call before add_child. Missing fields keep their defaults.
@@ -333,6 +341,16 @@ func _physics_process(delta: float) -> void:
 		move_and_slide()
 		return
 
+	if dormant:
+		_brake(delta)
+		var watcher := _player()
+		if watcher != null:
+			_face_dir(_flat_to(watcher.global_position), delta)
+		_model.play(["Idle", "Idle_2"])
+		_apply_gravity(delta)
+		move_and_slide()
+		return
+
 	# Performance: enemies far from the player run almost no AI.
 	var near_p := _player()
 	var dist_to_player := 0.0
@@ -362,8 +380,12 @@ func _physics_process(delta: float) -> void:
 	if seen:
 		_announce_boss()
 
-	# Bosses never leash or give up.
-	if not is_boss:
+	# Thieves never idle: they are always after the stores.
+	if archetype == "thief" and _state in [State.IDLE, State.PATROL, State.RETURN, State.FLEE]:
+		_set_state(State.CHASE)
+
+	# Bosses never leash or give up; thieves roam the whole camp.
+	if not is_boss and archetype != "thief":
 		if _state != State.RETURN and _flat_dist_to(home) > LEASH:
 			_set_state(State.RETURN)
 		elif _is_engaged() and (p == null or _seen_time >= LOSE_TIME):
@@ -476,6 +498,10 @@ func _state_chase(delta: float, p: Node3D) -> void:
 		return
 
 	match style:
+		"thief":
+			if dist > THIEF_FIGHT_RANGE:
+				_thief_raid(delta)
+				return
 		"charger":
 			if _charge_cd <= 0.0 and dist >= CHARGE_MIN and dist <= CHARGE_MAX \
 					and _line_of_sight(p) and _take_token():
@@ -840,6 +866,57 @@ func _summon_adds() -> void:
 		e.global_position = pos
 		e.home = pos
 		e._set_state(State.CHASE)
+
+
+# --- thief ------------------------------------------------------------------
+
+## Where a raider goes: the camp stores while empty-handed, home with loot.
+func _thief_raid(delta: float) -> void:
+	var stores := _stores_position()
+	if stores == Vector3.INF:
+		_move(_steer_to(home, delta), _speed(), delta)
+		_model.play(["Gallop", "Run", "Walk"])
+		return
+	var goal := home if _loot else stores
+	if _flat_dist_to(goal) <= (2.0 if _loot else THIEF_GRAB_RANGE):
+		if _loot:
+			_loot = false            # stash dropped in its burrow; back for more
+		else:
+			_steal()
+		return
+	_move(_steer_to(goal, delta), _speed() * (1.15 if _loot else 1.0), delta)
+	_model.play(["Gallop", "Run", "Walk"])
+
+
+func _stores_position() -> Vector3:
+	if Sim.world == null:
+		return Vector3.INF
+	var settlement: Dictionary = Sim.world.flags.get("settlement", {})
+	if settlement.is_empty():
+		return Vector3.INF
+	return Items.vec(settlement.get("pos", []))
+
+
+## Take a mouthful of whatever food the camp has.
+func _steal() -> void:
+	_loot = true
+	if Sim.world == null:
+		return
+	for def_id in ["berries", "root", "dried_meat", "cooked_meal", "grain"]:
+		if Items.stockpile_total(Sim.world, def_id) >= 2:
+			Sim.execute(SimCommand.new("consume_stockpiled", {"cost": {def_id: 2}}, 0))
+			Events.resources_changed.emit()
+			break
+	Events.sfx.emit("enemy_attack", global_position)
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _theft_toast_at > 4.0:
+		_theft_toast_at = now
+		Events.toast.emit("A scavenger is running off with the food!")
+
+
+## True while a raider is carrying stolen food.
+func has_loot() -> bool:
+	return _loot
 
 
 # --- perception -------------------------------------------------------------
@@ -1302,7 +1379,7 @@ func _on_enter(next: int) -> void:
 			_model.play_once(["HitReact", "Idle_HitReact_Left", "Idle"], "Idle")
 		State.SLAM:
 			_start_slam_ring()
-			_model.play(["Idle", "Walk"])
+			_model.play(["Raise", "Idle", "Walk"])  # Raise: fists overhead, if the model has it
 		State.CAST:
 			_start_cast_orb()
 			_model.play_once(["Idle_2", "Idle"], "Idle")
@@ -1487,6 +1564,9 @@ func _die() -> void:
 	velocity = Vector3.ZERO
 
 	_model.play_once("Death", "Idle")
+	# Drop first, so a quest that ends on this kill sees the remains already
+	# lying there and does not spawn its fallback copy.
+	_drop_loot()
 	Events.enemy_killed.emit(kind, global_position)
 	Events.sfx.emit("enemy_die", global_position)
 	if is_boss:
@@ -1498,7 +1578,6 @@ func _die() -> void:
 	if not res.is_empty():
 		Game.add_resources(res, global_position)
 
-	_drop_loot()
 	_sink_and_free()
 
 

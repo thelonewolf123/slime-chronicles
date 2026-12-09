@@ -53,6 +53,7 @@ var _confirm_no: Button = null
 var _journal_chapter: Label
 var _journal_quest: Label
 var _journal_objective: Label
+var _journal_organs: Label
 var _journal_quests: VBoxContainer
 
 var _map_overlay: Control
@@ -285,10 +286,10 @@ func _build_title() -> void:
 	_background(_title, 0.52)
 	var box := _centered_panel(_title, 470.0)
 
-	var title := _title_label("Slime Chronicles", 56)
+	var title := _title_label(Data.title(), 56)
 	box.add_child(title)
 
-	var subtitle := _title_label("A Drop of Rebirth", 24)
+	var subtitle := _title_label("The Little One", 24)
 	subtitle.add_theme_color_override("font_color", SUBTLE)
 	box.add_child(subtitle)
 
@@ -470,6 +471,13 @@ func _build_journal() -> void:
 
 	left.add_child(HSeparator.new())
 
+	left.add_child(_label("Organs", 18, ACCENT))
+	_journal_organs = _label("", 16, SUBTLE)
+	_journal_organs.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left.add_child(_journal_organs)
+
+	left.add_child(HSeparator.new())
+
 	var done := _label("Completed quests", 18, ACCENT)
 	left.add_child(done)
 
@@ -621,6 +629,12 @@ func _refresh_journal() -> void:
 	else:
 		_journal_quest.text = str(quest.get("title", "Quest"))
 		_journal_objective.text = str(quest.get("objective", ""))
+
+	var organ_lines: Array[String] = []
+	for organ_id in Game.state.get("organs", []):
+		var organ := Data.organ(str(organ_id))
+		organ_lines.append("%s: %s" % [str(organ.get("name", organ_id)), str(organ.get("desc", ""))])
+	_journal_organs.text = "\n".join(organ_lines) if not organ_lines.is_empty() else "None yet. Absorb what you defeat."
 
 	_clear(_journal_quests)
 	var completed := 0
@@ -1052,7 +1066,7 @@ func _build_credits() -> void:
 	_spacer(box, 6.0)
 
 	var lines := [
-		"An original story and game.",
+		"God's Heir: an original story and game.",
 		"Nature models: Quaternius (CC0)",
 		"Characters: Quaternius (CC0)",
 		"Made with Godot Engine",

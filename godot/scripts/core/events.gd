@@ -23,6 +23,7 @@ signal building_built(building_id: String)
 signal resources_changed
 signal skill_unlocked(skill_id: String)
 signal form_unlocked(form_id: String)
+signal organ_gained(organ_id: String)        ## a new organ grew from absorbed remains
 signal form_changed(form_id: String)
 signal boss_changed(enemy: Node)               ## null hides the boss bar
 signal hour_changed(hour: int)
