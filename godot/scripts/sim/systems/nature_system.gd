@@ -23,7 +23,7 @@ const PROPS_PATH := "res://data/world/props.json"
 ## the adopted ring only becomes a record once something happens to it (marked,
 ## cut), so the save holds changes, not 9,000 untouched trees. Felled trees of
 ## every kind leave a permanent stump; new trees only come from planting.
-const CUT_REACH := 3.0              ## Ethan must be this close to cut a tree
+const CUT_REACH := 2.2              ## Ethan must be this close to a trunk's edge to cut it
 const PLANT_DAYS := 30.0            ## a planted fastwood sapling is full size in 30 days
 const PLANT_SPACING := 2.5          ## from any other tree, stump or sapling
 const PLANT_START := 0.0
@@ -326,19 +326,33 @@ static func nearest_cuttable(world: SimWorld, pos: Vector3, max_dist: float) -> 
 		if str(t.get("state", "")) != "standing":
 			continue
 		var at := Items.vec(t.get("pos", []))
-		var d := _flat_dist(pos, at)
+		var d := _flat_dist(pos, at) - trunk_radius(int(t.get("prop", -1)))
 		if d <= best_d:
 			best_d = d
 			best = {"tree": int(key), "prop": int(t.get("prop", -1)), "pos": at}
-	for prop in props_near(pos, max_dist):
+	for prop in props_near(pos, max_dist + TRUNK_MAX):
 		if claimed.has(prop):
 			continue
 		var info := prop_tree(prop)
-		var d := _flat_dist(pos, info.pos)
+		var d := _flat_dist(pos, info.pos) - trunk_radius(prop)
 		if d < best_d:
 			best_d = d
 			best = {"tree": 0, "prop": prop, "pos": info.pos}
 	return best
+
+
+const TRUNK_MAX := 2.8
+
+
+## How far a tree's trunk reaches from its centre (big forest trees have thick
+## trunks Ethan can't walk into): matches World's trunk collision, plus his body.
+static func trunk_radius(prop: int) -> float:
+	if prop < 0:
+		return 0.6
+	var items: Array = _props().get("items", [])
+	if prop >= items.size():
+		return 0.6
+	return minf(TRUNK_MAX, 0.8 * float((items[prop] as Array)[5])) + 0.4
 
 
 ## Baked tree prop indices within radius of pos (spatial grid, built once).
@@ -422,6 +436,7 @@ func _validate_cut(world: SimWorld, cmd: SimCommand) -> String:
 		return "cut_tree is a player command"
 	var tree_id := int(cmd.args.get("tree", 0))
 	var at := Vector3.INF
+	var prop_of := int(cmd.args.get("prop", -1))
 	if tree_id != 0:
 		var t: Dictionary = world.store("trees").get(tree_id, {})
 		if t.is_empty():
@@ -429,6 +444,7 @@ func _validate_cut(world: SimWorld, cmd: SimCommand) -> String:
 		if str(t.get("state", "")) != "standing":
 			return "that tree is already down"
 		at = Items.vec(t.get("pos", []))
+		prop_of = int(t.get("prop", -1))
 	else:
 		var prop := int(cmd.args.get("prop", -1))
 		var info := prop_tree(prop)
@@ -438,7 +454,7 @@ func _validate_cut(world: SimWorld, cmd: SimCommand) -> String:
 		if rec != 0 and str((world.store("trees")[rec] as Dictionary).get("state", "")) != "standing":
 			return "that tree is already down"
 		at = info.pos
-	if cmd.args.has("from") and _flat_dist(Items.vec(cmd.args.get("from", [])), at) > CUT_REACH + 0.5:
+	if cmd.args.has("from") and _flat_dist(Items.vec(cmd.args.get("from", [])), at) - trunk_radius(prop_of) > CUT_REACH + 0.5:
 		return "too far away"
 	return ""
 

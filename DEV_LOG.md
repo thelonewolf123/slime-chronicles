@@ -11,6 +11,30 @@ Newest entries first. Every test listed here was actually run; results are copie
 
 ---
 
+## 2026-12-11: Progress saves on its own (Continue was loading an old save)
+
+**Report:** "townhall progress is not getting saved properly: when I close the game it was waiting for logs, when I open it again it's at the rocks stage."
+
+- **Cause:** Continue loads only the `main` slot. The 5-minute autosave wrote the rotating `auto_1..3` slots, which Continue never reads, and `main` was only written from the pause menu, settings and a story skip. Closing the tab therefore threw away everything since the last menu save.
+- **Fix (`game.gd`):**
+  - `main` is kept current: saved at least once a minute in play, and 3 s after any building milestone (`site_stage`, `building_built`, `building_repaired`, `site_staked`, `tree_felled`, `tree_planted`).
+  - It is also saved when leaving: window close, app focus out or pause, and in the browser the tab being hidden or `pagehide`.
+  - Timed saves wait while the player is locked (a conversation or cutscene). Leaving always saves.
+  - The rotating autosaves are kept as backups.
+- **Test:** new `test_save_progress` checks that a hearth's stage reaches the slot with no manual save, the slot stays within a minute, closing saves at that tick, and Continue restores the site exactly.
+
+---
+
+## 2026-12-11: Cutting reach fix
+
+**Report:** "I keep pressing C but it's not working."
+
+- **Big trees were out of reach.** Forest trees are scaled 1.3–3.4×, and their trunk collision (up to 0.8 × scale) stopped Ethan farther away than the 3 m reach from the trunk centre. Reach is now 2.2 m from the trunk's edge (`NatureSystem.trunk_radius`), in both the player's targeting and the `cut_tree` validator.
+- **Tapping C now chops.** Each tap lands a swing (at most one per 0.4 s), and progress holds for 1.5 s between taps. Holding still works (one swing per 0.55 s, about 3 s per tree). A press with no tree near says "Walk right up to a tree trunk to cut it".
+- Checked with a probe that stands Ethan at the collision edge of the six largest nearby trees and presses the real C key: each tree in reach fell (one probe picked a closer neighbour first). `test_trees` and `test_forestry` pass; full suite 31/31.
+
+---
+
 ## 2026-12-10: Cut any tree, plant fastwood, and stumps stay
 
 **Request:** "use forest trees for log, mc can cut trees, if a tree is removed only the trunk should be there, a permanent change; mc should be able to plant a fast-growing tree that is full size in 30 days anywhere there is soil."

@@ -11,6 +11,8 @@ const PLANT_TIME := 1.2
 const PLANT_AHEAD := 1.6
 const CHOP_EVERY := 0.55
 const SCAN_EVERY := 0.15
+const TAP_GRACE := 1.5
+const MIN_TAP := 0.4
 
 var cut_progress := 0.0
 var plant_progress := 0.0
@@ -20,6 +22,9 @@ var _plant_at := Vector3.ZERO
 var _scan := 0.0
 var _chop := 0.0
 var _plant_armed := true
+var _idle := 0.0
+var _since_chop := 9.0
+var _cut_prop := -2                 ## progress belongs to this tree
 
 
 func _physics_process(delta: float) -> void:
@@ -56,6 +61,10 @@ func _forward() -> Vector3:
 func _look() -> void:
 	var pos := _player().global_position
 	_target = NatureSystem.nearest_cuttable(Sim.world, pos, NatureSystem.CUT_REACH)
+	var key := -2 if _target.is_empty() else int(_target.prop) * 100000 + int(_target.tree)
+	if key != _cut_prop:
+		_cut_prop = key
+		cut_progress = 0.0
 	_plant_at = pos + _forward() * PLANT_AHEAD
 	_plant_at.y = Game.height_at(_plant_at.x, _plant_at.z)
 	_plant_why = _plant_reason(_plant_at)
@@ -72,22 +81,36 @@ func _plant_reason(at: Vector3) -> String:
 # --- cutting ------------------------------------------------------------------------
 
 func _tick_cut(delta: float) -> void:
-	if _target.is_empty() or not Input.is_action_pressed("cut"):
+	var pressed := Input.is_action_pressed("cut")
+	if Input.is_action_just_pressed("cut"):
+		if _target.is_empty():
+			Events.toast.emit("Walk right up to a tree trunk to cut it")
+		else:
+			_chop = maxf(0.0, MIN_TAP - _since_chop)   # a tap lands a chop (not faster than a swing)
+	if _target.is_empty():
 		cut_progress = 0.0
-		_chop = 0.0
-		if Input.is_action_just_pressed("cut") and _target.is_empty():
-			Events.toast.emit("No tree within reach")
 		return
+	if not pressed:
+		# Taps add up too: progress only fades after a moment's rest.
+		_idle += delta
+		if _idle > TAP_GRACE:
+			cut_progress = maxf(0.0, cut_progress - delta * 0.5)
+		_chop = 0.0
+		_since_chop += delta
+		return
+	_idle = 0.0
+	_since_chop += delta
 	var p := _player()
 	var to: Vector3 = _target.pos - p.global_position
 	to.y = 0.0
 	if to.length_squared() > 0.01 and p.get("body") != null:
 		var body := p.get("body") as Node3D
 		body.rotation.y = lerp_angle(body.rotation.y, atan2(-to.x, -to.z), clampf(delta * 10.0, 0.0, 1.0))
-	cut_progress = minf(1.0, cut_progress + delta / CUT_TIME)
 	_chop -= delta
 	if _chop <= 0.0:
 		_chop = CHOP_EVERY
+		_since_chop = 0.0
+		cut_progress = minf(1.0, cut_progress + CHOP_EVERY / CUT_TIME)
 		Events.sfx.emit("hit", _target.pos + Vector3.UP)
 		var rig = p.get("camera_rig")
 		if rig != null and is_instance_valid(rig) and rig.has_method("shake"):
@@ -150,7 +173,7 @@ func hints() -> Array:
 	if cut_progress > 0.0:
 		out.append(["cut_progress", "Cutting… %d%%" % int(cut_progress * 100.0)])
 	elif not _target.is_empty():
-		out.append(["cut", "Hold to cut down the tree"])
+		out.append(["cut", "Hold (or tap) to cut down the tree"])
 	if plant_progress > 0.0:
 		out.append(["plant_progress", "Planting… %d%%" % int(plant_progress * 100.0)])
 	elif _target.is_empty() and _plant_why == "" and _near_camp():

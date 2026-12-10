@@ -69,6 +69,10 @@ func _ready() -> void:
 	await f(20)
 	var cutter: Woodcutter = main.player.get_node("Woodcutter")
 	check(not cutter._target.is_empty(), "A standing next to it, the tree is within reach")
+	if not cutter._target.is_empty() and int(cutter._target.prop) != prop:
+		# A thicker neighbour's trunk is nearer: that's the one he'll cut.
+		prop = int(cutter._target.prop)
+		at = NatureSystem.prop_tree(prop).pos
 	var hints := str(cutter.hints())
 	check(hints.contains("cut down"), "A the HUD offers to cut it")
 	await hold("cut", 1.0)

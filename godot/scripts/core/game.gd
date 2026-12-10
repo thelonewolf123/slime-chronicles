@@ -26,6 +26,7 @@ func _ready() -> void:
 	if not Sim.sim_event.is_connected(_on_sim_event):
 		Sim.sim_event.connect(_on_sim_event)
 	reset()
+	_watch_web_page()
 
 
 func use_save_root(root: String) -> void:
@@ -75,7 +76,12 @@ func has_save() -> bool:
 
 
 const AUTOSAVE_SECONDS := 300.0
+const KEEP_SAVED_SECONDS := 60.0    ## the slot Continue loads is never older than this
+const PROGRESS_SAVE_DELAY := 3.0    ## after a building stage/finish, save shortly
 var _autosave_timer := 0.0
+var _keep_timer := 0.0
+var _progress_save := -1.0        ## seconds to a pending progress save; < 0 none
+var _js_cbs: Array = []             ## keeps the web page-hide callbacks alive
 
 
 func _process(delta: float) -> void:
@@ -85,6 +91,52 @@ func _process(delta: float) -> void:
 	if _autosave_timer >= AUTOSAVE_SECONDS:
 		_autosave_timer = 0.0
 		autosave()
+	_keep_timer += delta
+	if _progress_save > 0.0:
+		_progress_save = maxf(0.0, _progress_save - delta)
+	if _keep_timer >= KEEP_SAVED_SECONDS or _progress_save == 0.0:
+		if save_if_playing():
+			_keep_timer = 0.0
+			_progress_save = -1.0
+
+
+## Save to the slot Continue loads, but only mid-play and not inside a
+## conversation or cutscene (the player is locked then); false when skipped.
+func save_if_playing() -> bool:
+	if not Sim.running or Sim.world == null or player == null or not is_instance_valid(player):
+		return false
+	if bool(player.get("input_locked")):
+		return false
+	save()
+	return true
+
+
+func _notification(what: int) -> void:
+	# Closing the window or leaving the app: keep what was done since the last save.
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_FOCUS_OUT \
+			or what == NOTIFICATION_APPLICATION_PAUSED:
+		_save_on_leave()
+
+
+func _save_on_leave() -> void:
+	if not Sim.running or Sim.world == null or player == null or not is_instance_valid(player):
+		return
+	save()
+	_keep_timer = 0.0
+
+
+## In the browser, closing or switching away from the tab hides the page:
+## save then (the tab may never come back).
+func _watch_web_page() -> void:
+	if not OS.has_feature("web"):
+		return
+	var on_hide = JavaScriptBridge.create_callback(func(_args): _save_on_leave())
+	var on_vis = JavaScriptBridge.create_callback(func(_args):
+		if str(JavaScriptBridge.eval("document.visibilityState", true)) == "hidden":
+			_save_on_leave())
+	_js_cbs = [on_hide, on_vis]
+	JavaScriptBridge.get_interface("window").addEventListener("pagehide", on_hide)
+	JavaScriptBridge.get_interface("document").addEventListener("visibilitychange", on_vis)
 
 
 ## Rotating autosave (auto_1..3); the main slot is left alone.
@@ -236,7 +288,10 @@ func migrate_legacy_buildings() -> void:
 ## Sim -> legacy bridge: a finished building becomes a legacy build event and a
 ## state.built entry, so the story and old save shape keep working.
 func _on_sim_event(event: Dictionary) -> void:
-	if str(event.get("type", "")) != "building_built":
+	var kind := str(event.get("type", ""))
+	if kind in ["site_stage", "building_built", "building_repaired", "site_staked", "tree_felled", "tree_planted"]:
+		_progress_save = PROGRESS_SAVE_DELAY
+	if kind != "building_built":
 		return
 	var design := Defs.design_id(str(event.get("design", "")))
 	if design.is_empty():
