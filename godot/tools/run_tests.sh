@@ -194,6 +194,8 @@ run_godot_test test_aquabolt
 run_godot_test test_pad
 run_godot_test test_time
 run_godot_test test_forage
+run_godot_test test_alive
+run_godot_test test_trees
 run_godot_test test_village
 run_godot_test test_npc_life
 run_godot_test test_intro

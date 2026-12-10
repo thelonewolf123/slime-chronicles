@@ -20,6 +20,9 @@ static func install() -> void:
 	Sim.register_system(KnowledgeSystem.new())
 	Sim.register_system(VillageSystem.new())
 	Sim.register_system(ForageSystem.new())
+	Sim.register_system(SocialSystem.new())
+	Sim.register_system(CrimeSystem.new())
+	Sim.register_system(DangerSystem.new())
 
 
 ## Call after new_world() or load_world().

@@ -112,6 +112,9 @@ func _start(new_game: bool) -> void:
 	var stake := StakeTool.new()
 	stake.name = "Stake"
 	player.add_child(stake)
+	var woodcutter := Woodcutter.new()
+	woodcutter.name = "Woodcutter"
+	player.add_child(woodcutter)
 	add_child(player)
 	rig.target = player
 
@@ -184,6 +187,9 @@ func _start(new_game: bool) -> void:
 	var requests := VillageRequests.new()
 	requests.name = "VillageRequests"
 	add_child(requests)
+	var mood := VillageMood.new()
+	mood.name = "VillageMood"
+	add_child(mood)
 	subtitles.name = "Subtitles"
 	add_child(subtitles)
 	time_control = TimeControl.new()

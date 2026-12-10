@@ -35,7 +35,8 @@
         "teaching": 5,
         "hauling": 3
       },
-      "line": "We didn't walk this far to starve in a dry valley. Fire first, then walls."
+      "line": "We didn't walk this far to starve in a dry valley. Fire first, then walls.",
+      "essential": true
     },
     "garth": {
       "name": "Garth",
@@ -75,7 +76,8 @@
         "felling": 4,
         "digging": 4
       },
-      "line": "Point me at the heavy thing. I'll carry it."
+      "line": "Point me at the heavy thing. I'll carry it.",
+      "essential": true
     },
     "elsie": {
       "name": "Elsie",
@@ -94,7 +96,8 @@
         "farming": 8,
         "hauling": 4
       },
-      "line": "Give me water and a dry week, and I'll give you a harvest."
+      "line": "Give me water and a dry week, and I'll give you a harvest.",
+      "essential": true
     },
     "nina": {
       "name": "Nina",
@@ -133,7 +136,8 @@
         "crafting": 6,
         "masonry": 6
       },
-      "line": "Make it level and it keeps its promise."
+      "line": "Make it level and it keeps its promise.",
+      "essential": true
     },
     "tom": {
       "name": "Old Tom",
@@ -152,7 +156,8 @@
         "felling": 9,
         "hauling": 4
       },
-      "line": "Cut with the grain. Everything goes easier with the grain."
+      "line": "Cut with the grain. Everything goes easier with the grain.",
+      "essential": true
     },
     "ivy": {
       "name": "Ivy",

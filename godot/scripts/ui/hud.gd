@@ -171,6 +171,7 @@ func _ready() -> void:
 	_build_toasts()
 	_build_quest_tracker()
 	_build_compass()
+	_build_mood()
 	_build_boss_bar()
 	_build_resources()
 	_build_skill_bar()
@@ -396,6 +397,12 @@ func _action_hints() -> Array:
 			out.append(["drop", "Store %s in the stores" % name])
 		else:
 			out.append(["drop", "Drop %s" % name])
+	var cutter := player.get_node_or_null("Woodcutter")
+	if cutter != null and cutter.has_method("hints"):
+		out.append_array(cutter.call("hints"))
+	if _greet_target() != null:
+		out.append(["greet", "Give %s" % _item_name(str((Sim.world.store("items").get(int(stacks[stacks.size() - 1]), {}) as Dictionary).get("def", ""))) if not stacks.is_empty() else "Greet"])
+		out.append(["antagonize", "Antagonise"])
 	return out
 
 
@@ -549,6 +556,7 @@ func _process(delta: float) -> void:
 	_tick_overlays()
 	_tick_quest()
 	_tick_compass()
+	_tick_mood(delta)
 	_tick_boss(delta)
 	_tick_resources()
 	_tick_skill_bar()
@@ -948,6 +956,61 @@ func _hide_quest_banner() -> void:
 
 
 # --- compass -----------------------------------------------------------------
+
+# --- village mood badge (CrimeSystem state) ----------------------------------------
+
+const MOOD_COLORS := {"uneasy": Color("#e8c46a"), "suspicious": Color("#e89a4a"),
+	"hostile": Color("#e8604a"), "exiled": Color("#c23a3a")}
+var _mood_label: Label = null
+var _mood_clock := 0.0
+
+
+func _build_mood() -> void:
+	_mood_label = Label.new()
+	_mood_label.name = "VillageMood"
+	_mood_label.anchor_left = 0.5
+	_mood_label.anchor_right = 0.5
+	_mood_label.offset_left = -200.0
+	_mood_label.offset_right = 200.0
+	_mood_label.offset_top = 24.0 + COMPASS_HEIGHT + 6.0
+	_mood_label.offset_bottom = 24.0 + COMPASS_HEIGHT + 30.0
+	_mood_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_mood_label.add_theme_font_size_override("font_size", 15)
+	_mood_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_mood_label.add_theme_constant_override("outline_size", 5)
+	_mood_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mood_label.visible = false
+	_root.add_child(_mood_label)
+
+
+func _tick_mood(delta: float) -> void:
+	if _mood_label == null:
+		return
+	_mood_clock -= delta
+	if _mood_clock > 0.0:
+		return
+	_mood_clock = 0.5
+	var state := "calm"
+	if Sim.world != null and Sim.world.flags.has("settlement"):
+		state = CrimeSystem.state(Sim.world)
+	_mood_label.visible = state != "calm" and not _overlays_hidden
+	if _mood_label.visible:
+		_mood_label.text = "Village: " + state.capitalize()
+		_mood_label.add_theme_color_override("font_color", MOOD_COLORS.get(state, Color.WHITE))
+
+
+## The villager Ethan could greet right now, or null.
+func _greet_target() -> Node3D:
+	var player := Game.player
+	if player == null or not is_instance_valid(player):
+		return null
+	for n in get_tree().get_nodes_in_group("villagers"):
+		var v := n as Node3D
+		if v != null and v.is_visible_in_tree() and v.has_method("brain_alive") and bool(v.call("brain_alive")) \
+				and v.global_position.distance_to(player.global_position) < 3.0:
+			return v
+	return null
+
 
 func _build_compass() -> void:
 	_compass_panel = PanelContainer.new()

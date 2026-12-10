@@ -103,18 +103,23 @@ func _apply_drop(world: SimWorld, cmd: SimCommand) -> void:
 	var item_id := int(cmd.args.get("item", 0))
 	var pos := Items.vec(cmd.args.get("pos", []))
 	var items := world.store("items")
+	var def_id := str((items.get(item_id, {}) as Dictionary).get("def", ""))
+	var stored := 0
 	var site := ConstructionSystem.site_at(world, pos)
 	if site != 0 and items.has(item_id):
-		var def_id := str((items[item_id] as Dictionary).get("def", ""))
 		var want := int(ConstructionSystem.site_needs(world, site).get(def_id, 0))
 		var container := ConstructionSystem.site_container(world, site)
 		if want > 0 and container != 0:
-			Items.move_to_container(world, item_id, container, want)
+			stored += Items.move_to_container(world, item_id, container, want)
 	var stockpile := Items.stockpile_at(world, pos)
 	if stockpile != 0:
-		Items.move_to_container(world, item_id, stockpile)
+		stored += Items.move_to_container(world, item_id, stockpile)
 	if world.store("items").has(item_id):
 		Items.move_to_ground(world, item_id, pos)
+	if stored > 0:
+		# Ethan giving to the village eases suspicion (CrimeSystem atonement).
+		var food := stored if str((Defs.items.get(def_id, {}) as Dictionary).get("category", "")) == "food" else 0
+		CrimeSystem.atone(world, 1.0, food)
 
 
 func _validate_stake_stockpile(world: SimWorld, cmd: SimCommand) -> String:

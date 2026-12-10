@@ -22,6 +22,18 @@ const lines = []
 for (const ch of story.chapters) for (const q of ch.quests) for (const scene of [q.intro || [], q.outro || []])
   scene.forEach((l, i) => lines.push({ ...l, prev: i > 0 ? scene[i - 1] : null }))
 for (const n of Object.values(story.npcs)) { lines.push(n.line); for (const a of n.appears) if (a.line) lines.push(a.line) }
+// Villagers' own barks, overheard conversations and village-mood lines
+// (data/defs/barks.json), spoken under each citizen's display name.
+const barks = JSON.parse(await readFile(path.join(godot, 'data', 'defs', 'barks.json'), 'utf8'))
+const citizens = JSON.parse(await readFile(path.join(godot, 'data', 'defs', 'citizens.json'), 'utf8')).citizens
+const who = (key) => citizens[key]?.name ?? key
+const BARK = 'A short line said out loud in passing, in the moment, not to an audience; it can be overheard from a few steps away.'
+for (const [key, triggers] of Object.entries(barks.lines))
+  for (const [trigger, texts] of Object.entries(triggers))
+    for (const t of texts) lines.push({ s: who(key), t, note: `${BARK} Situation: ${trigger.replace(/_/g, ' ')}.` })
+for (const convo of [...barks.convos, ...barks.suspicious_convos])
+  convo.forEach(([key, t], i) => lines.push({ s: who(key), t, prev: i > 0 ? { s: who(convo[i - 1][0]), t: convo[i - 1][1] } : null, note: BARK }))
+for (const l of barks.dialogue) lines.push(l)
 const unique = [...new Map(lines.map((l) => [`${l.s}|${l.t}`, l])).values()]
 
 // Shared direction: conversational, acted, at a natural speaking rate.
@@ -29,6 +41,7 @@ const NATURAL = 'Perform it like a voice actor in a scene, talking to someone, n
 const direction = (l, cast) => {
   let d = `${cast.instructions} ${NATURAL}`
   if (l.prev) d += ` This line answers ${l.prev.s}, who just said: "${l.prev.t.replace(/[[\]]/g, '')}"`
+  if (l.note) d += ` ${l.note}`
   return d
 }
 // The inner voices sit "inside the head": a little closer and roomier.

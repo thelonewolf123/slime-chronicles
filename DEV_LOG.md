@@ -11,6 +11,74 @@ Newest entries first. Every test listed here was actually run; results are copie
 
 ---
 
+## 2026-12-10: Cut any tree, plant fastwood, and stumps stay
+
+**Request:** "use forest trees for log, mc can cut trees, if a tree is removed only the trunk should be there, a permanent change; mc should be able to plant a fast-growing tree that is full size in 30 days anywhere there is soil."
+
+### What changed
+- **Cutting (hold C, `scripts/player/woodcutter.gd`):**
+  - Ethan can fell any standing tree within 3 m: the camp's, a planted one, or any of the ~9,000 baked forest trees.
+  - Holding for 3 s brings it down. Letting go early leaves it standing.
+  - Three logs drop beside it, to pick up with G.
+  - The HUD shows the hint, then "Cutting… n%".
+- **Permanent stumps (`NatureSystem`):**
+  - Every felled tree leaves a stump forever. The 6-day stump → sapling regrowth is gone, so new trees only come from planting.
+  - A forest tree joins the save only once it's touched (cut or marked) with `wild: true`. The save holds the changes, not the whole forest.
+  - Its baked model stays until it falls. Then it's hidden for good and a stump is drawn in its place.
+- **Marking (M) now reaches the whole forest.** Marking a forest tree beyond the camp ring posts a fell job like any camp tree (`mark_wild_tree`).
+- **Planting (hold P):**
+  - A fastwood sapling goes 1.6 m ahead of Ethan.
+  - The ground must be grass, forest floor or soil (`World.plant_ground`). Sand, rock, snow, paths, water's edge and slopes steeper than about 35° are refused.
+  - The sim checks spacing (2.5 m from any tree or stump), and keeps saplings off buildings, stores and fields. Fields laid out later avoid planted trees too.
+  - Growth runs exactly 30 days from the planting tick (a knee-high sapling, then a young tree filling out). It can't be cut until it's grown.
+  - A young tree felled early gives fewer logs (1 below half grown, 2 from half, 3 when grown).
+- **Founding no longer depends on the tree store being empty.** Adoption uses a `trees_adopted` flag, so trees cut before the camp existed don't block the camp ring being adopted.
+
+### Tests
+- New `test_trees`:
+  - a forest tree is cut by holding C, only its record joins the save, 3 logs drop, the prop is hidden and a stump drawn
+  - it's still a stump after 20 days and a trip home, after save/load, and can't be cut again
+  - a marked forest tree is felled by a villager
+  - planting on soil, spacing, refusals on rock and beyond the valley
+  - 0.50 grown at 15 days, a sapling at 29, standing at 30, then cut
+- `test_forestry`: the regrowth check now expects a stump 20 days later.
+- `bash tools/run_tests.sh`: 30 passed, 0 failed (includes `test_alive` and the `test_story` fix from the entry below).
+
+---
+
+## 2026-12-10: Villagers that notice, remember and react (docs/NPC_AI.md)
+
+**Request:** "npc don't feel alive … if mc accidentally attack an npc they join together and attack mc … if mc kills the person, village become suspicious — implement all of it, use your recommendations, record the voice as well."
+
+### What was built (details in `docs/NPC_AI.md` §9)
+- **Three new sim systems,** all deterministic, all changed only by commands:
+  - `SocialSystem`: memories, opinion of Ethan, gossip, arguments, greet, antagonise, gift.
+  - `CrimeSystem`: hits, knock-downs, deaths, witnesses, reports, searches, grief, funerals and graves, suspicion and village states, confession, atonement.
+  - `DangerSystem`: alarms, fear, injuries, Wen's treatment.
+- **Routines:** each villager has habits (stories by the fire, the night watch, cooking, whittling, a child at play), and everyone comes to funerals.
+- **Brain:** `VillagerBrain` on every villager body, a Beehave tree on top of the sim:
+  - sight and hearing, being hit, escalation, allies joining in, fleeing or fighting
+  - Rowan defending against beasts, beasts hunting villagers
+  - keeping away from Ethan when they distrust him
+  - barks and overheard conversations, with speech bubbles and positional voice
+- **Decisions** (from §8): only Garth, Ivy, Wen, Rowan and Hana can die, the story cast is knocked out, and Nina is never harmed. Exile is soft. Rowan is the watch.
+- **Beehave:** vendored in `addons/beehave` (MIT, commit fe58915) with two local patches so the debugger messages stay quiet when no debugger is attached.
+- **Voices:** 381 new recordings (barks, conversations, Mira's mood lines), with new cast entries for six villagers.
+
+### Fixes found along the way
+- **Stuck chat partners:** a villager could be pulled into a chat while mid-job and then stand there "socialising" for good. Partners must now be free.
+- **Beehave sequences:** a plain `SequenceComposite` resumes a running action without re-checking its condition, so a reaction never ended. Branches use `SequenceReactiveComposite`.
+- **Out-of-date sources:** `defs-src/citizens.mjs` and `concepts.mjs` lagged the generated JSON. They are now in sync, so `node defs-src/build.mjs` reproduces it exactly, plus the new `essential` flags.
+- **NPCs stuck far from the sim:** an NPC wedged more than 4 m from its sim spot now scrambles toward it, or reappears there when Ethan can't see.
+
+### Tests
+- New `test_alive` (≈60 checks): greet, gift, gossip, hits, child immunity, knock-down, witnessed killing and report, village turning suspicious, Rowan shadowing, funeral and attendance, confession, unseen killing and search, alarm, injury and Wen's care, Wen's stories, night watch, the Beehave brain, escalation and allies, a beast hunting Elsie.
+- `test_npc_life`: the catch-up check now allows a few more seconds after its ten-hour jump.
+- `test_story`: when staking a building, the test now searches out to 26 m. With voiced lines the scenes run longer, the village builds more around its centre, and every spot within 12 m was taken.
+- `bash tools/run_tests.sh` with the new voices: 28 passed, 1 failed (`test_story`, stuck staking the storage shed). After the test fix, `test_story` passed on its own (story complete). The suite has not been re-run as a whole since.
+
+---
+
 ## 2026-12-10: Wild finds are part of the world (infinite-stone glitch)
 
 **Player report:** "pick up loose stone, go to camp, come back, it's available again — world should feel real, if I drop something it should stay, if a villager picks it up it should be gone."

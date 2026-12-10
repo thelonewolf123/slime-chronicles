@@ -707,6 +707,17 @@ func _on_dialogue_line_shown(line: Dictionary) -> void:
 		_set_music_ducked(true)
 
 
+## The recorded line for "Speaker|text", or null (barks play it positionally).
+func voice_stream(speaker: String, text: String) -> AudioStream:
+	var file := str(_manifest.get(speaker + "|" + text, ""))
+	if file.is_empty():
+		return null
+	var path := VOICE_DIR + file
+	if not ResourceLoader.exists(path):
+		return null
+	return load(path) as AudioStream
+
+
 ## True while a voice line is still being spoken (subtitles wait for it).
 func voice_playing() -> bool:
 	return _voice_player != null and _voice_player.playing

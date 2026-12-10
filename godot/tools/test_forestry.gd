@@ -236,17 +236,10 @@ func check_regrowth() -> void:
 	if tree_state(tree_id) != "stump":
 		check("regrowth", false, "tree never became a stump")
 		return
-	# A stump returns as a sapling six days after it fell.
-	Sim.step(6 * tpd() + 50)
-	var sapling := tree_state(tree_id) == "sapling"
-	# Saplings grow +0.1/day from 0.2, so eight more days make it stand.
-	var days := 0
-	while days < 10 and tree_state(tree_id) != "standing":
-		Sim.step(tpd())
-		days += 1
-	var standing := tree_state(tree_id) == "standing"
-	check("regrowth", sapling and standing,
-		"sapling_after_6d=%s standing_after=%dd state=%s" % [str(sapling), days, tree_state(tree_id)])
+	# Felling is permanent: the stump is still a stump weeks later.
+	Sim.step(20 * tpd())
+	check("regrowth", tree_state(tree_id) == "stump",
+		"state_after_20d=%s (stumps never regrow; only planting adds trees)" % tree_state(tree_id))
 
 
 # --- quarrying -----------------------------------------------------------------

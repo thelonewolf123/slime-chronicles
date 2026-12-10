@@ -155,7 +155,12 @@ func _physics_process(delta: float) -> void:
 			_process_greet(delta, player)
 		_:
 			var cid := citizen_id()
-			if _cue or _speak_face > 0.0:
+			_ensure_brain()
+			if _brain != null and _brain.overriding:
+				if _asleep:
+					_set_asleep(false)
+				_state = State.ACT   # the brain is steering (fight, flee, knocked down)
+			elif _cue or _speak_face > 0.0:
 				_process_cue(delta, player)
 			elif cid != 0:
 				_process_village(delta, player, cid)
@@ -185,6 +190,9 @@ const SIM_BLOCKED_DIST := 4.0   ## within this, give up on a spot it can't reach
 const SIM_STUCK_TIME := 1.0     ## seconds without progress before giving up
 var _best_gap := INF
 var _stuck_time := 0.0
+var _far_stuck := 0.0
+var _far_best := INF
+const SIM_FAR_STUCK := 1.5      ## seconds stuck far from the sim spot before scrambling
 const SIM_LEAD := 1.4           ## metres ahead of the sim spot to chase (one sim step)
 const SIM_CATCH_UP := 5.0       ## run when this far behind
 const HOLD_EVERY := 1.0
@@ -192,6 +200,7 @@ const HOLD_TICKS := 30
 
 var _cid := 0
 var _cid_clock := 0.0
+var _brain: VillagerBrain = null
 var _hold_clock := 0.0
 var _work_clock := 0.0
 
@@ -249,6 +258,29 @@ func _process_village(delta: float, player: Node3D, cid: int) -> void:
 		_stuck_time = 0.0
 	if _stuck_time > SIM_STUCK_TIME:
 		dist = 0.0
+	# Further behind and not getting anywhere (a slope too steep to climb, a
+	# wedge between rocks): scramble out toward the spot rather than tread
+	# water forever, or simply reappear there when Ethan can't see.
+	if dist >= SIM_BLOCKED_DIST:
+		# Progress = closing on the spot (sliding about on a slope doesn't count).
+		if dist < _far_best - 0.3:
+			_far_best = dist
+			_far_stuck = 0.0
+		else:
+			_far_stuck += delta
+		if _far_stuck > SIM_FAR_STUCK:
+			_far_best = INF
+			_far_stuck = 0.0
+			if _can_teleport(player):
+				global_position = spot + Vector3.UP * 0.2
+			else:
+				var step := Vector3(chase.x - global_position.x, 0.0, chase.z - global_position.z).limit_length(1.2)
+				var hop := global_position + step
+				hop.y = Game.height_at(hop.x, hop.z) + 0.2
+				global_position = hop
+	else:
+		_far_stuck = 0.0
+		_far_best = INF
 	if dist > SIM_ARRIVE:
 		if _asleep:
 			_set_asleep(false)
@@ -319,6 +351,72 @@ func _walk_at(pos: Vector3, speed: float, delta: float) -> void:
 	_face(dir, delta)
 	if _model != null:
 		_model.play("Run" if speed > 2.4 and _model.has_anim("Run") else "Walk")
+
+
+# --- brain host (VillagerBrain) ---------------------------------------------------
+
+func _ensure_brain() -> void:
+	if _brain != null or npc_id == "" or not Defs.citizens.has(npc_id):
+		return
+	_brain = VillagerBrain.new(self, npc_id)
+	add_child(_brain)
+
+
+func brain() -> VillagerBrain:
+	return _brain
+
+
+func brain_model() -> Node3D:
+	return _model
+
+
+func brain_alive() -> bool:
+	return _brain != null and visible and _brain.alive()
+
+
+func take_hit(amount: float, element: String, from: Variant) -> void:
+	if _brain != null and visible:
+		_brain.take_hit(amount, element, from)
+
+
+func brain_hunted(beast: Node3D) -> void:
+	if _brain != null:
+		_brain.hunted(beast)
+
+
+func brain_saved(beast: Node3D) -> void:
+	if _brain != null:
+		_brain.saved_from(beast)
+
+
+func brain_beast_gone(beast: Node3D) -> void:
+	if _brain != null:
+		_brain.beast_gone(beast)
+
+
+func brain_walk(point: Vector3, speed: float, delta: float) -> void:
+	_walk_at(point, speed, delta)
+
+
+func brain_stop() -> void:
+	_stop()
+
+
+func brain_face(dir: Vector3, delta: float) -> void:
+	_face(dir, delta)
+
+
+func brain_anim(anim: String) -> void:
+	if _model == null:
+		return
+	if not _model.has_anim(anim):
+		anim = "Idle"
+	if anim == "Death":
+		if _model.current != "Death":
+			_model.play_once("Death", "Death")
+		return
+	if _model.current != anim:
+		_model.play(anim)
 
 
 ## While the story needs this villager (calling Ethan over, talking, saying a

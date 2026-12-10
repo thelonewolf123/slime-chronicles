@@ -19,6 +19,18 @@ const GROWTH_PRECISION := 6
 
 const PROPS_PATH := "res://data/world/props.json"
 
+## The wider forest (docs: "use forest trees for logs"). A baked tree outside
+## the adopted ring only becomes a record once something happens to it (marked,
+## cut), so the save holds changes, not 9,000 untouched trees. Felled trees of
+## every kind leave a permanent stump; new trees only come from planting.
+const CUT_REACH := 3.0              ## Ethan must be this close to cut a tree
+const PLANT_DAYS := 30.0            ## a planted fastwood sapling is full size in 30 days
+const PLANT_SPACING := 2.5          ## from any other tree, stump or sapling
+const PLANT_START := 0.0
+const GRID := 16.0                  ## spatial cells for baked tree lookups
+static var _tree_grid: Dictionary = {}   ## Vector2i cell -> Array[prop index]
+static var _grid_built := false
+
 ## Parsed props.json, loaded once per process. The world data is immutable.
 static var _props_cache: Dictionary = {}
 static var _props_loaded: bool = false
@@ -36,8 +48,19 @@ func _init() -> void:
 static func adopt(world: SimWorld, centre: Vector3, radius: float = ADOPT_RADIUS) -> void:
 	var trees := world.store("trees")
 	var outcrops := world.store("outcrops")
-	if not trees.is_empty() or not outcrops.is_empty():
+	if bool(world.flags.get("trees_adopted", false)) or not outcrops.is_empty():
 		return
+	# Older saves adopted already (a record that is neither a forest tree
+	# touched by Ethan nor a planted one); trees cut or marked before the camp
+	# existed keep their records.
+	var recorded := {}
+	for key in trees:
+		var t: Dictionary = trees[key]
+		if not bool(t.get("wild", false)) and not bool(t.get("planted", false)):
+			world.flags["trees_adopted"] = true
+			return
+		recorded[int(t.get("prop", -1))] = true
+	world.flags["trees_adopted"] = true
 	var props := _props()
 	var models: Array = props.get("models", [])
 	var items: Array = props.get("items", [])
@@ -56,6 +79,8 @@ static func adopt(world: SimWorld, centre: Vector3, radius: float = ADOPT_RADIUS
 		if _flat_dist(at, centre) > radius:
 			continue
 		if _is_tree_model(model):
+			if recorded.has(index):
+				continue
 			var tree_id: int = world.ids.next()
 			trees[tree_id] = {
 				"prop": index,
@@ -81,6 +106,9 @@ static func adopt(world: SimWorld, centre: Vector3, radius: float = ADOPT_RADIUS
 
 func register_commands(registry: CommandRegistry) -> void:
 	registry.register("mark_tree", _validate_mark_tree, _apply_mark_tree)
+	registry.register("mark_wild_tree", _validate_wild, _apply_mark_wild)
+	registry.register("cut_tree", _validate_cut, _apply_cut)
+	registry.register("plant_tree", _validate_plant, _apply_plant)
 	registry.register("mark_outcrop", _validate_mark_outcrop, _apply_mark_outcrop)
 
 
@@ -127,24 +155,23 @@ func tick(world: SimWorld) -> void:
 	_sync_jobs(world)
 
 
-## Stumps become saplings at regrow_at; saplings grow until they stand again.
+## Saplings grow until they stand. Stumps stay stumps: cutting a tree is a
+## permanent change to the valley (only planting brings trees back).
 func _regrow(world: SimWorld) -> void:
 	var tpd := maxf(1.0, float(world.clock.ticks_per_day))
-	var growth := GROWTH_PER_DAY * float(DT) / tpd
-	var now := world.clock.tick
 	var trees := world.store("trees")
 	var keys: Array = trees.keys()
 	keys.sort()
 	for key in keys:
 		var tree: Dictionary = trees[key]
 		match str(tree.get("state", "standing")):
-			"stump":
-				if now >= int(tree.get("regrow_at", 0)):
-					tree["state"] = "sapling"
-					tree["growth"] = SAPLING_GROWTH
 			"sapling":
-				var grown := float(tree.get("growth", 0.0)) + growth
+				var grown := float(tree.get("growth", 0.0)) + GROWTH_PER_DAY * float(DT) / tpd
+				if bool(tree.get("planted", false)):
+					# Exactly PLANT_DAYS from planting (no rounding drift).
+					grown = float(world.clock.tick - int(tree.get("planted_tick", 0))) / (PLANT_DAYS * tpd)
 				if grown >= 1.0:
+					world.emit("tree_grown", {"tree": int(key)})
 					tree["state"] = "standing"
 					tree["growth"] = 1.0
 				else:
@@ -238,6 +265,231 @@ func _drop_job(world: SimWorld, job_id: int, reason: String) -> void:
 	JobSystem.release(world, job_id, reason)
 	jobs.erase(job_id)
 	world.emit("job_dropped", {"id": job_id, "kind": kind, "reason": reason})
+
+
+# --- the wider forest: cutting, marking and planting ------------------------------
+
+## The record standing for baked prop `prop`, or 0.
+static func record_for_prop(world: SimWorld, prop: int) -> int:
+	if prop < 0:
+		return 0
+	var trees := world.store("trees")
+	for key in trees:
+		if int((trees[key] as Dictionary).get("prop", -1)) == prop:
+			return int(key)
+	return 0
+
+
+## A record for a baked forest tree, made the first time something touches it.
+static func adopt_prop(world: SimWorld, prop: int) -> int:
+	var existing := record_for_prop(world, prop)
+	if existing != 0:
+		return existing
+	var info := prop_tree(prop)
+	if info.is_empty():
+		return 0
+	var tree_id: int = world.ids.next()
+	world.store("trees")[tree_id] = {
+		"prop": prop, "model": str(info.model), "pos": Items.arr(info.pos),
+		"state": "standing", "marked": false, "growth": 1.0, "regrow_at": 0, "wild": true,
+	}
+	return tree_id
+
+
+## {model, pos} of a baked tree prop, or {} when it isn't a tree.
+static func prop_tree(prop: int) -> Dictionary:
+	var props := _props()
+	var items: Array = props.get("items", [])
+	var models: Array = props.get("models", [])
+	if prop < 0 or prop >= items.size():
+		return {}
+	var v: Array = items[prop]
+	var model := str(models[int(v[0])])
+	if not _is_tree_model(model):
+		return {}
+	return {"model": model, "pos": Vector3(float(v[1]), float(v[2]), float(v[3]))}
+
+
+## The closest tree that can be cut near pos, as {tree, prop, pos}; {} if none.
+## Covers records (camp trees, planted trees, marked forest trees) and the
+## untouched baked forest.
+static func nearest_cuttable(world: SimWorld, pos: Vector3, max_dist: float) -> Dictionary:
+	var best := {}
+	var best_d := max_dist
+	var claimed := {}
+	var trees := world.store("trees")
+	var keys: Array = trees.keys()
+	keys.sort()
+	for key in keys:
+		var t: Dictionary = trees[key]
+		claimed[int(t.get("prop", -1))] = true
+		if str(t.get("state", "")) != "standing":
+			continue
+		var at := Items.vec(t.get("pos", []))
+		var d := _flat_dist(pos, at)
+		if d <= best_d:
+			best_d = d
+			best = {"tree": int(key), "prop": int(t.get("prop", -1)), "pos": at}
+	for prop in props_near(pos, max_dist):
+		if claimed.has(prop):
+			continue
+		var info := prop_tree(prop)
+		var d := _flat_dist(pos, info.pos)
+		if d < best_d:
+			best_d = d
+			best = {"tree": 0, "prop": prop, "pos": info.pos}
+	return best
+
+
+## Baked tree prop indices within radius of pos (spatial grid, built once).
+static func props_near(pos: Vector3, radius: float) -> Array[int]:
+	_build_grid()
+	var out: Array[int] = []
+	var c0 := Vector2i(floori((pos.x - radius) / GRID), floori((pos.z - radius) / GRID))
+	var c1 := Vector2i(floori((pos.x + radius) / GRID), floori((pos.z + radius) / GRID))
+	var items: Array = _props().get("items", [])
+	for cx in range(c0.x, c1.x + 1):
+		for cz in range(c0.y, c1.y + 1):
+			for prop in _tree_grid.get(Vector2i(cx, cz), []):
+				var v: Array = items[prop]
+				if Vector2(float(v[1]) - pos.x, float(v[3]) - pos.z).length() <= radius:
+					out.append(int(prop))
+	out.sort()
+	return out
+
+
+static func _build_grid() -> void:
+	if _grid_built:
+		return
+	_grid_built = true
+	var props := _props()
+	var models: Array = props.get("models", [])
+	var items: Array = props.get("items", [])
+	for i in items.size():
+		var v = items[i]
+		if typeof(v) != TYPE_ARRAY or (v as Array).size() < 4:
+			continue
+		if not _is_tree_model(str(models[int(v[0])])):
+			continue
+		var cell := Vector2i(floori(float(v[1]) / GRID), floori(float(v[3]) / GRID))
+		if not _tree_grid.has(cell):
+			_tree_grid[cell] = []
+		(_tree_grid[cell] as Array).append(i)
+
+
+## Logs a tree gives: a full tree 3, a half-grown one 2, a young one 1.
+static func logs_for(tree: Dictionary) -> int:
+	var g := float(tree.get("growth", 1.0))
+	return 3 if g >= 1.0 else (2 if g >= 0.5 else 1)
+
+
+## Fell a tree for good: a stump stays, logs drop beside it.
+static func fell(world: SimWorld, tree_id: int, by: int) -> int:
+	var tree: Dictionary = world.store("trees")[tree_id]
+	var logs := logs_for(tree)
+	tree["state"] = "stump"
+	tree["marked"] = false
+	tree["growth"] = 0.0
+	tree["regrow_at"] = 0
+	tree["felled_by"] = by
+	var pos := Items.vec(tree.get("pos", []))
+	for i in logs:
+		Items.spawn(world, "log", 1, JobSystem._spawn_spot(pos, i))
+	world.emit("tree_felled", {"tree": tree_id, "by": by, "logs": logs})
+	return logs
+
+
+func _validate_wild(world: SimWorld, cmd: SimCommand) -> String:
+	var prop := int(cmd.args.get("prop", -1))
+	if prop_tree(prop).is_empty():
+		return "that is not a tree"
+	var rec := record_for_prop(world, prop)
+	if rec != 0 and str((world.store("trees")[rec] as Dictionary).get("state", "")) != "standing":
+		return "only standing trees can be marked"
+	return ""
+
+
+## Mark a forest tree beyond the camp ring for the villagers to fell.
+func _apply_mark_wild(world: SimWorld, cmd: SimCommand) -> void:
+	var tree_id := adopt_prop(world, int(cmd.args.get("prop", -1)))
+	if tree_id != 0:
+		(world.store("trees")[tree_id] as Dictionary)["marked"] = bool(cmd.args.get("marked", true))
+		world.emit("tree_marked", {"tree": tree_id})
+
+
+func _validate_cut(world: SimWorld, cmd: SimCommand) -> String:
+	if cmd.actor != -1:
+		return "cut_tree is a player command"
+	var tree_id := int(cmd.args.get("tree", 0))
+	var at := Vector3.INF
+	if tree_id != 0:
+		var t: Dictionary = world.store("trees").get(tree_id, {})
+		if t.is_empty():
+			return "no such tree"
+		if str(t.get("state", "")) != "standing":
+			return "that tree is already down"
+		at = Items.vec(t.get("pos", []))
+	else:
+		var prop := int(cmd.args.get("prop", -1))
+		var info := prop_tree(prop)
+		if info.is_empty():
+			return "that is not a tree"
+		var rec := record_for_prop(world, prop)
+		if rec != 0 and str((world.store("trees")[rec] as Dictionary).get("state", "")) != "standing":
+			return "that tree is already down"
+		at = info.pos
+	if cmd.args.has("from") and _flat_dist(Items.vec(cmd.args.get("from", [])), at) > CUT_REACH + 0.5:
+		return "too far away"
+	return ""
+
+
+## Ethan cuts a tree down himself.
+func _apply_cut(world: SimWorld, cmd: SimCommand) -> void:
+	var tree_id := int(cmd.args.get("tree", 0))
+	if tree_id == 0:
+		tree_id = adopt_prop(world, int(cmd.args.get("prop", -1)))
+	fell(world, tree_id, -1)
+
+
+## Why a fastwood sapling can't go at pos ("" when it can). The terrain test
+## (soil, grass or forest floor, not rock, sand, water or a steep slope) is
+## the caller's, since the sim has no terrain; this checks what the sim owns.
+static func plant_blocked(world: SimWorld, pos: Vector3) -> String:
+	var trees := world.store("trees")
+	var claimed := {}
+	for key in trees:
+		var t: Dictionary = trees[key]
+		claimed[int(t.get("prop", -1))] = true
+		if _flat_dist(pos, Items.vec(t.get("pos", []))) < PLANT_SPACING:
+			return "too close to another tree"
+	for prop in props_near(pos, PLANT_SPACING):
+		if not claimed.has(prop):
+			return "too close to another tree"
+	if ConstructionSystem.site_at(world, pos) != 0:
+		return "something is built here"
+	if FarmSystem.field_at(world, pos, 1.0) != 0:
+		return "that's a field: crops grow here"
+	if Items.stockpile_at(world, pos) != 0:
+		return "the stores are here"
+	return ""
+
+
+func _validate_plant(world: SimWorld, cmd: SimCommand) -> String:
+	if cmd.actor != -1:
+		return "plant_tree is a player command"
+	if (cmd.args.get("pos", []) as Array).size() < 3:
+		return "no position"
+	return plant_blocked(world, Items.vec(cmd.args.get("pos", [])))
+
+
+func _apply_plant(world: SimWorld, cmd: SimCommand) -> void:
+	var tree_id: int = world.ids.next()
+	world.store("trees")[tree_id] = {
+		"prop": -1, "model": "fastwood", "pos": cmd.args.get("pos", []),
+		"state": "sapling", "marked": false, "growth": PLANT_START, "regrow_at": 0,
+		"planted": true, "planted_tick": world.clock.tick,
+	}
+	world.emit("tree_planted", {"tree": tree_id})
 
 
 # --- queries -----------------------------------------------------------------

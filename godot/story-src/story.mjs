@@ -94,7 +94,8 @@ export const COLLECTIBLES = {
 }
 export const KILL_RESOURCES = { thornhound: { food: 2 } }
 // Respawning resource pickups scattered through the world (count per biome).
-export const RESOURCE_NODES = { respawn: 240, deadwood: { biome: ['forest', 'grass', 'soil'], count: 90 }, stone_chunk: { biome: ['grass', 'rock', 'soil'], count: 70 }, wild_berries: { biome: ['grass', 'forest'], count: 60 } }
+// Wild finds live in the sim (ForageSystem): regrow_days 0 = never comes back.
+export const RESOURCE_NODES = { deadwood: { biome: ['forest', 'grass', 'soil'], count: 90, regrow_days: 3 }, stone_chunk: { biome: ['grass', 'rock', 'soil'], count: 70, regrow_days: 0 }, wild_berries: { biome: ['grass', 'forest'], count: 60, regrow_days: 4 } }
 // Roaming creatures (respawn when far away). `from`: they appear once that quest starts.
 export const ROAMERS = [
   { enemy: 'scavenger', at: 'riverbed', offset: [6, 40], count: 2, from: 'c1_refugees' },

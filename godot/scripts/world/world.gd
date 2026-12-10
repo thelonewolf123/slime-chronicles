@@ -693,6 +693,30 @@ func paint_soil(center: Vector3, radius: float) -> void:
 			mi.mesh = _build_chunk(cells.position.x, cells.position.y, cells.end.x, cells.end.y)
 
 
+## Why nothing can be planted at (x, z), or "" when the ground takes a tree:
+## grass, forest floor or bare soil, above the water and not too steep.
+func plant_ground(x: float, z: float) -> String:
+	var i := int(round((x + half) / step))
+	var j := int(round((z + half) / step))
+	if i < 1 or j < 1 or i >= size - 1 or j >= size - 1:
+		return "beyond the valley"
+	if height_at(x, z) < water_level + 0.4:
+		return "too wet to plant here"
+	var b := _biome(i, j)
+	match b:
+		0, 1:
+			return "nothing takes root in sand"
+		4:
+			return "bare rock: no soil to plant in"
+		5:
+			return "the ground is frozen"
+		BIOME_PATH:
+			return "the path is packed too hard"
+	if _normal(i, j).y < 0.82:
+		return "too steep to plant here"
+	return ""
+
+
 func place_position(key: String) -> Vector3:
 	var place = places.get(key)
 	if typeof(place) != TYPE_DICTIONARY:

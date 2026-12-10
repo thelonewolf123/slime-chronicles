@@ -163,6 +163,8 @@ func offers_party(npc_id: String) -> bool:
 		return false
 	if VillageSystem.in_party(Sim.world, cid):
 		return true
+	if CrimeSystem.state_at_least(Sim.world, "uneasy") or SocialSystem.opinion_of_ethan(Sim.world, cid) < -20.0:
+		return false
 	var age := int((Defs.citizens.get(npc_id, {}) as Dictionary).get("age", 30))
 	return age >= CitizenSystem.ADULT_AGE and VillageSystem.party_room(Sim.world) > 0 \
 		and int(VillageSystem.PARTY_SIZE.get(VillageSystem.tier(Sim.world), 0)) > 0

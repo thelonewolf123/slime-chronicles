@@ -1261,16 +1261,8 @@ func _work_needed(job: Dictionary) -> float:
 	return maxf(1.0, float(job.get("work_needed", 1.0)))
 
 
-func _fell_done(world: SimWorld, job: Dictionary, tree: Dictionary, citizen_id: int) -> void:
-	var logs := FELL_LOGS_GROWN if float(tree.get("growth", 1.0)) >= 1.0 else FELL_LOGS
-	tree["state"] = "stump"
-	tree["marked"] = false
-	tree["growth"] = 0.0
-	tree["regrow_at"] = world.clock.tick + REGROW_DAYS * maxi(1, world.clock.ticks_per_day)
-	var pos := Items.vec(tree.get("pos", []))
-	for i in logs:
-		Items.spawn(world, "log", 1, _spawn_spot(pos, i))
-	world.emit("tree_felled", {"tree": int(job.get("target", 0)), "by": citizen_id, "logs": logs})
+func _fell_done(world: SimWorld, job: Dictionary, _tree: Dictionary, citizen_id: int) -> void:
+	NatureSystem.fell(world, int(job.get("target", 0)), citizen_id)
 
 
 func _quarry_done(world: SimWorld, job: Dictionary, outcrop: Dictionary, citizen_id: int) -> void:

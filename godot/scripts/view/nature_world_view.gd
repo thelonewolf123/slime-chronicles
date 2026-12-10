@@ -111,17 +111,35 @@ func sync() -> void:
 		_tree_states[tree_id] = state
 
 		var prop := int(record.get("prop", -1))
-		_hide_prop(prop)
-
 		var pos := Items.vec(record.get("pos", []))
 		var origin := Vector3(pos.x, Game.height_at(pos.x, pos.z), pos.z)
-		var yaw := _prop_yaw(prop)
+		var wild_standing := bool(record.get("wild", false)) and state == "standing"
+		if wild_standing:
+			# A forest tree still standing keeps its own baked model (and
+			# collision); only its ribbon is drawn here.
+			_show_prop(prop)
+			_free_body(_tree_bodies, tree_id)
+			if bool(record.get("marked", false)):
+				ribbon_xforms.append(Transform3D(Basis(), origin + Vector3(0.0, TREE_RIBBON_HEIGHT, 0.0)))
+				ribbon_sig.append([0, tree_id, 0])
+			continue
+		_hide_prop(prop)
+		var yaw := _prop_yaw(prop) if prop >= 0 else float(SimRng.hash_string("tree|%d" % tree_id) % 628) / 100.0
 
 		var factor := 1.0
-		if state == "sapling":
-			factor = 0.4 + clampf(float(record.get("growth", 0.2)), 0.0, 1.0) * 0.6
-		var basis := Basis(Vector3.UP, yaw).scaled(Vector3.ONE * factor)
 		var asset := str(TREE_MODELS[state])
+		var growth := clampf(float(record.get("growth", 0.2)), 0.0, 1.0)
+		if state == "sapling" and bool(record.get("planted", false)):
+			# A fastwood: a knee-high sapling for the first ten days or so,
+			# then a young tree filling out to full size at thirty.
+			if growth < 0.35:
+				factor = 0.25 + growth / 0.35 * 0.75
+			else:
+				asset = str(TREE_MODELS["standing"])
+				factor = 0.3 + (growth - 0.35) / 0.65 * 0.7
+		elif state == "sapling":
+			factor = 0.4 + growth * 0.6
+		var basis := Basis(Vector3.UP, yaw).scaled(Vector3.ONE * factor)
 		if not pending.has(asset):
 			pending[asset] = []
 			signatures[asset] = []
@@ -396,6 +414,13 @@ func _hide_prop(prop: int) -> void:
 		return
 	Game.world.set_prop_hidden(prop, true)
 	_hidden[prop] = true
+
+
+func _show_prop(prop: int) -> void:
+	if prop < 0 or Game.world == null or not _hidden.has(prop):
+		return
+	Game.world.set_prop_hidden(prop, false)
+	_hidden.erase(prop)
 
 
 func _prop_yaw(prop: int) -> float:

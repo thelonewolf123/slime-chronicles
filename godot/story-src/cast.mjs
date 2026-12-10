@@ -12,6 +12,12 @@ export const CAST = {
   Elsie: { voice: 'Leda', instructions: 'Elsie, a young woman who grew up farming: gentle, hopeful and observant, a little shy, speaks about land and water with quiet longing.' },
   'Old Tom': { voice: 'Algenib', instructions: 'Old Tom, an elderly timber cutter: gravelly, slow and wry, with the patience of a man who has felled a thousand trees. Grumbles, but kindly.' },
   Clara: { voice: 'Gacrux', instructions: 'Clara, a practical builder in her thirties: brisk, capable and matter-of-fact, thinks in measurements and loads, dry wit.' },
+  Garth: { voice: 'Rasalgethi', instructions: 'Garth, a stocky Tollen digger in his forties who knows water and earth: warm, gravelly, curious and hard-working, chuckles easily, blunt when crossed.' },
+  Ivy: { voice: 'Erinome', instructions: 'Ivy, the camp record keeper in her late twenties: precise, quick and a little prim, counts everything, dry and earnest; shaky when frightened.' },
+  'Granny Wen': { voice: 'Vindemiatrix', instructions: 'Granny Wen, a seventy-one-year-old healer and storyteller: soft, warm and unhurried, a grandmother voice with a twinkle; steel underneath when she scolds.' },
+  Rowan: { voice: 'Achird', instructions: 'Rowan, the camp watchman, thirty: low, alert and clipped, a soldier\'s economy of words, protective; commanding in a fight.' },
+  Hana: { voice: 'Autonoe', instructions: 'Hana, the camp cook in her forties: big-hearted, bustling and bossy in a motherly way, quick to laugh and quick to scold.' },
+  Fennick: { voice: 'Sadachbia', instructions: 'Fennick, a wiry nineteen-year-old scavenger: fast-talking, cheeky and restless, a nervous laugh, more bravado than courage.' },
   Nina: { voice: 'Zephyr', instructions: 'Nina, a brave little girl about eight years old: curious, quick and earnest, unafraid of the strange creature, whispers when excited. Natural, not cartoonish.' },
   Stoneback: { voice: 'Fenrir', instructions: 'Stoneback, an ancient earth creature the size of a hill: deep, slow, grinding and enormous, every word like rocks shifting. Weary and territorial rather than cruel.' },
   // --- legacy cast -----------------------------------------------------------

@@ -19,6 +19,7 @@ func _process(delta: float) -> void:
 
 	var citizens := Sim.world.store("citizens")
 	var present := CitizenSystem.present(Sim.world)
+	present.append_array(CrimeSystem.bodies(Sim.world))   # the dead lie where they fell until buried
 	var seen: Dictionary = {}
 	var ref := _reference_position()
 	var played := _story_keys()

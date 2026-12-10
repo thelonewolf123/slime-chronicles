@@ -35,6 +35,8 @@ var _tool: Node3D = null
 var _held_def: String = ""
 var _tool_def: String = ""
 var _scenes: Dictionary = {}       ## asset path -> PackedScene (or null)
+var _brain: VillagerBrain = null
+var _dead := false
 
 
 func setup(p_citizen_id: int, record: Dictionary) -> void:
@@ -80,6 +82,9 @@ func setup(p_citizen_id: int, record: Dictionary) -> void:
 	var pos := Items.vec(record.get("pos", []))
 	global_position = Vector3(pos.x, Game.height_at(pos.x, pos.z), pos.z)
 
+	_brain = VillagerBrain.new(self, key)
+	add_child(_brain)
+
 
 func update_from(record: Dictionary, delta: float, p_lod: int) -> void:
 	lod = p_lod
@@ -92,6 +97,17 @@ func update_from(record: Dictionary, delta: float, p_lod: int) -> void:
 		return
 
 	visible = true
+	if str(record.get("status", "")) == "dead":
+		_lie_dead(record)
+		return
+	if _brain != null and _brain.overriding:
+		# Fighting, fleeing or lying hurt: the brain moves the body.
+		if _model != null:
+			_model.set_paused(false)
+		if _interactable != null:
+			_interactable.enabled = _brain.mode == "" or _brain.mode == "wary"
+		_update_label(delta)
+		return
 	_update_hands(record)
 	var spot := Items.vec(record.get("pos", []))
 	spot.y = Game.height_at(spot.x, spot.z)
@@ -135,6 +151,102 @@ func update_from(record: Dictionary, delta: float, p_lod: int) -> void:
 			_interactable.enabled = false
 		if _label != null:
 			_label.visible = false
+
+
+func _lie_dead(record: Dictionary) -> void:
+	if not _dead:
+		_dead = true
+		add_to_group("villager_bodies")
+		remove_from_group("villagers")
+		if _brain != null:
+			_brain.queue_free()
+			_brain = null
+		if _model != null:
+			_model.set_paused(false)
+			_model.play_once("Death", "Death") if _model.has_anim("Death") else _model.play("Idle")
+		if _interactable != null:
+			_interactable.prompt_text = "Mourn"
+		if _label != null:
+			_label.text = "%s (dead)" % str(record.get("name", ""))
+	var spot := Items.vec(record.get("pos", []))
+	global_position = Vector3(spot.x, Game.height_at(spot.x, spot.z), spot.z)
+	if _interactable != null:
+		_interactable.enabled = true
+
+
+# --- brain host (VillagerBrain) ---------------------------------------------------
+
+func brain() -> VillagerBrain:
+	return _brain
+
+
+func brain_model() -> Node3D:
+	return _model
+
+
+func brain_alive() -> bool:
+	return _brain != null and _brain.alive()
+
+
+func take_hit(amount: float, element: String, from: Variant) -> void:
+	if _brain != null:
+		_brain.take_hit(amount, element, from)
+
+
+func brain_hunted(beast: Node3D) -> void:
+	if _brain != null:
+		_brain.hunted(beast)
+
+
+func brain_saved(beast: Node3D) -> void:
+	if _brain != null:
+		_brain.saved_from(beast)
+
+
+func brain_beast_gone(beast: Node3D) -> void:
+	if _brain != null:
+		_brain.beast_gone(beast)
+
+
+func brain_walk(point: Vector3, speed: float, delta: float) -> void:
+	var here := global_position
+	var flat := Vector3(point.x - here.x, 0.0, point.z - here.z)
+	var d := flat.length()
+	if d < 0.05:
+		brain_stop()
+		return
+	var step := minf(speed * delta, d)
+	var dir := flat / d
+	var next := here + dir * step
+	next.y = Game.height_at(next.x, next.z)
+	global_position = next
+	_face(dir, delta)
+	brain_anim("Run" if speed > 2.4 else "Walk")
+
+
+func brain_stop() -> void:
+	pass
+
+
+func brain_face(dir: Vector3, delta: float) -> void:
+	dir.y = 0.0
+	if dir.length_squared() > 0.0001:
+		_face(dir.normalized(), delta)
+
+
+func brain_anim(anim: String) -> void:
+	if _model == null:
+		return
+	if not _model.has_anim(anim):
+		anim = "Idle"
+	if anim == "Death":
+		if _anim != "Death":
+			_model.play_once("Death", "Death")
+			_anim = "Death"
+		return
+	if anim != _anim:
+		_model.play(anim)
+		_anim = anim
 
 
 func _animation(record: Dictionary, moving: bool) -> String:
@@ -314,6 +426,9 @@ func _tint(key: String) -> Dictionary:
 
 
 func _on_interacted(_player: Node3D) -> void:
+	if _dead:
+		Events.toast.emit("You stand a moment over %s." % _label.text.replace(" (dead)", ""))
+		return
 	_talk()
 
 

@@ -29,6 +29,8 @@ signal skill_unlocked(skill_id: String)
 signal form_unlocked(form_id: String)
 signal organ_gained(organ_id: String)        ## a new organ grew from absorbed remains
 signal form_changed(form_id: String)
+## A villager said something on their own (VillagerBrain.say).
+signal villager_bark(key: String, trigger: String, text: String)
 signal boss_changed(enemy: Node)               ## null hides the boss bar
 signal hour_changed(hour: int)
 signal sfx(name: String, at: Vector3)          ## Vector3.INF = non-positional

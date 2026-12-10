@@ -601,6 +601,8 @@ func _validate_pitch(world: SimWorld, cmd: SimCommand) -> String:
 	var citizen_id := int(cmd.args.get("citizen", 0))
 	if not citizen_id in CitizenSystem.present(world):
 		return "no such citizen here"
+	if CrimeSystem.state_at_least(world, "suspicious") or SocialSystem.opinion_of_ethan(world, citizen_id) < -30.0:
+		return "they won't hear your ideas while they suspect you"
 	if not citizen_id in candidates(world, concept_id):
 		var spec: Dictionary = (Defs.concepts[concept_id] as Dictionary).get("specialist", {})
 		return "they lack the %s for it" % str(spec.get("skill", "skill"))

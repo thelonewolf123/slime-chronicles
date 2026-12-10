@@ -1,0 +1,1219 @@
+{
+ "_doc": "Short spoken lines villagers say on their own (docs/NPC_AI.md §5.7). lines[key][trigger] = [text, ...]. Voiced by story-src/gen-voices.mjs under the citizen's display name. convos are overheard NPC-to-NPC exchanges: [speaker key, text] pairs. dialogue: Mira's lines in VillageMood (voiced, kept in sync by hand).",
+ "cooldown": 30.0,
+ "global": 6.0,
+ "lines": {
+  "mira": {
+   "greet": [
+    "There you are. Keep your eyes open out there.",
+    "Little one. Good to see you whole."
+   ],
+   "wary": [
+    "I'm watching you. Remember that."
+   ],
+   "greet_back_warm": [
+    "Hello yourself. We're glad you're with us."
+   ],
+   "greet_back_cold": [
+    "Say what you want and move on."
+   ],
+   "antagonized": [
+    "Try that again and see what happens."
+   ],
+   "gift": [
+    "For the stores? Thank you. Every bit counts."
+   ],
+   "hit_accident": [
+    "Careful! That was me."
+   ],
+   "hit_angry": [
+    "Enough! Back off, now!"
+   ],
+   "fight": [
+    "You'll not hurt my people!"
+   ],
+   "flee": [
+    "Everyone, get back!"
+   ],
+   "down": [
+    "Ugh… I'm down… I'm down…"
+   ],
+   "scream": [
+    "Beast! To me, all of you!"
+   ],
+   "saved": [
+    "You came for me. I won't forget that."
+   ],
+   "beast_killed": [
+    "Good. One less thing hunting us."
+   ],
+   "fight_seen": [
+    "Stay clear of it, everyone!"
+   ],
+   "new_form": [
+    "You've changed again. Is there no end to you?"
+   ],
+   "bump": [
+    "Mind where you're going."
+   ],
+   "work": [
+    "Keep at it. We're nearly there.",
+    "Fire, walls, food. One thing at a time."
+   ],
+   "night": [
+    "Get some rest. Tomorrow won't wait."
+   ],
+   "injured": [
+    "It's nothing. I've had worse."
+   ],
+   "grief": [
+    "We lost one of our own. I should have kept them safe."
+   ],
+   "whisper": [
+    "Something's wrong, and I'll find out what."
+   ],
+   "get_out": [
+    "Get out of this camp. Now."
+   ],
+   "mourn": [
+    "We remember. We always remember."
+   ],
+   "listen": [
+    "Go on, Wen. Tell it again."
+   ]
+  },
+  "garth": {
+   "greet": [
+    "Ground's dry today. Good for digging.",
+    "Morning. Mind the trench."
+   ],
+   "wary": [
+    "You keep your distance from me."
+   ],
+   "greet_back_warm": [
+    "Ha! Good to see you, little engineer."
+   ],
+   "greet_back_cold": [
+    "Hm. Busy."
+   ],
+   "antagonized": [
+    "You want to dig your own grave? Keep going."
+   ],
+   "gift": [
+    "Oh, that's useful. Thank you kindly."
+   ],
+   "hit_accident": [
+    "Oi! Watch it!"
+   ],
+   "hit_angry": [
+    "Do that once more, I dare you!"
+   ],
+   "fight": [
+    "Right, that's it!"
+   ],
+   "flee": [
+    "I'm not dying in a ditch for this!"
+   ],
+   "down": [
+    "Aargh… can't… get up…"
+   ],
+   "scream": [
+    "Help! It's on me! Help!"
+   ],
+   "saved": [
+    "You pulled me out of that. I owe you."
+   ],
+   "beast_killed": [
+    "Ha! That's how it's done."
+   ],
+   "fight_seen": [
+    "Get it, slime!"
+   ],
+   "new_form": [
+    "What in the deep earth is that shape?"
+   ],
+   "bump": [
+    "Easy there."
+   ],
+   "work": [
+    "A gentle fall all the way. That's the trick.",
+    "Water goes where you ask it, if you ask nicely."
+   ],
+   "night": [
+    "My back's done for the day."
+   ],
+   "injured": [
+    "Took a knock. I'll mend."
+   ],
+   "grief": [
+    "Doesn't feel right, one less shovel."
+   ],
+   "whisper": [
+    "Did you hear what they said about the slime?"
+   ],
+   "get_out": [
+    "You're not welcome here. Go."
+   ],
+   "mourn": [
+    "Rest easy, friend. The ground will keep you."
+   ],
+   "listen": [
+    "I like this one."
+   ]
+  },
+  "ben": {
+   "greet": [
+    "Hey. Need something lifted?",
+    "All right?"
+   ],
+   "wary": [
+    "Don't."
+   ],
+   "greet_back_warm": [
+    "Heh. Hello, little one."
+   ],
+   "greet_back_cold": [
+    "What."
+   ],
+   "antagonized": [
+    "Keep it up. See where it gets you."
+   ],
+   "gift": [
+    "Huh. Thanks."
+   ],
+   "hit_accident": [
+    "Hey!"
+   ],
+   "hit_angry": [
+    "That's twice. Stop."
+   ],
+   "fight": [
+    "Come on, then!"
+   ],
+   "flee": [
+    "I'm out!"
+   ],
+   "down": [
+    "Oof… give me a minute…"
+   ],
+   "scream": [
+    "Get off me! Help!"
+   ],
+   "saved": [
+    "Thanks. Really."
+   ],
+   "beast_killed": [
+    "Good riddance."
+   ],
+   "fight_seen": [
+    "Watch yourself!"
+   ],
+   "new_form": [
+    "New shape. Fine by me."
+   ],
+   "bump": [
+    "Oof. Small but solid."
+   ],
+   "work": [
+    "Heavy thing, here I come.",
+    "One more load."
+   ],
+   "night": [
+    "Bed. Now."
+   ],
+   "injured": [
+    "Ribs. Ow."
+   ],
+   "grief": [
+    "Should've been there."
+   ],
+   "whisper": [
+    "People are talking. About you."
+   ],
+   "get_out": [
+    "Leave. Before I make you."
+   ],
+   "mourn": [
+    "Goodbye, friend."
+   ],
+   "listen": [
+    "Shh. She's starting."
+   ]
+  },
+  "elsie": {
+   "greet": [
+    "Have you seen the fields? They're starting to come up.",
+    "Hello! Isn't the light lovely today?"
+   ],
+   "wary": [
+    "Please… just stay over there."
+   ],
+   "greet_back_warm": [
+    "Oh! Hello to you too."
+   ],
+   "greet_back_cold": [
+    "Um. Hello."
+   ],
+   "antagonized": [
+    "Why would you say that?"
+   ],
+   "gift": [
+    "For us? That's so kind."
+   ],
+   "hit_accident": [
+    "Ow! That hurt!"
+   ],
+   "hit_angry": [
+    "Stop it! Please stop!"
+   ],
+   "fight": [
+    "Leave us alone!"
+   ],
+   "flee": [
+    "Somebody help!"
+   ],
+   "down": [
+    "Ah… everything's spinning…"
+   ],
+   "scream": [
+    "Help me! Please!"
+   ],
+   "saved": [
+    "You saved me. Thank you, thank you."
+   ],
+   "beast_killed": [
+    "Is it gone? Truly gone?"
+   ],
+   "fight_seen": [
+    "Be careful!"
+   ],
+   "new_form": [
+    "Oh! You look different. I like it."
+   ],
+   "bump": [
+    "Oh! Sorry, sorry."
+   ],
+   "work": [
+    "Grow, little ones. Please grow.",
+    "A dry week and some water. That's all we need."
+   ],
+   "night": [
+    "The stars are out. Goodnight."
+   ],
+   "injured": [
+    "It stings. I'll be all right."
+   ],
+   "grief": [
+    "I keep looking for them by the fire."
+   ],
+   "whisper": [
+    "I don't know what to believe any more."
+   ],
+   "get_out": [
+    "Please just go away!"
+   ],
+   "mourn": [
+    "I'll plant something here for you."
+   ],
+   "listen": [
+    "I love this story."
+   ]
+  },
+  "nina": {
+   "greet": [
+    "Slime! Slime! Can you bounce?",
+    "Hi! I saved you a berry. I ate it. Sorry."
+   ],
+   "wary": [
+    "Mama says I shouldn't play with you any more."
+   ],
+   "greet_back_warm": [
+    "Hi hi hi!"
+   ],
+   "greet_back_cold": [
+    "…Hi."
+   ],
+   "antagonized": [
+    "That's mean! I'm telling!"
+   ],
+   "gift": [
+    "For me? Wow!"
+   ],
+   "child_hit": [
+    "Hey! That's not nice!",
+    "Ow! Why'd you do that?"
+   ],
+   "flee": [
+    "Mira! Mira!"
+   ],
+   "scream": [
+    "Help! Somebody! There's a monster!"
+   ],
+   "saved": [
+    "You beat it! You're the best slime ever!"
+   ],
+   "beast_killed": [
+    "Did you squish it? Did you?"
+   ],
+   "fight_seen": [
+    "Get it! Get it!"
+   ],
+   "new_form": [
+    "Whoa! Do it again! Change again!"
+   ],
+   "bump": [
+    "Boing!"
+   ],
+   "work": [
+    "I'm helping! Kind of."
+   ],
+   "night": [
+    "I'm not sleepy… I'm not…"
+   ],
+   "grief": [
+    "Why won't they come back?"
+   ],
+   "whisper": [
+    "The grown-ups are whispering again."
+   ],
+   "mourn": [
+    "Bye bye."
+   ],
+   "listen": [
+    "Is this the one with the wolf?"
+   ],
+   "play": [
+    "Can't catch me!",
+    "Tag! You're it!"
+   ]
+  },
+  "clara": {
+   "greet": [
+    "Square, level and plumb. That's my day.",
+    "Mind the scaffold."
+   ],
+   "wary": [
+    "Keep your distance. I mean it."
+   ],
+   "greet_back_warm": [
+    "Hello, slime. Here to measure something?"
+   ],
+   "greet_back_cold": [
+    "I'm working."
+   ],
+   "antagonized": [
+    "Charming. Truly."
+   ],
+   "gift": [
+    "Good timber? Good. Thank you."
+   ],
+   "hit_accident": [
+    "Watch it! I nearly dropped this!"
+   ],
+   "hit_angry": [
+    "Do that again and you'll be a doorstop."
+   ],
+   "fight": [
+    "You want a fight? Fine!"
+   ],
+   "flee": [
+    "Not today, thank you!"
+   ],
+   "down": [
+    "That… was a heavy load…"
+   ],
+   "scream": [
+    "Get away from me! Help!"
+   ],
+   "saved": [
+    "Well. That was well built. Thanks."
+   ],
+   "beast_killed": [
+    "Solid work."
+   ],
+   "fight_seen": [
+    "Brace yourself!"
+   ],
+   "new_form": [
+    "Different proportions. Interesting."
+   ],
+   "bump": [
+    "You're in my sightline."
+   ],
+   "work": [
+    "Make it level and it keeps its promise.",
+    "Another course and that wall's done."
+   ],
+   "night": [
+    "Tools down. Finally."
+   ],
+   "injured": [
+    "Twisted something. Annoying."
+   ],
+   "grief": [
+    "Their spot at the fire's still empty."
+   ],
+   "whisper": [
+    "The numbers don't add up. Neither does that slime."
+   ],
+   "get_out": [
+    "Out. You don't build here any more."
+   ],
+   "mourn": [
+    "We'll make them a proper marker."
+   ],
+   "listen": [
+    "Quiet, everyone."
+   ]
+  },
+  "tom": {
+   "greet": [
+    "Ah, the little one. Mind the axe.",
+    "Cut with the grain, lad. Always with the grain."
+   ],
+   "wary": [
+    "I've felled bigger than you. Keep back."
+   ],
+   "greet_back_warm": [
+    "Heh. Good to see you, little sprout."
+   ],
+   "greet_back_cold": [
+    "Hmph."
+   ],
+   "antagonized": [
+    "Respect your elders, slime."
+   ],
+   "gift": [
+    "Well now. That's thoughtful."
+   ],
+   "hit_accident": [
+    "Ow! My old bones!"
+   ],
+   "hit_angry": [
+    "Again? I'm warning you!"
+   ],
+   "fight": [
+    "I'm old, not dead!"
+   ],
+   "flee": [
+    "These legs aren't what they were!"
+   ],
+   "down": [
+    "Oh… oh, that's done it…"
+   ],
+   "scream": [
+    "Help! It's got me! Help an old man!"
+   ],
+   "saved": [
+    "Saved my old hide. Bless you."
+   ],
+   "beast_killed": [
+    "Hah! Felled like a rotten birch."
+   ],
+   "fight_seen": [
+    "Go on, give it what for!"
+   ],
+   "new_form": [
+    "Another shape, eh? Wonders never cease."
+   ],
+   "bump": [
+    "Steady, steady."
+   ],
+   "work": [
+    "Everything goes easier with the grain.",
+    "One more tree, then a sit-down."
+   ],
+   "night": [
+    "Time these old bones were horizontal."
+   ],
+   "injured": [
+    "I'll mend. Slowly."
+   ],
+   "grief": [
+    "Outlived another one. It never gets easier."
+   ],
+   "whisper": [
+    "I've seen this before. Trust goes, and then people go."
+   ],
+   "get_out": [
+    "Go on. Get. Before I lose my temper."
+   ],
+   "mourn": [
+    "Sleep well under the trees."
+   ],
+   "listen": [
+    "Heard it a hundred times. Still good."
+   ],
+   "whittle": [
+    "There. A little bird. Or a fish."
+   ]
+  },
+  "ivy": {
+   "greet": [
+    "I've written down everything we stored today.",
+    "Hello. You're in the ledger, you know."
+   ],
+   "wary": [
+    "I'm recording all of this."
+   ],
+   "greet_back_warm": [
+    "Hello! Noted, and appreciated."
+   ],
+   "greet_back_cold": [
+    "Noted."
+   ],
+   "antagonized": [
+    "That's going in the record."
+   ],
+   "gift": [
+    "Received, one item. Thank you."
+   ],
+   "hit_accident": [
+    "Ow! Was that on purpose?"
+   ],
+   "hit_angry": [
+    "Stop! I'm counting these!"
+   ],
+   "flee": [
+    "I'm not built for this!"
+   ],
+   "down": [
+    "Ugh… where's my ledger…"
+   ],
+   "scream": [
+    "Help! Somebody help me!"
+   ],
+   "saved": [
+    "I'll write that down. You saved my life."
+   ],
+   "beast_killed": [
+    "Threat removed. Good."
+   ],
+   "fight_seen": [
+    "Keep away from it!"
+   ],
+   "new_form": [
+    "A new form. I'll need a new page."
+   ],
+   "bump": [
+    "Excuse me."
+   ],
+   "work": [
+    "Twelve, thirteen… where was I?",
+    "Everything counted, everything kept."
+   ],
+   "night": [
+    "The ledger can wait till morning."
+   ],
+   "injured": [
+    "Not my writing hand, at least."
+   ],
+   "grief": [
+    "I wrote their name today. The last time."
+   ],
+   "whisper": [
+    "The records say they were last seen with the slime."
+   ],
+   "get_out": [
+    "You're struck from the records. Leave."
+   ],
+   "mourn": [
+    "Their name stays in the book."
+   ],
+   "listen": [
+    "I'm writing this one down."
+   ]
+  },
+  "wen": {
+   "greet": [
+    "Come here, little one, let Granny look at you.",
+    "Are you eating? You look thin. Well, thinner."
+   ],
+   "wary": [
+    "I don't know you any more, child."
+   ],
+   "greet_back_warm": [
+    "Bless you, dear."
+   ],
+   "greet_back_cold": [
+    "Hm. Hello."
+   ],
+   "antagonized": [
+    "Such words, from such a small thing."
+   ],
+   "gift": [
+    "Oh, you sweet thing. Thank you."
+   ],
+   "hit_accident": [
+    "Ah! Gentle, child, gentle!"
+   ],
+   "hit_angry": [
+    "I am seventy-one years old!"
+   ],
+   "flee": [
+    "Oh, my old heart!"
+   ],
+   "down": [
+    "Oh… oh dear…"
+   ],
+   "scream": [
+    "Help! Somebody, help!"
+   ],
+   "saved": [
+    "You brave little thing. Thank you."
+   ],
+   "beast_killed": [
+    "There now. It's over."
+   ],
+   "fight_seen": [
+    "Mind yourself!"
+   ],
+   "new_form": [
+    "Another shape. You'll catch your death."
+   ],
+   "bump": [
+    "Oh! Careful, dear."
+   ],
+   "work": [
+    "Hold still. This won't hurt. Much.",
+    "A bit of honey and moss. You'll live."
+   ],
+   "night": [
+    "Off to bed with you all."
+   ],
+   "injured": [
+    "The healer can't heal herself. Isn't that funny."
+   ],
+   "grief": [
+    "I couldn't save them. I couldn't."
+   ],
+   "whisper": [
+    "I've seen kind faces hide cruel hearts."
+   ],
+   "get_out": [
+    "Go, child. They'll hurt you if you stay."
+   ],
+   "mourn": [
+    "Go gently. We'll keep the fire lit."
+   ],
+   "storytell": [
+    "Sit down, all of you. Once, when the rivers ran backwards…",
+    "Long ago, a wolf the size of a hill came down from the north…"
+   ]
+  },
+  "rowan": {
+   "greet": [
+    "Quiet out there. Too quiet.",
+    "Watch is mine tonight."
+   ],
+   "wary": [
+    "I've got my eye on you."
+   ],
+   "greet_back_warm": [
+    "Hey. Stay safe out there."
+   ],
+   "greet_back_cold": [
+    "Keep moving."
+   ],
+   "antagonized": [
+    "Careful. I'm the watch."
+   ],
+   "gift": [
+    "Appreciated."
+   ],
+   "hit_accident": [
+    "Hey! Watch the swing!"
+   ],
+   "hit_angry": [
+    "Last warning!"
+   ],
+   "fight": [
+    "Stand down!",
+    "That's it. You answer to the watch now!"
+   ],
+   "flee": [
+    "Fall back!"
+   ],
+   "down": [
+    "Agh… still… on watch…"
+   ],
+   "scream": [
+    "Beast in the camp! Beast!"
+   ],
+   "saved": [
+    "You covered me. Thanks."
+   ],
+   "beast_killed": [
+    "Clean kill."
+   ],
+   "fight_seen": [
+    "I've got your back!"
+   ],
+   "defend": [
+    "Behind me! I've got it!",
+    "Over here, beast!"
+   ],
+   "new_form": [
+    "New shape. Noted."
+   ],
+   "bump": [
+    "Watch it."
+   ],
+   "work": [
+    "Keep the perimeter tight."
+   ],
+   "night": [
+    "I'll take the first watch."
+   ],
+   "watch": [
+    "All quiet.",
+    "Something moved out there…"
+   ],
+   "injured": [
+    "Just a scratch."
+   ],
+   "grief": [
+    "I was on watch. I should have seen it."
+   ],
+   "whisper": [
+    "I'll be following you. Don't take it personally."
+   ],
+   "get_out": [
+    "You're done here. Walk away."
+   ],
+   "mourn": [
+    "Rest. I'll keep watch."
+   ],
+   "follow": [
+    "Don't mind me."
+   ]
+  },
+  "hana": {
+   "greet": [
+    "You hungry? You look hungry.",
+    "Stew's on. Come back at supper."
+   ],
+   "wary": [
+    "Don't come near my kitchen."
+   ],
+   "greet_back_warm": [
+    "Hello, sweetheart! Eaten yet?"
+   ],
+   "greet_back_cold": [
+    "Mm."
+   ],
+   "antagonized": [
+    "You can cook for yourself, then."
+   ],
+   "gift": [
+    "Oh, this'll go in the pot. Thank you!"
+   ],
+   "hit_accident": [
+    "Ow! I've got a hot pot here!"
+   ],
+   "hit_angry": [
+    "Do that again and you're the stew!"
+   ],
+   "fight": [
+    "Right! Get the ladle!"
+   ],
+   "flee": [
+    "Not my kitchen! Not my kitchen!"
+   ],
+   "down": [
+    "Ohh… somebody watch the pot…"
+   ],
+   "scream": [
+    "Help! It's going for me!"
+   ],
+   "saved": [
+    "You'll eat first tonight. Always."
+   ],
+   "beast_killed": [
+    "Is it edible?"
+   ],
+   "fight_seen": [
+    "Get away from it, love!"
+   ],
+   "new_form": [
+    "New shape, same appetite, I bet."
+   ],
+   "bump": [
+    "Mind the soup!"
+   ],
+   "work": [
+    "A pinch of this, a pinch of that.",
+    "Nobody goes hungry while I'm cooking."
+   ],
+   "cook": [
+    "Supper! Come and get it!",
+    "Who wants the first bowl?"
+   ],
+   "night": [
+    "Kitchen's closed. Bed."
+   ],
+   "injured": [
+    "Burned my hand. Again."
+   ],
+   "grief": [
+    "I made their favourite tonight. Out of habit."
+   ],
+   "whisper": [
+    "I heard Ivy say… no, never mind."
+   ],
+   "get_out": [
+    "No food for you. Out."
+   ],
+   "mourn": [
+    "I'll keep a bowl by the fire for them."
+   ],
+   "listen": [
+    "Oh, I love this part."
+   ]
+  },
+  "fennick": {
+   "greet": [
+    "Found anything shiny? No? Me neither.",
+    "Hey hey, slime."
+   ],
+   "wary": [
+    "Nope. Not getting near you."
+   ],
+   "greet_back_warm": [
+    "Heh! Hey, friend."
+   ],
+   "greet_back_cold": [
+    "Yeah, whatever."
+   ],
+   "antagonized": [
+    "Ooh, tough slime. Scary."
+   ],
+   "gift": [
+    "Ooh, mine? Thanks!"
+   ],
+   "hit_accident": [
+    "Ow! Hey!"
+   ],
+   "hit_angry": [
+    "Quit it!"
+   ],
+   "fight": [
+    "Fine! Let's go!"
+   ],
+   "flee": [
+    "I'm faster than you!"
+   ],
+   "down": [
+    "Ugh… not again…"
+   ],
+   "scream": [
+    "Help! Help! It's got me!"
+   ],
+   "saved": [
+    "Wow. You came back for me?"
+   ],
+   "beast_killed": [
+    "Dibs on the teeth."
+   ],
+   "fight_seen": [
+    "Whoa, look at it go!"
+   ],
+   "new_form": [
+    "Cool shape. Can I try?"
+   ],
+   "bump": [
+    "Oi, personal space."
+   ],
+   "work": [
+    "Scavenging's an art, you know."
+   ],
+   "night": [
+    "Night already? Ugh."
+   ],
+   "injured": [
+    "Ow. Ow. Ow."
+   ],
+   "grief": [
+    "They were all right, you know?"
+   ],
+   "whisper": [
+    "Everyone's on edge. Weird vibes."
+   ],
+   "get_out": [
+    "Better run, slime."
+   ],
+   "mourn": [
+    "See ya. Somewhere."
+   ],
+   "listen": [
+    "Okay, okay, I'm listening."
+   ]
+  }
+ },
+ "convos": [
+  [
+   [
+    "garth",
+    "Water won't climb that ridge on its own."
+   ],
+   [
+    "clara",
+    "Then we build it a ramp. A very long, very level ramp."
+   ],
+   [
+    "garth",
+    "You and your levels."
+   ]
+  ],
+  [
+   [
+    "hana",
+    "You've not eaten since dawn, Ben."
+   ],
+   [
+    "ben",
+    "Busy."
+   ],
+   [
+    "hana",
+    "Busy and fainting. Sit. Eat."
+   ]
+  ],
+  [
+   [
+    "tom",
+    "When I was your age, girl, we felled oaks with stone axes."
+   ],
+   [
+    "elsie",
+    "You've said, Tom."
+   ],
+   [
+    "tom",
+    "Well, it bears repeating."
+   ]
+  ],
+  [
+   [
+    "ivy",
+    "We're four planks short of what the ledger says."
+   ],
+   [
+    "clara",
+    "Then the ledger's wrong."
+   ],
+   [
+    "ivy",
+    "The ledger is never wrong."
+   ]
+  ],
+  [
+   [
+    "rowan",
+    "Saw tracks by the brook. Big ones."
+   ],
+   [
+    "mira",
+    "Double the watch tonight."
+   ],
+   [
+    "rowan",
+    "Already done."
+   ]
+  ],
+  [
+   [
+    "nina",
+    "Granny, why is the slime squishy?"
+   ],
+   [
+    "wen",
+    "Because it's young, dear. Like you."
+   ],
+   [
+    "nina",
+    "I'm not squishy!"
+   ]
+  ],
+  [
+   [
+    "elsie",
+    "If the rain holds off, we'll have beans in a fortnight."
+   ],
+   [
+    "hana",
+    "Beans! Oh, I could kiss you."
+   ]
+  ],
+  [
+   [
+    "ben",
+    "How's the back, Tom?"
+   ],
+   [
+    "tom",
+    "Still attached. Mostly."
+   ]
+  ],
+  [
+   [
+    "mira",
+    "We need more hands on the walls."
+   ],
+   [
+    "clara",
+    "We need more walls for the hands."
+   ],
+   [
+    "mira",
+    "You know what I mean."
+   ]
+  ],
+  [
+   [
+    "fennick",
+    "Found a spoon. Bent, but a spoon."
+   ],
+   [
+    "ivy",
+    "One spoon, bent. Noted."
+   ]
+  ],
+  [
+   [
+    "wen",
+    "You're limping, Rowan."
+   ],
+   [
+    "rowan",
+    "It's nothing."
+   ],
+   [
+    "wen",
+    "Sit. Now."
+   ]
+  ],
+  [
+   [
+    "garth",
+    "That slime knows more about water than I do."
+   ],
+   [
+    "mira",
+    "Don't tell it that. It'll get ideas."
+   ]
+  ],
+  [
+   [
+    "hana",
+    "Who keeps eating the berries before supper?"
+   ],
+   [
+    "nina",
+    "…Not me."
+   ]
+  ],
+  [
+   [
+    "rowan",
+    "Did you see where the slime went last night?"
+   ],
+   [
+    "ivy",
+    "Out past the ridge. Alone. Again."
+   ],
+   [
+    "rowan",
+    "Hm."
+   ]
+  ],
+  [
+   [
+    "clara",
+    "That roof will hold through anything."
+   ],
+   [
+    "tom",
+    "Said the last builder. Before the storm."
+   ]
+  ],
+  [
+   [
+    "elsie",
+    "Do you think we'll ever go home?"
+   ],
+   [
+    "mira",
+    "This is home now. We make it so."
+   ]
+  ]
+ ],
+ "suspicious_convos": [
+  [
+   [
+    "garth",
+    "Where was it when it happened?"
+   ],
+   [
+    "ivy",
+    "Out past the ridge. With them."
+   ],
+   [
+    "garth",
+    "That's what I thought."
+   ]
+  ],
+  [
+   [
+    "hana",
+    "I don't want it near the children."
+   ],
+   [
+    "mira",
+    "Neither do I."
+   ]
+  ],
+  [
+   [
+    "rowan",
+    "I'm keeping an eye on it."
+   ],
+   [
+    "ben",
+    "Good. Somebody should."
+   ]
+  ],
+  [
+   [
+    "elsie",
+    "It was so kind before."
+   ],
+   [
+    "wen",
+    "Things change, dear. People change."
+   ]
+  ]
+ ],
+ "dialogue": [
+  {
+   "s": "Mira",
+   "t": "You've no place here any more. If you want us to listen, fill our stores with food. Then we'll talk."
+  },
+  {
+   "s": "Mira",
+   "t": "People are frightened of you. Is there something you want to tell me?"
+  },
+  {
+   "s": "Mira",
+   "t": "Give them time. Work hard, help where you can. They'll come round."
+  },
+  {
+   "s": "Mira",
+   "t": "…Thank you for telling me. It doesn't undo it. But it's a start."
+  },
+  {
+   "s": "Mira",
+   "t": "Hm. I hope that's the truth."
+  }
+ ]
+}

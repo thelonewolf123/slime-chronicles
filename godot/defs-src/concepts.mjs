@@ -14,7 +14,7 @@ export const CONCEPTS = {
     // Worked out on the road before the slice begins: Sabine already holds it.
     trigger: 'start',
     specialist: { skill: 'carpentry', min: 4 },
-    start_holders: ['sabine'],
+    start_holders: ['clara'],
     grants: ['sawpit'],
   },
   concept_irrigation: {
@@ -42,6 +42,7 @@ export const CONCEPTS = {
       },
     },
     grants: ['channel'],
+    village_trust: 'trusted',   // the village must trust Ethan this far (VillageSystem tiers)
   },
   concept_lift_wheel: {
     name: 'Lift-wheel',
@@ -53,6 +54,7 @@ export const CONCEPTS = {
     specialist: { skill: 'engineering', min: 6 },
     proposal: { from_design: 'channel', min_curiosity: 0.8, after_days: 2 },
     grants: [],
+    village_trust: 'kin',
   },
 }
 

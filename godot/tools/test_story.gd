@@ -175,7 +175,7 @@ func _top_up(stockpile: int, design: String) -> void:
 ## plot is blocked (the camp stockpile sits on the lodge's legacy plot).
 func _stake(design: String, at: Vector3) -> bool:
 	var candidates: Array[Vector3] = [at]
-	for radius in [3.0, 6.0, 9.0, 12.0]:
+	for radius in [3.0, 6.0, 9.0, 12.0, 15.0, 18.0, 22.0, 26.0]:   # the village builds round its centre too
 		for i in 8:
 			var angle := TAU * float(i) / 8.0
 			candidates.append(at + Vector3(cos(angle) * radius, 0.0, sin(angle) * radius))

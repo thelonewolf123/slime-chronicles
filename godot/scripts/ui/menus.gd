@@ -62,6 +62,10 @@ var _journal_trust: ProgressBar
 var _journal_village: Label
 var _journal_village_sep: HSeparator
 var _journal_quests: VBoxContainer
+var _journal_people: ScrollContainer
+var _journal_people_list: VBoxContainer
+var _journal_people_button: Button
+var _journal_map: Control
 
 var _map_overlay: Control
 var _map_texture_rect: TextureRect
@@ -477,6 +481,9 @@ func _build_journal() -> void:
 	header_gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(header_gap)
+	_journal_people_button = _menu_button("People", _on_people_toggle)
+	_journal_people_button.custom_minimum_size = Vector2(140.0, 0.0)
+	header.add_child(_journal_people_button)
 	var hint := _label("[" + Inputs.label("menu") + "] Back", 18, SUBTLE)
 	header.add_child(hint)
 
@@ -547,6 +554,19 @@ func _build_journal() -> void:
 
 	var map := _build_map()
 	content.add_child(map)
+	_journal_map = map
+
+	# People: what each villager thinks of Ethan and why (SocialSystem).
+	_journal_people = ScrollContainer.new()
+	_journal_people.name = "People"
+	_journal_people.custom_minimum_size = Vector2(MAP_SIZE, MAP_SIZE)
+	_journal_people.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_journal_people.visible = false
+	content.add_child(_journal_people)
+	_journal_people_list = VBoxContainer.new()
+	_journal_people_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_journal_people_list.add_theme_constant_override("separation", 10)
+	_journal_people.add_child(_journal_people_list)
 
 	_journal_first = _menu_button("Back", _on_back)
 	box.add_child(_journal_first)
@@ -713,7 +733,62 @@ func _refresh_journal() -> void:
 	_update_map()
 
 
+func _on_people_toggle() -> void:
+	var show := not _journal_people.visible
+	_journal_people.visible = show
+	_journal_map.visible = not show
+	_journal_people_button.text = "Map" if show else "People"
+	if show:
+		_refresh_people()
+
+
+func _refresh_people() -> void:
+	for c in _journal_people_list.get_children():
+		c.queue_free()
+	if Sim.world == null or Sim.world.store("citizens").is_empty():
+		_journal_people_list.add_child(_label("Nobody has settled with you yet.", 16, SUBTLE))
+		return
+	var w := Sim.world
+	var citizens := w.store("citizens")
+	var ids := citizens.keys()
+	ids.sort()
+	for id in ids:
+		var r: Dictionary = citizens[id]
+		var status := str(r.get("status", ""))
+		if status in ["", "absent", "pending"]:
+			continue
+		var opinion := float(r.get("ethan", 0.0))
+		var state := ""
+		match status:
+			"dead":
+				state = "Buried" if bool(r.get("buried", false)) else "Dead"
+			"present":
+				if str(r.get("activity", "")) == "down":
+					state = "Knocked out"
+				elif bool(r.get("injured", false)):
+					state = "Injured"
+				elif w.clock.tick < int(r.get("grief_until", 0)):
+					state = "Grieving"
+				else:
+					state = str(r.get("activity", "idle")).capitalize()
+			_:
+				state = status.capitalize()
+		var head := _label("%s — %s" % [str(r.get("name", "")), str(r.get("role", ""))], 18, ACCENT)
+		_journal_people_list.add_child(head)
+		var info := "%s · Thinks of you: %s (%d)" % [state, SocialSystem.opinion_word(opinion), roundi(opinion)]
+		if float(r.get("susp", 0.0)) >= 15.0 and status == "present":
+			info += " · Suspicious"
+		var body := _label(info, 15, Color("#f7f1e3"))
+		_journal_people_list.add_child(body)
+		for m in SocialSystem.strongest(w, int(id), 3):
+			var why := _label("  • " + SocialSystem.describe(w, m), 14, SUBTLE)
+			why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_journal_people_list.add_child(why)
+
+
 func _refresh_village() -> void:
+	if _journal_people != null and _journal_people.visible:
+		_refresh_people()
 	var has := Sim.world != null and Sim.world.flags.has("settlement")
 	for c in [_journal_village_title, _journal_trust, _journal_village, _journal_village_sep]:
 		c.visible = has
@@ -725,6 +800,9 @@ func _refresh_village() -> void:
 	_journal_trust.value = value
 	var lines: Array[String] = []
 	lines.append("Trust %d — %s. %s" % [roundi(value), str(tier["name"]), str(tier["unlock"])])
+	var mood := CrimeSystem.state(w)
+	if mood != "calm":
+		lines.append("The village is %s. %s" % [mood, str(VillageMood.STATE_TEXT.get(mood, ""))])
 	var next := VillageSystem.next_tier(w)
 	if not next.is_empty():
 		lines.append("At %d (%s): %s" % [roundi(float(next["min"])), str(next["name"]), str(next["unlock"])])

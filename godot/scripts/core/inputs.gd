@@ -46,6 +46,10 @@ const BINDINGS := {
 	"lens": [KEY_L, "jb:7"],                     # L3 (left stick click)
 	"knowledge": [KEY_N],
 	"time_speed": [KEY_T],
+	"greet": [KEY_V],
+	"cut": [KEY_C],
+	"plant": [KEY_P],
+	"antagonize": [KEY_Z],
 	"advance": [KEY_SPACE, KEY_ENTER, "mb:1", "jb:0"],
 }
 
@@ -57,7 +61,8 @@ const LABELS := {
 		"attack": "LMB", "interact": "F", "skill": "E", "burst": "Q", "lock_on": "RMB",
 		"form_cycle": "R", "menu": "Esc", "journal": "Tab", "advance": "Space",
 		"pickup": "G", "drop": "X", "stake": "B", "mark": "M", "lens": "L", "knowledge": "N",
-		"field_size": "[ / ]", "time_speed": "T"},
+		"field_size": "[ / ]", "time_speed": "T", "greet": "V", "antagonize": "Z",
+		"cut": "Hold C", "cut_progress": "C", "plant": "Hold P", "plant_progress": "P"},
 	"xbox": {"move_forward": "L-Stick", "look": "R-Stick", "jump": "A", "dash": "B",
 		"attack": "RT", "interact": "Y", "skill": "RB", "burst": "LB", "lock_on": "LT",
 		"form_cycle": "View", "menu": "Menu", "journal": "D-Pad Up", "advance": "A",

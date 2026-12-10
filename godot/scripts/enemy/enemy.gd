@@ -127,6 +127,10 @@ var damage := 12.0
 var speed := 6.5
 var attack_range := 2.0
 var sight := 18.0
+## A villager this beast is hunting instead of Ethan (see _look_for_prey).
+var prey: Node3D = null
+var _prey_scan := 0.0
+const PREY_LEASH := 30.0
 
 var weakness := ""  ## element that deals x1.5
 var resist := ""    ## element that deals x0.5
@@ -369,8 +373,9 @@ func _physics_process(delta: float) -> void:
 		_model.visible = true
 
 	_tick_cooldowns(delta)
+	_look_for_prey(delta)
 
-	var p := near_p
+	var p := _player()
 	var seen := p != null and _player_alive() and _can_see(p)
 	if seen:
 		_seen_time = 0.0
@@ -667,7 +672,7 @@ func _state_charging(delta: float) -> void:
 		var p := _player()
 		if p != null and _flat_dist_to(p.global_position) <= CHARGE_HIT_RADIUS + 0.2:
 			_hit_done = true
-			Game.damage(damage)
+			_hurt_target(damage)
 			Events.sfx.emit("enemy_attack", global_position)
 
 	if _time_in_state >= CHARGE_TIME:
@@ -694,9 +699,10 @@ func _state_slam(delta: float) -> void:
 
 		var p := _player()
 		if p != null and _flat_dist_to(p.global_position) <= SLAM_RADIUS:
-			Game.damage(damage)
+			_hurt_target(damage)
 			Events.sfx.emit("enemy_attack", global_position)
-			_shake_camera(0.6)
+			if prey == null:
+				_shake_camera(0.6)
 
 		_model.play_once("Attack", "Idle")
 		_set_state(State.RECOVER)
@@ -1258,7 +1264,7 @@ func _land_hit() -> void:
 		if dir.dot(to.normalized()) < cos(deg_to_rad(35.0)):
 			return
 
-	Game.damage(damage)
+	_hurt_target(damage)
 	Events.sfx.emit("enemy_attack", global_position)
 
 
@@ -1568,6 +1574,12 @@ func _die() -> void:
 	# lying there and does not spawn its fallback copy.
 	_drop_loot()
 	Events.enemy_killed.emit(kind, global_position)
+	if _prey_ok():
+		prey.call("brain_saved", self)   # Ethan killed the beast that was on them
+	prey = null
+	for v in get_tree().get_nodes_in_group("villagers"):
+		if v.has_method("brain_beast_gone"):
+			v.call("brain_beast_gone", self)
 	Events.sfx.emit("enemy_die", global_position)
 	if is_boss:
 		Events.boss_changed.emit(null)
@@ -1700,7 +1712,10 @@ func _spawn_damage_number(value: float, is_weak: bool, is_resist: bool) -> void:
 
 # --- player helpers ---------------------------------------------------------
 
+## The current target: a villager it is hunting (prey), else Ethan.
 func _player() -> Node3D:
+	if _prey_ok():
+		return prey
 	var p := Game.player
 	if p == null or not is_instance_valid(p):
 		return null
@@ -1711,6 +1726,8 @@ func _player_alive() -> bool:
 	var p := _player()
 	if p == null:
 		return false
+	if p == prey:
+		return true
 	return float(Game.state.get("hp", 0.0)) > 0.0
 
 
@@ -1718,7 +1735,59 @@ func _can_attack() -> bool:
 	var p := _player()
 	if p == null or not _player_alive():
 		return false
+	if p == prey:
+		return true
 	return not bool(p.get("input_locked"))
+
+
+# --- villagers as prey (docs/NPC_AI.md §5.6) -----------------------------------
+
+func _prey_ok() -> bool:
+	if prey == null or not is_instance_valid(prey) or not prey.is_inside_tree():
+		prey = null
+		return false
+	if not bool(prey.call("brain_alive")) or _flat_dist_to(prey.global_position) > PREY_LEASH:
+		prey = null
+		return false
+	return true
+
+
+## Every so often an idle beast looks for a villager closer than Ethan.
+func _look_for_prey(delta: float) -> void:
+	_prey_scan -= delta
+	if _prey_scan > 0.0:
+		return
+	_prey_scan = 0.6
+	if _prey_ok():
+		var gp := Game.player
+		# Ethan stepping in draws it off the villager.
+		if gp != null and is_instance_valid(gp) and _flat_dist_to(gp.global_position) < _flat_dist_to(prey.global_position) * 0.6:
+			prey = null
+		return
+	var player_d := INF
+	if Game.player != null and is_instance_valid(Game.player):
+		player_d = _flat_dist_to(Game.player.global_position)
+	var best: Node3D = null
+	var best_d := minf(sight, player_d * 0.8)
+	for n in get_tree().get_nodes_in_group("villagers"):
+		var v := n as Node3D
+		if v == null or not v.is_visible_in_tree() or not bool(v.call("brain_alive")):
+			continue
+		var d := _flat_dist_to(v.global_position)
+		if d < best_d and (d <= CLOSE_RANGE or _forward().dot(_flat_to(v.global_position).normalized()) >= HALF_FOV_DOT):
+			best = v
+			best_d = d
+	if best != null:
+		prey = best
+		best.call("brain_hunted", self)
+
+
+## Deal a blow to whoever it is fighting.
+func _hurt_target(amount: float) -> void:
+	if _prey_ok():
+		prey.call("take_hit", amount, "beast", self)
+		return
+	Game.damage(amount)
 
 
 # --- projectiles ------------------------------------------------------------
@@ -1773,5 +1842,7 @@ class Bolt extends Area3D:
 	func _on_body_entered(body: Node3D) -> void:
 		if body == Game.player:
 			Game.damage(damage)
+		elif body.is_in_group("villagers") and body.has_method("take_hit"):
+			body.call("take_hit", damage, "beast", self)
 			Events.sfx.emit("enemy_attack", global_position)
 		queue_free()

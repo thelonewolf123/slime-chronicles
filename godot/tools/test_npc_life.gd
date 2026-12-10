@@ -17,6 +17,19 @@ func npc(id: String) -> Node3D:
 	return null
 func rec(id: String) -> Dictionary:
 	return Sim.world.store("citizens").get(CitizenSystem.by_key(Sim.world, id), {})
+func _settled(cast: Array) -> float:
+	var worst := 0.0
+	for k in cast:
+		if npc(k)._cue: continue
+		var p := Items.vec(rec(k).get("pos", []))
+		var gap := Vector2(p.x - npc(k).global_position.x, p.z - npc(k).global_position.z).length()
+		var walking := (rec(k).get("target", []) as Array).size() >= 3
+		var acting: bool = npc(k)._state != NPC.State.TRAVEL
+		if not walking and acting and gap < NPC.SIM_BLOCKED_DIST: gap = minf(gap, 1.9)
+		worst = maxf(worst, gap * (2.0 / 3.5) if walking else gap)
+	return worst
+
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	G = get_tree().root.get_node("Game")
@@ -68,6 +81,11 @@ func _ready() -> void:
 	print("  jobs on board: ", Sim.world.store("jobs").size(), " hour ", Sim.world.clock.hour())
 	for k in cast:
 		print("  ", k, " act=", rec(k).get("activity"), " cue=", npc(k)._cue, " vis=", npc(k).visible, " sim=", Items.vec(rec(k).get("pos", [])), " node=", npc(k).global_position, " state=", npc(k)._state)
+	# A long route after the ten-hour jump can take a few more seconds to walk.
+	for tries in 8:
+		settled = _settled(cast)
+		if settled < 2.0: break
+		await f(60)
 	for k in cast:
 		if npc(k)._cue: continue   # a staged story scene holds them on purpose
 		var p := Items.vec(rec(k).get("pos", []))

@@ -631,7 +631,7 @@ func _handle_lash() -> void:
 	body.rotation.y = atan2(-dir.x, -dir.z)
 
 	var hits: Array = []
-	for node in get_tree().get_nodes_in_group("enemies"):
+	for node in get_tree().get_nodes_in_group("enemies") + get_tree().get_nodes_in_group("villagers"):
 		var e := node as Node3D
 		if e == null or not is_instance_valid(e) or not node.has_method("take_hit"):
 			continue
@@ -701,7 +701,7 @@ func _lash_visual(from: Vector3, to: Vector3) -> void:
 
 func _damage_ring(radius: float, damage: float, element: String) -> void:
 	var at := global_position
-	for node in get_tree().get_nodes_in_group("enemies"):
+	for node in get_tree().get_nodes_in_group("enemies") + get_tree().get_nodes_in_group("villagers"):
 		if node == null or not is_instance_valid(node):
 			continue
 		var e := node as Node3D

@@ -135,6 +135,8 @@ static func add_trust(world: SimWorld, delta: float, reason: String, kind := "de
 			return 0.0
 		gained[kind] = snappedf(float(gained.get(kind, 0.0)) + delta, 0.01)
 		v["gained_today"] = gained
+	if delta > 0.0 and CrimeSystem.state_at_least(world, "suspicious"):
+		delta *= 0.5   # good deeds count for less while they suspect him
 	var before := float(v.get("trust", START_TRUST))
 	var after := snappedf(clampf(before + delta, 0.0, 100.0), 0.01)
 	if after == before:
@@ -488,6 +490,8 @@ func _requests(world: SimWorld, v: Dictionary) -> void:
 	var hour := world.clock.hour()
 	if hour < WORK_START or hour >= WORK_END:
 		return
+	if CrimeSystem.state_at_least(world, "uneasy"):
+		return   # nobody asks favours of someone they're unsure of
 	var asked: Dictionary = v.get("asked", {})
 	for need in v.get("top", []):
 		var u := float((n.get(need, {}) as Dictionary).get("u", 0.0))
@@ -611,6 +615,11 @@ func _validate_party(world: SimWorld, cmd: SimCommand) -> String:
 		return "unknown action"
 	if in_party(world, citizen):
 		return "already with you"
+	if CrimeSystem.state_at_least(world, "uneasy"):
+		return "nobody wants to go out alone with you right now"
+	var willing := SocialSystem.opinion_of_ethan(world, citizen)
+	if willing < -20.0:
+		return "they don't trust you enough to go out with you"
 	if party_room(world) <= 0:
 		return "the village will not spare anyone else" if int(PARTY_SIZE.get(tier(world), 0)) > 0 \
 			else "the village does not trust you enough yet"

@@ -113,6 +113,12 @@ func _mark() -> void:
 		else:
 			Events.toast.emit("Marked for felling" if marked else "Unmarked")
 		return
+	# A tree of the wider forest: marking it makes it a record the villagers fell.
+	var wild := NatureSystem.nearest_cuttable(Sim.world, pos, MARK_RANGE)
+	if not wild.is_empty() and int(wild.tree) == 0:
+		var why := Sim.execute(SimCommand.new("mark_wild_tree", {"prop": int(wild.prop), "marked": true}, -1))
+		Events.toast.emit(why.capitalize() if why != "" else "Marked for felling")
+		return
 	var outcrop_id := NatureSystem.nearest_outcrop(Sim.world, pos, MARK_RANGE)
 	if outcrop_id != 0:
 		var outcrop: Dictionary = Sim.world.store("outcrops")[outcrop_id]

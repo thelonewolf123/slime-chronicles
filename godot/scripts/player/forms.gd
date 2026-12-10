@@ -392,7 +392,7 @@ func _melee(a: Dictionary) -> void:
 	var damage := float(a.get("damage", 20.0))
 	var fwd := player.facing()
 
-	for node in get_tree().get_nodes_in_group("enemies"):
+	for node in get_tree().get_nodes_in_group("enemies") + get_tree().get_nodes_in_group("villagers"):
 		var e := node as Node3D
 		if e == null or not is_instance_valid(e) or not node.has_method("take_hit"):
 			continue
@@ -445,7 +445,7 @@ func _nova(s: Dictionary) -> void:
 	var damage := float(s.get("damage", 60.0))
 	var at := player.global_position
 
-	for node in get_tree().get_nodes_in_group("enemies"):
+	for node in get_tree().get_nodes_in_group("enemies") + get_tree().get_nodes_in_group("villagers"):
 		var e := node as Node3D
 		if e == null or not is_instance_valid(e) or not node.has_method("take_hit"):
 			continue
@@ -536,7 +536,7 @@ func _tick_charge(delta: float) -> void:
 		_charge_hit_node(hit.get_collider())
 
 	var at := player.global_position
-	for node in get_tree().get_nodes_in_group("enemies"):
+	for node in get_tree().get_nodes_in_group("enemies") + get_tree().get_nodes_in_group("villagers"):
 		var e := node as Node3D
 		if e == null or not is_instance_valid(e):
 			continue
@@ -551,7 +551,7 @@ func _charge_hit_node(node: Object) -> void:
 	if node == null or not is_instance_valid(node):
 		return
 	var n := node as Node
-	if n == null or not n.is_in_group("enemies") or not n.has_method("take_hit"):
+	if n == null or not (n.is_in_group("enemies") or n.is_in_group("villagers")) or not n.has_method("take_hit"):
 		return
 	var key := int(n.get_instance_id())
 	if _charge_hit.has(key):
