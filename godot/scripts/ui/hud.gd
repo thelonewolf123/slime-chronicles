@@ -44,6 +44,13 @@ var _actions: PanelContainer
 var _actions_box: VBoxContainer
 var _actions_key := ""
 var _actions_clock := 0.0
+## Hints are a tutorial: each shows for HINT_WINDOW s per situation, and stops
+## for good once that action has been used HINT_LEARN times (settings
+## "hints_mode": "learning" | "always").
+const HINT_LEARN := 3
+const HINT_WINDOW := 7.0
+var _hint_since := {}
+var _was_placing := false
 ## The stores / carrying panel only shows for a while after something changes.
 const RESOURCES_SHOW_TIME := 5.0
 var _resources_until := 0.0
@@ -65,6 +72,8 @@ var _quest_panel: PanelContainer
 var _quest_chapter: Label
 var _quest_title: Label
 var _quest_objective: Label
+var _village_line: Label
+var _village_clock := 0.0
 var _quest_progress: Label
 var _quest_current: Dictionary = {}
 var _quest_progress_value := 0
@@ -397,7 +406,7 @@ func _tick_actions(delta: float) -> void:
 	if _actions_clock > 0.0:
 		return
 	_actions_clock = 0.1
-	var hints: Array = [] if _overlays_hidden_now() else _action_hints()
+	var hints: Array = [] if _overlays_hidden_now() else _tutor(_action_hints())
 	var key := str(hints) + Inputs.mode + Inputs.family
 	if key == _actions_key:
 		return
@@ -409,6 +418,63 @@ func _tick_actions(delta: float) -> void:
 		_actions_box.add_child(_action_row(str(h[0]), str(h[1])))
 	_actions.visible = not hints.is_empty()
 	_actions.reset_size()
+
+
+## Count one use of a hinted action (called by the carry controller).
+func hint_used(kind: String) -> void:
+	var seen := _hints_seen()
+	seen[kind] = int(seen.get(kind, 0)) + 1
+
+
+func _hints_seen() -> Dictionary:
+	var s: Dictionary = Game.state.get("settings", {})
+	if not s.has("hints_seen") or typeof(s["hints_seen"]) != TYPE_DICTIONARY:
+		s["hints_seen"] = {}
+		Game.state["settings"] = s
+	return s["hints_seen"]
+
+
+func _hint_kind(hint: Array, placing: bool) -> String:
+	if placing:
+		return "place"
+	if str(hint[0]) == "drop" and str(hint[1]).begins_with("Store"):
+		return "store"
+	return str(hint[0])
+
+
+## Filter hints for the tutorial: drop learned ones, and let the rest show only
+## for a short while each time the situation changes.
+func _tutor(hints: Array) -> Array:
+	var stake := _stake_tool()
+	var placing := stake != null and bool(stake.call("is_placing"))
+	if _was_placing and not placing:
+		hint_used("place")
+	_was_placing = placing
+	var settings: Dictionary = Game.state.get("settings", {})
+	var mode := str(settings.get("hints_mode", "learning"))
+	if mode == "always":
+		return hints
+	if mode == "off":
+		return []
+	var seen := _hints_seen()
+	var now := Time.get_ticks_msec() / 1000.0
+	var live := {}
+	var out: Array = []
+	for h in hints:
+		var kind := _hint_kind(h, placing)
+		if int(seen.get(kind, 0)) >= HINT_LEARN:
+			continue
+		var key := str(h[1])
+		live[key] = true
+		if not _hint_since.has(key):
+			_hint_since[key] = now
+		if kind != "place" and now - float(_hint_since[key]) > HINT_WINDOW:
+			continue
+		out.append(h)
+	for key in _hint_since.keys():
+		if not live.has(key):
+			_hint_since.erase(key)
+	return out
 
 
 ## One "[key chip]  what it does" row.
@@ -718,6 +784,12 @@ func _build_quest_tracker() -> void:
 
 	_quest_progress = _make_label_sized("", 14, ACCENT)
 	box.add_child(_quest_progress)
+
+	# The village's own request, under the story quest.
+	_village_line = _make_label_sized("", 14, Color("#9fd8ff"))
+	_village_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_village_line.visible = false
+	box.add_child(_village_line)
 	_quest_panel.visible = false
 
 
@@ -796,6 +868,19 @@ func _on_quest_completed(_quest: Dictionary) -> void:
 
 
 func _tick_quest() -> void:
+	_village_clock -= get_process_delta_time()
+	if _village_clock <= 0.0 and _village_line != null:
+		_village_clock = 0.5
+		var req_node := get_tree().get_first_node_in_group("village_requests")
+		var text := str(req_node.call("summary")) if req_node != null else ""
+		var party := str(req_node.call("party_summary")) if req_node != null else ""
+		var rows: Array[String] = []
+		if text != "":
+			rows.append("Village · " + text)
+		if party != "":
+			rows.append(party)
+		_village_line.text = "\n".join(rows)
+		_village_line.visible = not rows.is_empty()
 	if _quest_current.is_empty():
 		return
 	if str(_quest_current.get("type", "")) == "devour" or str(_quest_current.get("type", "")) == "kill":
@@ -1212,6 +1297,10 @@ func _refresh_resources(_pulse := false) -> void:
 	_resource_muted("%s build/stake · %s mark tree/rock · %s field lens" % [
 		Inputs.label("stake"), Inputs.label("mark"), Inputs.label("lens"),
 	])
+	if Sim.world != null and Sim.world.flags.has("settlement"):
+		var tier := VillageSystem.tier_def(VillageSystem.tier(Sim.world))
+		_resource_title("VILLAGE")
+		_resource_store_row("Trust · %s" % str(tier["name"]), roundi(VillageSystem.trust(Sim.world)))
 	if Sim.world != null:
 		var weather := "rain" if WeatherSystem.raining(Sim.world) else "dry"
 		_resource_muted("Day %d · %s season · %s" % [Sim.world.clock.day() + 1, Sim.world.clock.season(), weather])
@@ -1260,6 +1349,22 @@ func _on_sim_event(event: Dictionary) -> void:
 		_resources_dirty = true
 		if type == "stockpile_staked":
 			_peek_resources()
+	elif type == "village_trust":
+		var delta := float(event.get("delta", 0.0))
+		# Small hauling gains add up quietly; real help gets a word.
+		if absf(delta) >= 1.0:
+			var why := str(event.get("reason", ""))
+			Events.toast.emit("Village trust %+d · %s" % [roundi(delta), why.left(1).to_upper() + why.substr(1)])
+		_resources_dirty = true
+	elif type == "village_plan":
+		Events.toast.emit("The village: %s" % str(event.get("text", "")))
+	elif type == "village_tier":
+		var t := VillageSystem.tier_def(str(event.get("tier", "")))
+		if bool(event.get("rose", true)):
+			Events.toast.emit("The village now sees you as %s. %s" % [str(t["name"]), str(t["unlock"])])
+		else:
+			Events.toast.emit("The village's trust has slipped to %s." % str(t["name"]))
+		_peek_resources()
 
 
 func _on_building_built(_building_id: String) -> void:

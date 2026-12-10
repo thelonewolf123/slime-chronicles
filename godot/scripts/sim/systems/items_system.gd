@@ -60,8 +60,8 @@ func _validate_pickup(world: SimWorld, cmd: SimCommand) -> String:
 	var record: Dictionary = items[item_id]
 	if str(record.get("loc", "")) != "ground":
 		return "item is not on the ground"
-	if int(record.get("reserved", 0)) != 0:
-		return "item is reserved"
+	# A villager's claim on loose ground items yields to Ethan (_apply_pickup
+	# calls their job off), so the pick-up hint never lies.
 	var from := Items.vec(cmd.args.get("from", []))
 	var at := Items.vec(record.get("pos", []))
 	var dx := at.x - from.x
@@ -75,6 +75,12 @@ func _validate_pickup(world: SimWorld, cmd: SimCommand) -> String:
 
 
 func _apply_pickup(world: SimWorld, cmd: SimCommand) -> void:
+	var item_id := int(cmd.args.get("item", 0))
+	var job_id := int((world.store("items")[item_id] as Dictionary).get("reserved", 0))
+	if job_id != 0:
+		JobSystem.release(world, job_id, "player took the item")
+		world.store("jobs").erase(job_id)
+		world.emit("job_dropped", {"id": job_id, "reason": "player took the item"})
 	var carry := Items.player_carry(world)
 	Items.move_to_container(world, int(cmd.args.get("item", 0)), carry)
 

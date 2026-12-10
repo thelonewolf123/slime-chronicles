@@ -17,6 +17,15 @@ func pad(btn: int) -> void:
 func focused() -> String:
 	var c := get_viewport().gui_get_focus_owner()
 	return (c as Button).text if c is Button else str(c)
+## The pick-up prompt follows the sim (items appear on its next step), so
+## wait up to ~1 s for it instead of a fixed handful of frames.
+func hint_shows(text: String) -> void:
+	for i in 60:
+		if hints().contains(text):
+			return
+		await f(1)
+
+
 func hints() -> String:
 	var out := []
 	for row in hud._actions_box.get_children():
@@ -99,7 +108,7 @@ func _ready() -> void:
 	var fwd: Vector3 = -main.player.global_transform.basis.z; fwd.y = 0; fwd = fwd.normalized()
 	# The same path as absorbing deadwood: firewood drops beside him.
 	G.add_resources({"firewood": 4}, main.player.global_position)
-	await f(10)
+	await hint_shows("Pick up Firewood")
 	check(hints().contains("D-Pad Down") and hints().contains("Pick up Firewood ×4"), "C firewood at his feet: %s" % hints())
 	var until: float = hud._resources_until
 	await pad(JOY_BUTTON_DPAD_DOWN); await f(10)
@@ -108,6 +117,7 @@ func _ready() -> void:
 	check(hud._resources_until > until, "C picking up pops the stores panel briefly")
 	await pad(JOY_BUTTON_DPAD_LEFT); await f(10)
 	check(Items.stacks_in(Sim.world, Items.player_carry(Sim.world)).is_empty(), "C D-pad Left drops it")
+	await hint_shows("Pick up Firewood")
 	check(hints().contains("Pick up Firewood"), "C dropped firewood offers pick-up again: %s" % hints())
 	main.player.teleport(p + Vector3(30, 1, 30)); await f(15)
 	check(hints() == "", "C hint goes away when he walks off (%s)" % hints())

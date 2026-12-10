@@ -437,6 +437,16 @@ func ensure_settlement(force := false) -> void:
 func found_settlement(pos: Vector3) -> void:
 	if Sim.world != null and not Sim.world.flags.has("settlement"):
 		_cmd("found_settlement", {"pos": Items.arr(pos)})
+		# The new village learns which buildings the story keeps for Ethan.
+		if story != null and is_instance_valid(story) and story.has_method("_village_policy"):
+			story.call("_village_policy", story.call("current"))
+
+
+## Raise (or lower) the village's trust in Ethan. kind groups gains that share
+## a daily cap ("hauling"); see VillageSystem.
+func earn_trust(delta: float, reason: String, kind := "default") -> void:
+	if Sim.world != null and Sim.world.flags.has("settlement"):
+		_cmd("village_trust", {"delta": delta, "reason": reason, "kind": kind})
 
 
 func _cmd(kind: String, args: Dictionary) -> String:

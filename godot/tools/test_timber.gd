@@ -182,21 +182,32 @@ func check_logistics_distance() -> void:
 	var centre_a := centroid(marked_a)
 	remove_camp_stockpile()
 	stake(walkable_spot(centre_a, base_pos() - centre_a, 8.0))
-	# Two days: day 0 starts with purpose near full, so the camp barely works
-	# until the next morning; one day made the comparison depend on rng luck.
-	Sim.step(tpd() * 2)
-	var stored_a := Items.stockpile_total(Sim.world, "log")
+	# Measure how fast logs reach the pile, not how many after a fixed time:
+	# busy villagers now finish every tree with either pile inside two days.
+	var time_a := ticks_to_store(LOGISTICS_LOGS, tpd() * 2)
 
 	found(63, false)
 	var marked_b := mark_nearest(4)
 	var centre_b := centroid(marked_b) if marked_b.size() == marked_a.size() else centre_a
 	remove_camp_stockpile()
 	stake(walkable_spot(centre_b, centre_b - base_pos(), 45.0))
-	Sim.step(tpd() * 2)
-	var stored_b := Items.stockpile_total(Sim.world, "log")
+	var time_b := ticks_to_store(LOGISTICS_LOGS, tpd() * 2)
 
-	print("T INFO logistics_distance near=%d far=%d" % [stored_a, stored_b])
-	check("logistics_distance", stored_a > stored_b, "near=%d far=%d" % [stored_a, stored_b])
+	print("T INFO logistics_distance ticks to store %d logs: near=%d far=%d" % [LOGISTICS_LOGS, time_a, time_b])
+	check("logistics_distance", time_a >= 0 and (time_b < 0 or time_a < time_b),
+		"near=%d far=%d ticks" % [time_a, time_b])
+
+
+const LOGISTICS_LOGS := 6
+
+## Ticks until the stockpiles hold `count` logs, or -1 if not within `limit`.
+func ticks_to_store(count: int, limit: int) -> int:
+	var start: int = Sim.world.clock.tick
+	while Sim.world.clock.tick - start < limit:
+		Sim.step(30)
+		if Items.stockpile_total(Sim.world, "log") >= count:
+			return Sim.world.clock.tick - start
+	return -1
 
 
 # --- determinism ---------------------------------------------------------------

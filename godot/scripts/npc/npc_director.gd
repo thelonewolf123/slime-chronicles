@@ -127,7 +127,14 @@ func _player_near(a: Vector3, b: Vector3) -> bool:
 # --- dialogue ----------------------------------------------------------------
 
 func _on_talked(npc: NPC) -> void:
+	# Someone with the "!" is waiting to say something specific (a story scene
+	# or a village request): whoever set the cue plays it, not a stock line.
+	var cued := npc.has_story_cue()
+	var requests := get_tree().get_first_node_in_group("village_requests")
+	var village := requests != null and bool(requests.call("offers_party", npc.npc_id))
 	Events.npc_talked.emit(npc.npc_id)
+	if cued or village:
+		return
 
 	# A talk quest for this NPC is handled by Story (it plays the outro).
 	if Game.story != null and Game.story.has_method("current"):

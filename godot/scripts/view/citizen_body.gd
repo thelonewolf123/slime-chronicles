@@ -93,18 +93,21 @@ func update_from(record: Dictionary, delta: float, p_lod: int) -> void:
 
 	visible = true
 	_update_hands(record)
-	var target := Items.vec(record.get("pos", []))
-	target.y = Game.height_at(target.x, target.z)
+	var spot := Items.vec(record.get("pos", []))
+	spot.y = Game.height_at(spot.x, spot.z)
+	# Chase a point just ahead along the path so the walk is continuous (the
+	# sim itself moves in one-second steps).
+	var target := NPC.sim_chase_point(record, spot)
 	var here := global_position
 	var flat := Vector2(target.x - here.x, target.z - here.z)
 	var dist := flat.length()
 
 	var step := 0.0
 	var dir := Vector3.ZERO
-	if dist > SNAP_DIST:
-		global_position = target
-	elif dist > 0.0001:
-		step = minf(WALK_SPEED * delta, dist)
+	if Vector2(spot.x - here.x, spot.z - here.z).length() > SNAP_DIST:
+		global_position = spot
+	elif dist > 0.02:
+		step = minf(clampf(dist * 1.3, 0.7, WALK_SPEED) * delta, dist)
 		dir = Vector3(flat.x, 0.0, flat.y).normalized()
 		global_position = Vector3(here.x + dir.x * step, target.y, here.z + dir.z * step)
 	else:

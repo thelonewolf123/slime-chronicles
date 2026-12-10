@@ -32,7 +32,6 @@ var _biome := PackedByteArray()
 var _resource_kind: Array[String] = []
 var _resource_position: Array[Vector3] = []
 var _resource_nodes: Array = []
-var _resource_respawn := 0.0
 
 ## Each entry: {enemy, centre, count, from, live: [{node, respawn_at}]}.
 var _roamers: Array[Dictionary] = []
@@ -72,15 +71,12 @@ func _update() -> void:
 
 func _generate_resources() -> void:
 	var defs: Dictionary = Data.raw.get("resource_nodes", {})
-	_resource_respawn = float(defs.get("respawn", 0.0))
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = SEED
 
 	for key in defs:
 		var kind := String(key)
-		if kind == "respawn":
-			continue
 		var info: Dictionary = defs[key]
 		var count := int(info.get("count", 0))
 		var biomes: Array = info.get("biome", [])
@@ -119,22 +115,49 @@ func _valid_resource_spot(p: Vector3) -> bool:
 	return true
 
 
+## Finds live in the sim (ForageSystem, saved with the world): hand them over
+## once, then only show the ones nobody has taken. A find a villager gathers
+## while Ethan watches vanishes; regrown ones reappear.
 func _sync_resources(player_pos: Vector3) -> void:
+	if Sim.world == null:
+		return
+	var store := Sim.world.store("forage")
+	if store.is_empty():
+		_seed_forage()
+		store = Sim.world.store("forage")
 	for i in _resource_position.size():
 		var node = _resource_nodes[i]
-		var near := _flat_dist(player_pos, _resource_position[i]) <= NODE_NEAR
-
+		var taken := ForageSystem.is_taken(Sim.world, i + 1)
+		var near := not taken and _flat_dist(player_pos, _resource_position[i]) <= NODE_NEAR
 		if near:
 			if node == null or not is_instance_valid(node):
 				_spawn_resource(i)
 		elif node != null and is_instance_valid(node):
-			node.queue_free()
+			if not node.get("_eaten"):
+				node.queue_free()
 			_resource_nodes[i] = null
+
+
+func _seed_forage() -> void:
+	var defs: Dictionary = Data.raw.get("resource_nodes", {})
+	var nodes: Array = []
+	for i in _resource_position.size():
+		var kind := _resource_kind[i]
+		var yields := {}
+		var res: Dictionary = Data.collectible(kind).get("resources", {})
+		for key in res:
+			var def_id := Game._item_def(str(key))
+			if def_id != "":
+				yields[def_id] = int(res[key])
+		nodes.append({"kind": kind, "pos": Items.arr(_resource_position[i]), "yield": yields,
+			"regrow_days": float((defs.get(kind, {}) as Dictionary).get("regrow_days", 0.0))})
+	Sim.execute(SimCommand.new("forage_seed", {"nodes": nodes}, 0))
 
 
 func _spawn_resource(index: int) -> void:
 	var d := Devourable.make(_resource_kind[index])
-	d.respawn = _resource_respawn
+	d.respawn = 0.0              # no timers: regrowth is the sim's (ForageSystem)
+	d.forage_id = index + 1
 	add_child(d)
 	d.global_position = _resource_position[index]
 	_resource_nodes[index] = d

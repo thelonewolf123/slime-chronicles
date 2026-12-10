@@ -19,6 +19,7 @@ var heal: float = 0.0              ## hp restored
 var mana: float = 8.0              ## mana restored
 var resources: Dictionary = {}     ## resource id -> amount granted on devour
 var respawn := 0.0                 ## seconds until it reappears; 0 = gone forever
+var forage_id := 0                 ## ForageSystem record (wild finds); 0 = none
 
 var _interactable: Interactable = null
 var _material: StandardMaterial3D = null
@@ -73,6 +74,12 @@ func _build_interactable() -> void:
 func _on_interacted(player: Node3D) -> void:
 	if _eaten:
 		return
+	if forage_id != 0 and Sim.world != null:
+		var reason := Sim.execute(SimCommand.new("forage_take", {"id": forage_id}, -1))
+		if reason != "":
+			Events.toast.emit(reason.capitalize())
+			queue_free()
+			return
 	_eaten = true
 	set_process(false)
 	if _interactable != null:

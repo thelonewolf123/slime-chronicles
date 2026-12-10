@@ -154,13 +154,187 @@ func _physics_process(delta: float) -> void:
 		State.GREET:
 			_process_greet(delta, player)
 		_:
+			var cid := citizen_id()
 			if _cue or _speak_face > 0.0:
 				_process_cue(delta, player)
+			elif cid != 0:
+				_process_village(delta, player, cid)
 			else:
 				_process_schedule(delta, player)
+	_tick_hold(delta)
 
 	move_and_slide()
 	_check_blocked(delta)
+	# Never lose a villager under the terrain (a spawn before the ground's
+	# collision is ready, or a squeeze between colliders): put them back on top.
+	var ground := Game.height_at(global_position.x, global_position.z)
+	if global_position.y < ground - 2.0:
+		global_position.y = ground + 0.3
+		velocity = Vector3.ZERO
+
+
+# --- village life --------------------------------------------------------------
+# Once the camp is founded, a story character is also a villager in the colony
+# sim (same key: mira, ben, elsie, tom, clara, nina). The sim then decides where
+# they are and what they do (work the job board, eat, sleep, talk to friends);
+# this node walks there and acts it out. Story moments hold the villager.
+
+const SIM_SNAP := 30.0          ## further than this from the sim spot and unseen: jump
+const SIM_ARRIVE := 0.3
+const SIM_BLOCKED_DIST := 4.0   ## within this, give up on a spot it can't reach
+const SIM_STUCK_TIME := 1.0     ## seconds without progress before giving up
+var _best_gap := INF
+var _stuck_time := 0.0
+const SIM_LEAD := 1.4           ## metres ahead of the sim spot to chase (one sim step)
+const SIM_CATCH_UP := 5.0       ## run when this far behind
+const HOLD_EVERY := 1.0
+const HOLD_TICKS := 30
+
+var _cid := 0
+var _cid_clock := 0.0
+var _hold_clock := 0.0
+var _work_clock := 0.0
+
+
+## The colony sim citizen this character lives as, or 0 (before the camp, or
+## once they have left).
+func citizen_id() -> int:
+	if Sim.world == null or npc_id == "":
+		return 0
+	var citizens := Sim.world.store("citizens")
+	if _cid != 0 and citizens.has(_cid) and str((citizens[_cid] as Dictionary).get("status", "present")) == "present":
+		return _cid
+	_cid_clock -= get_physics_process_delta_time()
+	if _cid_clock > 0.0:
+		return 0
+	_cid_clock = 1.0
+	_cid = CitizenSystem.by_key(Sim.world, npc_id)
+	if _cid != 0 and str((citizens[_cid] as Dictionary).get("status", "present")) != "present":
+		_cid = 0
+	return _cid
+
+
+## What the sim has this villager doing ("job", "eat", "sleep", ...), or "".
+func village_activity() -> String:
+	var cid := citizen_id()
+	if cid == 0:
+		return ""
+	return str((Sim.world.store("citizens")[cid] as Dictionary).get("activity", "idle"))
+
+
+func _process_village(delta: float, player: Node3D, cid: int) -> void:
+	var record: Dictionary = Sim.world.store("citizens")[cid]
+	var spot := Items.vec(record.get("pos", []))
+	spot.y = Game.height_at(spot.x, spot.z)
+	var activity := str(record.get("activity", "idle"))
+	# The sim moves people in one-second steps. Chase a point a little ahead
+	# of them along their path, so the walk is one smooth stride, not
+	# step-stop-step.
+	var chase := sim_chase_point(record, spot)
+	_target = chase
+	var dist := _flat_distance(chase)
+	if _flat_distance(spot) > SIM_SNAP and _can_teleport(player):
+		global_position = spot + Vector3.UP * 0.2
+		dist = 0.0
+	# Blocked short of the spot (a wall or a building's collision the sim
+	# does not model): don't walk into it forever, act from right here.
+	if dist > SIM_ARRIVE and dist < SIM_BLOCKED_DIST:
+		if dist < _best_gap - 0.1:
+			_best_gap = dist
+			_stuck_time = 0.0
+		else:
+			_stuck_time += delta
+	else:
+		_best_gap = dist
+		_stuck_time = 0.0
+	if _stuck_time > SIM_STUCK_TIME:
+		dist = 0.0
+	if dist > SIM_ARRIVE:
+		if _asleep:
+			_set_asleep(false)
+		_state = State.TRAVEL
+		_walk_at(chase, clampf(dist * 1.3, 0.7, AI_RUN_SPEED), delta)
+		return
+	_stop()
+	_state = State.ACT
+	if activity == "sleep":
+		_set_asleep(true)
+		return
+	if _asleep:
+		_set_asleep(false)
+	if _model == null:
+		return
+	var anim := "Idle"
+	match activity:
+		"eat":
+			anim = "Eat"
+		"socialise":
+			anim = "Talk"
+			var other: Dictionary = Sim.world.store("citizens").get(int(record.get("partner", 0)), {})
+			if not other.is_empty():
+				_face(Items.vec(other.get("pos", [])) - global_position, delta)
+		"job":
+			var job: Dictionary = Sim.world.store("jobs").get(int(record.get("job", 0)), {})
+			var at := Items.vec(job.get("pos", []))
+			if job.has("pos") and _flat_distance(at) > 0.3:
+				_face(at - global_position, delta)
+			anim = "Work"
+		"follow_wait":
+			if Game.player != null and is_instance_valid(Game.player):
+				_face(Game.player.global_position - global_position, delta)
+	if not _model.has_anim(anim):
+		anim = "Idle"
+	if _model.current != anim:
+		_model.play(anim)
+
+
+## Where to walk this frame for a sim citizen standing at spot: a point up to
+## SIM_LEAD metres ahead along their path while they are on the move.
+static func sim_chase_point(record: Dictionary, spot: Vector3) -> Vector3:
+	var target_arr: Array = record.get("target", [])
+	if target_arr.size() < 3:
+		return spot
+	var next := Items.vec(target_arr)
+	var path: Array = record.get("path", [])
+	if not path.is_empty() and (path[0] as Array).size() >= 2:
+		next = Vector3(float(path[0][0]), spot.y, float(path[0][1]))
+	var d := Vector2(next.x - spot.x, next.z - spot.z)
+	if d.length() < 0.05:
+		return spot
+	var lead := minf(d.length(), SIM_LEAD)
+	var n := d.normalized()
+	var p := Vector3(spot.x + n.x * lead, 0.0, spot.z + n.y * lead)
+	p.y = Game.height_at(p.x, p.z)
+	return p
+
+
+func _walk_at(pos: Vector3, speed: float, delta: float) -> void:
+	var flat := Vector3(pos.x - global_position.x, 0.0, pos.z - global_position.z)
+	if flat.length_squared() < 0.0004:
+		_stop()
+		return
+	var dir := flat.normalized()
+	velocity.x = dir.x * speed
+	velocity.z = dir.z * speed
+	_face(dir, delta)
+	if _model != null:
+		_model.play("Run" if speed > 2.4 and _model.has_anim("Run") else "Walk")
+
+
+## While the story needs this villager (calling Ethan over, talking, saying a
+## line), keep the sim from walking them off.
+func _tick_hold(delta: float) -> void:
+	var busy := _cue or _speak_face > 0.0 or _state == State.TALK or _state == State.GREET
+	if not busy:
+		_hold_clock = 0.0
+		return
+	_hold_clock -= delta
+	if _hold_clock > 0.0:
+		return
+	_hold_clock = HOLD_EVERY
+	var cid := citizen_id()
+	if cid != 0:
+		Sim.execute(SimCommand.new("citizen_hold", {"citizen": cid, "ticks": HOLD_TICKS}, 0))
 
 
 # --- build -------------------------------------------------------------------
@@ -601,7 +775,11 @@ func _set_asleep(value: bool) -> void:
 		return
 	_asleep = value
 	if _model != null:
-		_model.visible = not value
+		if _model.has_anim("Sleep"):
+			_model.visible = true
+			_model.play("Sleep" if value else "Idle")
+		else:
+			_model.visible = not value
 	if _sleep_label != null:
 		_sleep_label.visible = value
 	if _interactable != null:

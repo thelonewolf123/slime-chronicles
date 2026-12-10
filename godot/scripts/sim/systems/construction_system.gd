@@ -780,6 +780,47 @@ static func _site_half(site: Dictionary) -> Vector2:
 	return _footprint(Defs.design(str(site.get("design", "")))) * 0.5
 
 
+## pos moved just outside any building footprint it falls in (plus margin), on
+## the side facing `from`. hot_only: only fires (a working hearth) — job walks
+## keep their reach, but nobody should stand in the flames.
+static func clear_spot(world: SimWorld, pos: Vector3, from: Vector3, hot_only := false, margin := 0.7) -> Vector3:
+	var sites := world.store("sites")
+	var out := pos
+	for key in sites:
+		var site: Dictionary = sites[key]
+		if not (site.get("line", {}) as Dictionary).is_empty() or str(site.get("design", "")) in ["channel", "test_channel"]:
+			continue
+		var design := Defs.design(str(site.get("design", "")))
+		var hot := bool((design.get("provides", {}) as Dictionary).get("hearth", false))
+		if hot_only and not hot:
+			continue
+		if not hot and str(site.get("state", "")) != "complete" and int(site.get("stage", 0)) == 0:
+			continue   # bare stakes: walk across them
+		var centre := Items.vec(site.get("pos", []))
+		var half := _site_half(site) + Vector2(margin, margin)
+		var local := _local(Vector3(out.x - centre.x, 0.0, out.z - centre.z), float(site.get("rot", 0.0)))
+		if absf(local.x) > half.x or absf(local.y) > half.y:
+			continue
+		# Step out along the line toward `from`, to the footprint's edge.
+		var rot := float(site.get("rot", 0.0))
+		var dir := _local(Vector3(from.x - centre.x, 0.0, from.z - centre.z), rot)
+		if dir.length_squared() < 0.01:
+			dir = local
+		if dir.length_squared() < 0.01:
+			dir = Vector2(1.0, 0.0)
+		dir = dir.normalized()
+		var t := INF
+		if absf(dir.x) > 0.001:
+			t = half.x / absf(dir.x)
+		if absf(dir.y) > 0.001:
+			t = minf(t, half.y / absf(dir.y))
+		var l := dir * t
+		var c := cos(rot)
+		var s := sin(rot)
+		out = Vector3(centre.x + l.x * c - l.y * s, out.y, centre.z + l.x * s + l.y * c)
+	return out
+
+
 static func _contains(site: Dictionary, pos: Vector3) -> bool:
 	var centre := Items.vec(site.get("pos", []))
 	var half := _site_half(site)

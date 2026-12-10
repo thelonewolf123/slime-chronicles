@@ -41,6 +41,9 @@ func found(seed_value: int) -> void:
 	if reason != "":
 		failures += 1
 		print("T FAIL founding_rejected: %s" % reason)
+	# Irrigation is a big idea: the village has to trust Ethan before they try
+	# it. This test is about the knowledge pipeline, so start them Trusted.
+	VillageSystem.add_trust(Sim.world, 50.0, "test: trusted village")
 	grant("dried_meat", 400)
 	grant("plank", 80)
 	grant("stone", 60)
@@ -221,7 +224,7 @@ func check_pipeline() -> void:
 		KnowledgeSystem.state_of(Sim.world, "concept_irrigation"))
 
 	# 2. Pitching: the craft angle leaves Bek cold, the puzzle wins him.
-	var bek := cid("bek")
+	var bek := cid("garth")
 	var trust_before := float(Sim.world.store("citizens")[bek].get("trust", 0.0))
 	var craft := KnowledgeSystem.pitch_score(Sim.world, "concept_irrigation", bek, "craft")
 	var puzzle := KnowledgeSystem.pitch_score(Sim.world, "concept_irrigation", bek, "puzzle")
@@ -232,7 +235,7 @@ func check_pipeline() -> void:
 		and trust_after < trust_before, "state=%s trust %.1f -> %.1f" % [KnowledgeSystem.state_of(Sim.world, "concept_irrigation"), trust_before, trust_after])
 	var again := Sim.validate(SimCommand.new("pitch_concept", {"concept": "concept_irrigation", "citizen": bek, "approach": "puzzle"}, -1))
 	check("refusal_cooldown", again != "", "re-pitch the same day was allowed")
-	var harl := cid("harl")
+	var harl := cid("nina")
 	var unskilled := Sim.validate(SimCommand.new("pitch_concept", {"concept": "concept_irrigation", "citizen": harl, "approach": "puzzle"}, -1))
 	check("unskilled_cannot_take_it", unskilled != "", "Harl accepted irrigation without engineering")
 	step_days(1.0)
@@ -352,7 +355,7 @@ func check_yield() -> void:
 	var c := concept_state()
 	c["state"] = "remembered"
 	c["findings"] = ["steeper_fall", "better_joinery"]
-	Sim.execute(SimCommand.new("pitch_concept", {"concept": "concept_irrigation", "citizen": cid("bek"), "approach": "puzzle"}, -1))
+	Sim.execute(SimCommand.new("pitch_concept", {"concept": "concept_irrigation", "citizen": cid("garth"), "approach": "puzzle"}, -1))
 	var good := find_line(fed, 0.01, 0.03)
 	if good.is_empty():
 		check("yield_line_found", false, "no line with a good fall")
@@ -371,11 +374,11 @@ func check_yield() -> void:
 
 func check_loss_and_records() -> void:
 	found(303)
-	var sabine := cid("sabine")
+	var sabine := cid("clara")
 	check("sabine_holds_sawpit", KnowledgeSystem.proficiency(Sim.world, sabine, "sawpit") >= 1.0)
 	check("sawpit_stakeable_with_sabine", KnowledgeSystem.can_stake(Sim.world, "sawpit") == "",
 		KnowledgeSystem.can_stake(Sim.world, "sawpit"))
-	var bek := cid("bek")
+	var bek := cid("garth")
 	Sim.execute(SimCommand.new("grant_design", {"citizen": bek, "design": "channel"}, 0))
 	check("granted_channel_stakeable", KnowledgeSystem.can_stake(Sim.world, "channel") == "")
 	depart(bek)
@@ -393,8 +396,8 @@ func check_loss_and_records() -> void:
 
 	# The same story with Nessa writing it down first.
 	found(304)
-	bek = cid("bek")
-	var nessa := cid("nessa")
+	bek = cid("garth")
+	var nessa := cid("ivy")
 	Sim.execute(SimCommand.new("grant_design", {"citizen": bek, "design": "channel"}, 0))
 	var reason := Sim.execute(SimCommand.new("record_design", {"design": "channel", "scribe": nessa}, -1))
 	check("record_planned", reason == "", reason)
@@ -406,7 +409,7 @@ func check_loss_and_records() -> void:
 	check("recorded_design_survives", KnowledgeSystem.can_stake(Sim.world, "channel") == ""
 		and KnowledgeSystem.state_of(Sim.world, "concept_irrigation") == "known",
 		"can_stake=%s state=%s" % [KnowledgeSystem.can_stake(Sim.world, "channel"), KnowledgeSystem.state_of(Sim.world, "concept_irrigation")])
-	var harl := cid("harl")
+	var harl := cid("nina")
 	reason = Sim.execute(SimCommand.new("teach", {"teacher": nessa, "student": harl, "design": "channel"}, -1))
 	check("taught_from_record", reason == "", reason)
 
@@ -418,7 +421,7 @@ func run_pitched(seed_value: int, days: float) -> String:
 	var field := designate_near(base_pos(), 8.0, 8.0, 14.0)
 	set_tiles(field, {"state": "growing", "growth": 0.4, "health": 55.0, "moist": 12.0})
 	Sim.step(90)
-	Sim.execute(SimCommand.new("pitch_concept", {"concept": "concept_irrigation", "citizen": cid("bek"), "approach": "puzzle"}, -1))
+	Sim.execute(SimCommand.new("pitch_concept", {"concept": "concept_irrigation", "citizen": cid("garth"), "approach": "puzzle"}, -1))
 	var good := find_line(field, 0.01, 0.03)
 	if not good.is_empty():
 		move_river(good["from"])
@@ -438,7 +441,7 @@ func check_determinism_and_saves() -> void:
 	step_days(0.75)
 	check("knowledge_save_continuity", Sim.world.state_hash() == a, "%s != %s" % [Sim.world.state_hash(), a])
 	check("knowledge_survives_load", KnowledgeSystem.state_of(Sim.world, "concept_irrigation") in ["experiment", "accepted", "testing"]
-		and KnowledgeSystem.proficiency(Sim.world, cid("sabine"), "sawpit") >= 1.0,
+		and KnowledgeSystem.proficiency(Sim.world, cid("clara"), "sawpit") >= 1.0,
 		KnowledgeSystem.state_of(Sim.world, "concept_irrigation"))
 
 

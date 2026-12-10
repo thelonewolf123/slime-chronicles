@@ -71,7 +71,7 @@ func _on_event(event: Dictionary) -> void:
 	var text := ""
 	match str(event.get("type", "")):
 		"concept_remembered":
-			text = "Wren remembers something: %s. Press %s." % [concept_name.to_lower(), Inputs.label("knowledge")]
+			text = "Ethan remembers something from his old world: %s. Press %s." % [concept_name.to_lower(), Inputs.label("knowledge")]
 		"experiment_failed":
 			text = "The %s experiment failed. See %s for what was learned." % [concept_name.to_lower(), Inputs.label("knowledge")]
 		"experiment_worked":
@@ -146,7 +146,7 @@ func refresh() -> void:
 		_rows.remove_child(child)
 		child.queue_free()
 	_label("KNOWLEDGE", 13, MUTED)
-	_label("Ideas Wren half-remembers become designs only when a specialist works them out, and they stay only while someone holds them.", 14, MUTED)
+	_label("Ideas Ethan remembers from his old world become designs only when a specialist works them out, and they stay only while someone holds them.", 14, MUTED)
 	var any := false
 	for concept_id in _sorted(Defs.concepts.keys()):
 		var state := KnowledgeSystem.state_of(Sim.world, concept_id)

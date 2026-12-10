@@ -21,10 +21,13 @@ func _process(delta: float) -> void:
 	var present := CitizenSystem.present(Sim.world)
 	var seen: Dictionary = {}
 	var ref := _reference_position()
+	var played := _story_keys()
 
 	for id in present:
-		seen[id] = true
 		var record: Dictionary = citizens[id]
+		if played.has(str(record.get("key", ""))):
+			continue   # a story character (NPC node) lives this citizen's life
+		seen[id] = true
 		var body := _bodies.get(id) as CitizenBody
 		if body == null or not is_instance_valid(body):
 			body = CitizenBody.new()
@@ -60,6 +63,16 @@ func _process(delta: float) -> void:
 				node.queue_free()
 			_bodies.erase(key)
 			_mid_timers.erase(key)
+
+
+## Keys of citizens that a story NPC node in the world plays.
+func _story_keys() -> Dictionary:
+	var out := {}
+	for npc in get_tree().get_nodes_in_group("npcs"):
+		var key = npc.get("npc_id")
+		if key != null and str(key) != "" and (npc as Node3D).visible:
+			out[str(key)] = true
+	return out
 
 
 func body_count() -> int:

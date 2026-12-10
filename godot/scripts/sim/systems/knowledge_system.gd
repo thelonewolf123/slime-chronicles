@@ -494,6 +494,7 @@ func _grant(world: SimWorld, concept_id: String, c: Dictionary) -> void:
 	if citizens.has(specialist):
 		var record: Dictionary = citizens[specialist]
 		record["trust"] = snappedf(clampf(float(record.get("trust", 50.0)) + GRANT_TRUST, 0.0, 100.0), 0.01)
+		VillageSystem.add_trust(world, GRANT_TRUST, "Your idea worked: %s" % _concept_name(concept_id).to_lower())
 		CitizenSystem._note(record, world.clock.tick, "design_granted",
 			"Worked out the %s. It is ours now." % _concept_name(concept_id).to_lower())
 
@@ -593,6 +594,10 @@ func _validate_pitch(world: SimWorld, cmd: SimCommand) -> String:
 		return "unknown concept: %s" % concept_id
 	if state_of(world, concept_id) != "remembered":
 		return "%s is not waiting for a specialist" % _concept_name(concept_id)
+	# Big ideas from another world need the village to trust Ethan first.
+	var needs_tier := str((Defs.concepts[concept_id] as Dictionary).get("village_trust", ""))
+	if needs_tier != "" and not VillageSystem.at_least(world, needs_tier):
+		return "the village does not trust you enough for this yet (needs %s)" % str(VillageSystem.tier_def(needs_tier)["name"])
 	var citizen_id := int(cmd.args.get("citizen", 0))
 	if not citizen_id in CitizenSystem.present(world):
 		return "no such citizen here"
@@ -623,14 +628,16 @@ func _apply_pitch(world: SimWorld, cmd: SimCommand) -> void:
 		refused[str(citizen_id)] = world.clock.tick
 		c["refused"] = refused
 		record["trust"] = snappedf(clampf(float(record.get("trust", 50.0)) - REFUSAL_TRUST, 0.0, 100.0), 0.01)
+		VillageSystem.add_trust(world, -1.0, "They turned down your idea about %s" % _concept_name(concept_id).to_lower())
 		CitizenSystem._note(record, world.clock.tick, "pitch_refused",
-			"The Germ talked at me about %s. I wasn't convinced." % _concept_name(concept_id).to_lower())
+			"The little slime talked at me about %s. I wasn't convinced." % _concept_name(concept_id).to_lower())
 		world.emit("concept_refused", {"concept": concept_id, "citizen": citizen_id, "score": score})
 		return
 	record["trust"] = snappedf(clampf(float(record.get("trust", 50.0)) + ACCEPT_TRUST, 0.0, 100.0), 0.01)
 	c["specialist"] = citizen_id
+	VillageSystem.add_trust(world, ACCEPT_TRUST, "They agreed to try your idea about %s" % _concept_name(concept_id).to_lower())
 	CitizenSystem._note(record, world.clock.tick, "pitch_accepted",
-		"Agreed to work out the Germ's idea: %s." % _concept_name(concept_id).to_lower())
+		"Agreed to work out the little slime's idea: %s." % _concept_name(concept_id).to_lower())
 	var def: Dictionary = Defs.concepts[concept_id]
 	if (def.get("experiment", {}) as Dictionary).is_empty():
 		# Nothing to prove (a design that was simply lost): they work it out.

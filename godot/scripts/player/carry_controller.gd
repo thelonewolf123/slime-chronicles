@@ -68,6 +68,7 @@ func _pickup() -> void:
 	else:
 		Events.toast.emit("Picked up %s ×%d" % [name, count])
 		get_tree().call_group("hud", "peek_resources")
+		get_tree().call_group("hud", "hint_used", "pickup")
 
 
 func _drop() -> void:
@@ -92,6 +93,9 @@ func _drop() -> void:
 	else:
 		stored = Items.stockpile_at(Sim.world, drop_pos) != 0
 	Events.toast.emit(("Stored %s" if stored else "Dropped %s") % name)
+	get_tree().call_group("hud", "hint_used", "store" if stored else "drop")
+	if stored:
+		Game.earn_trust(0.5, "You hauled %s to the stores" % name.to_lower(), "hauling")
 	get_tree().call_group("hud", "peek_resources")
 
 

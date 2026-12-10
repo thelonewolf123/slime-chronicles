@@ -11,7 +11,7 @@
         "min": 4
       },
       "start_holders": [
-        "sabine"
+        "clara"
       ],
       "grants": [
         "sawpit"
@@ -61,7 +61,8 @@
       },
       "grants": [
         "channel"
-      ]
+      ],
+      "village_trust": "trusted"
     },
     "concept_lift_wheel": {
       "name": "Lift-wheel",
@@ -78,7 +79,8 @@
         "min_curiosity": 0.8,
         "after_days": 2
       },
-      "grants": []
+      "grants": [],
+      "village_trust": "kin"
     }
   },
   "findings": {

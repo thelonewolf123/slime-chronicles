@@ -18,6 +18,8 @@ static func install() -> void:
 	Sim.register_system(FarmSystem.new())
 	Sim.register_system(FoodSystem.new())
 	Sim.register_system(KnowledgeSystem.new())
+	Sim.register_system(VillageSystem.new())
+	Sim.register_system(ForageSystem.new())
 
 
 ## Call after new_world() or load_world().

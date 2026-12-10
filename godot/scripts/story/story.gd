@@ -341,6 +341,23 @@ func _on_line_shown(line: Dictionary) -> void:
 
 # --- quest lifecycle --------------------------------------------------------
 
+## The village plans its own building, but leaves alone what the story is
+## about to ask Ethan to build (this quest and every later build quest).
+func _village_policy(quest: Dictionary) -> void:
+	if Sim.world == null or not Sim.world.flags.has("settlement"):
+		return
+	var reserved: Array = []
+	var from := int(quest.get("index", 0))
+	for q in Data.quests:
+		if typeof(q) == TYPE_DICTIONARY and int(q.get("index", 0)) >= from \
+				and str(q.get("type", "")) == "build":
+			var design := Defs.design_id(str(q.get("target", "")))
+			if design != "" and not reserved.has(design):
+				reserved.append(design)
+	# The village thinks for itself in the real game (bare sim tests keep it off).
+	Sim.execute(SimCommand.new("village_policy", {"reserved": reserved, "autonomy": true}, 0))
+
+
 func _begin(quest: Dictionary, resumed := false) -> void:
 	if quest.is_empty():
 		_finish_game()
@@ -348,6 +365,7 @@ func _begin(quest: Dictionary, resumed := false) -> void:
 
 	_clear_spawned()
 	_unstage()
+	_village_policy(quest)
 	_active_quest_id = str(quest.get("id", ""))
 
 	if quest.has("skip_if"):
@@ -438,6 +456,9 @@ func _complete(quest: Dictionary, skip_outro := false) -> void:
 
 	Events.quest_completed.emit(quest)
 	Events.sfx.emit("quest", Vector3.INF)
+	# Every quest Ethan finishes for the camp earns the village's trust
+	# (a quest can set its own "trust"; nothing before the camp exists).
+	Game.earn_trust(float(quest.get("trust", 6.0)), "You helped the camp: %s" % str(quest.get("title", "")).to_lower())
 
 	# Dialogue-wrapped quests (notably the Den choice) must finish before the
 	# next quest's skip_if is evaluated, so the choice flag is already set.

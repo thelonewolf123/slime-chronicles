@@ -13,6 +13,7 @@ var player: Player
 var hud: HUD
 var dialogue: DialogueUI
 var subtitles: Subtitles
+var time_control: TimeControl
 var story: Story
 var npcs: NPCDirector
 var spawner: Spawner
@@ -180,8 +181,14 @@ func _start(new_game: bool) -> void:
 	dialogue = DialogueUI.new()
 	add_child(dialogue)
 	subtitles = Subtitles.new()
+	var requests := VillageRequests.new()
+	requests.name = "VillageRequests"
+	add_child(requests)
 	subtitles.name = "Subtitles"
 	add_child(subtitles)
+	time_control = TimeControl.new()
+	time_control.name = "TimeControl"
+	add_child(time_control)
 
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	Events.game_started.emit(new_game)

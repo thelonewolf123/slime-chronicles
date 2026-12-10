@@ -45,6 +45,7 @@ var _title_buttons: VBoxContainer
 var _title_first: Button = null
 var _title_new_button: Button = null
 var _pause_first: Button = null
+var _time_button: Button = null
 var _journal_first: Button = null
 var _settings_first: Control = null
 var _credits_first: Button = null
@@ -54,6 +55,12 @@ var _journal_chapter: Label
 var _journal_quest: Label
 var _journal_objective: Label
 var _journal_organs: Label
+var _journal_village_title: Label
+var _journal_organs_title: Label
+var _journal_organs_sep: HSeparator
+var _journal_trust: ProgressBar
+var _journal_village: Label
+var _journal_village_sep: HSeparator
 var _journal_quests: VBoxContainer
 
 var _map_overlay: Control
@@ -380,6 +387,8 @@ func _build_pause() -> void:
 	buttons.add_child(_menu_button("Journal", _on_journal_from_pause))
 	buttons.add_child(_menu_button("Knowledge", _on_knowledge_from_pause))
 	buttons.add_child(_menu_button("Settings", _on_settings_from_pause))
+	_time_button = _menu_button("Time  ×1", _on_time_from_pause)
+	buttons.add_child(_time_button)
 	buttons.add_child(_menu_button("Save Game", _on_save))
 	buttons.add_child(_menu_button("Quit to Title", _on_quit_to_title))
 
@@ -388,9 +397,25 @@ func open_pause() -> void:
 	if not _playing:
 		return
 	_hide_screens()
+	_refresh_time_button()
 	_pause.visible = true
 	_pause_game()
 	_focus(_pause_first)
+
+
+## Pause › Time: cycle 1× / 2× / 4× / 8× (the controller's way to fast-forward).
+func _on_time_from_pause() -> void:
+	var tc := get_tree().get_first_node_in_group("time_control")
+	if tc != null:
+		tc.cycle()
+	_refresh_time_button()
+
+
+func _refresh_time_button() -> void:
+	var tc := get_tree().get_first_node_in_group("time_control")
+	if _time_button != null and tc != null:
+		_time_button.text = "Time  ×%d   (%s)" % [int(tc.speed()), Inputs.label("time_speed")] \
+			if Inputs.mode == "keyboard" else "Time  ×%d" % int(tc.speed())
 
 
 func _on_resume() -> void:
@@ -480,18 +505,37 @@ func _build_journal() -> void:
 
 	left.add_child(HSeparator.new())
 
-	left.add_child(_label("Organs", 18, ACCENT))
+	# The village: trust in Ethan, what the next tier brings, what it lacks.
+	_journal_village_title = _label("Village", 18, ACCENT)
+	left.add_child(_journal_village_title)
+	_journal_trust = ProgressBar.new()
+	_journal_trust.min_value = 0.0
+	_journal_trust.max_value = 100.0
+	_journal_trust.show_percentage = false
+	_journal_trust.custom_minimum_size = Vector2(0.0, 10.0)
+	_journal_trust.add_theme_stylebox_override("background", _bar_style(Color(1, 1, 1, 0.12)))
+	_journal_trust.add_theme_stylebox_override("fill", _bar_style(ACCENT))
+	left.add_child(_journal_trust)
+	_journal_village = _label("", 16, SUBTLE)
+	_journal_village.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left.add_child(_journal_village)
+	_journal_village_sep = HSeparator.new()
+	left.add_child(_journal_village_sep)
+
+	_journal_organs_title = _label("Organs", 18, ACCENT)
+	left.add_child(_journal_organs_title)
 	_journal_organs = _label("", 16, SUBTLE)
 	_journal_organs.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left.add_child(_journal_organs)
 
-	left.add_child(HSeparator.new())
+	_journal_organs_sep = HSeparator.new()
+	left.add_child(_journal_organs_sep)
 
 	var done := _label("Completed quests", 18, ACCENT)
 	left.add_child(done)
 
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(340.0, 240.0)
+	scroll.custom_minimum_size = Vector2(340.0, 120.0)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	left.add_child(scroll)
@@ -643,7 +687,10 @@ func _refresh_journal() -> void:
 	for organ_id in Game.state.get("organs", []):
 		var organ := Data.organ(str(organ_id))
 		organ_lines.append("%s: %s" % [str(organ.get("name", organ_id)), str(organ.get("desc", ""))])
-	_journal_organs.text = "\n".join(organ_lines) if not organ_lines.is_empty() else "None yet. Absorb what you defeat."
+	_journal_organs.text = "\n".join(organ_lines)
+	# This story has no organs to collect: keep the column for the village.
+	for c in [_journal_organs_title, _journal_organs, _journal_organs_sep]:
+		c.visible = not organ_lines.is_empty()
 
 	_clear(_journal_quests)
 	var completed := 0
@@ -662,7 +709,45 @@ func _refresh_journal() -> void:
 	if completed == 0:
 		_journal_quests.add_child(_label("No quests completed yet.", 18, SUBTLE))
 
+	_refresh_village()
 	_update_map()
+
+
+func _refresh_village() -> void:
+	var has := Sim.world != null and Sim.world.flags.has("settlement")
+	for c in [_journal_village_title, _journal_trust, _journal_village, _journal_village_sep]:
+		c.visible = has
+	if not has:
+		return
+	var w := Sim.world
+	var value := VillageSystem.trust(w)
+	var tier := VillageSystem.tier_def(VillageSystem.tier(w))
+	_journal_trust.value = value
+	var lines: Array[String] = []
+	lines.append("Trust %d — %s. %s" % [roundi(value), str(tier["name"]), str(tier["unlock"])])
+	var next := VillageSystem.next_tier(w)
+	if not next.is_empty():
+		lines.append("At %d (%s): %s" % [roundi(float(next["min"])), str(next["name"]), str(next["unlock"])])
+	var plans := VillageSystem.plans(w)
+	if not plans.is_empty():
+		lines.append("")
+		lines.append("Working on by themselves:")
+		for i in range(plans.size() - 1, maxi(-1, plans.size() - 4), -1):
+			lines.append("  • " + str((plans[i] as Dictionary).get("text", "")))
+	var needs := VillageSystem.need_lines(w, 4)
+	if not needs.is_empty():
+		lines.append("")
+		lines.append("What the village needs:")
+		for n in needs:
+			lines.append("  • " + n)
+	_journal_village.text = "\n".join(lines)
+
+
+func _bar_style(color: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = color
+	sb.set_corner_radius_all(5)
+	return sb
 
 
 func _update_map() -> void:
@@ -766,6 +851,7 @@ func _build_settings() -> void:
 	_slider_row(rows, "stick_sensitivity", "Stick sensitivity",
 		1.0, 5.0, 0.1, float(s.get("stick_sensitivity", 2.6)))
 	_toggle_row(rows, "Invert Y", bool(s.get("invert_y", false)), _on_invert_y)
+	_toggle_row(rows, "Always show button hints", str(s.get("hints_mode", "learning")) == "always", _on_hints_always)
 
 	rows.add_child(HSeparator.new())
 	_section(rows, "Display")
@@ -929,6 +1015,14 @@ func _update_slider_label(key: String, value: float) -> void:
 			label.text = "%d" % roundi(value)
 		_:
 			label.text = str(value)
+
+
+## Off (default): button hints teach, then fade once each action is learned.
+func _on_hints_always(on: bool) -> void:
+	if _syncing:
+		return
+	_settings()["hints_mode"] = "always" if on else "learning"
+	Game.save()
 
 
 func _on_invert_y(on: bool) -> void:

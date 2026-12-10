@@ -328,6 +328,7 @@ func _on_choice_pressed(id: String) -> void:
 	flags["choice_" + id] = true
 
 	choice_made.emit(id, _source)
+	Events.choice_made.emit(id)
 	_next_line()
 
 

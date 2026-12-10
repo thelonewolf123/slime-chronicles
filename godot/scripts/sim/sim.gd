@@ -14,6 +14,7 @@ signal command_rejected(cmd: SimCommand, reason: String)
 var world: SimWorld = null
 var registry: CommandRegistry = CommandRegistry.new()
 var speed: float = 1.0          ## 0 = paused; 1, 2, 4 = fast-forward
+var max_steps_per_frame: int = MAX_STEPS_PER_FRAME  ## raised while resting (TimeControl)
 var running: bool = false       ## real-time stepping in _process; tests call step() directly
 
 var _systems: Array[SimSystem] = []
@@ -99,7 +100,7 @@ func _process(delta: float) -> void:
 		return
 	_accum += delta * speed
 	var steps := 0
-	while _accum >= TICK_SECONDS and steps < MAX_STEPS_PER_FRAME:
+	while _accum >= TICK_SECONDS and steps < max_steps_per_frame:
 		step()
 		_accum -= TICK_SECONDS
 		steps += 1

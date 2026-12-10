@@ -496,7 +496,7 @@ func _ready() -> void:
 	await f(10)
 	check("m6_panel_opens", kp != null and kp.is_open(), "knowledge panel missing or closed")
 	shot("knowledge.png")
-	var m6_bek := CitizenSystem.by_key(Sim.world, "bek")
+	var m6_bek := CitizenSystem.by_key(Sim.world, "garth")
 	var m6_pressed := false
 	if kp != null:
 		for row in kp._rows.get_children():

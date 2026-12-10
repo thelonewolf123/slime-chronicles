@@ -166,6 +166,10 @@ func check_mark_and_fell() -> void:
 	Sim.step(tpd())
 	var logs := item_totals("log")
 	var total_logs := int(logs["ground"]) + int(logs["stockpile"]) + int(logs["other"])
+	# With the camp short of fuel a log may already have been split by hand
+	# (1 log -> 6 firewood); count it as felled timber.
+	var fw := item_totals("firewood")
+	total_logs += int(ceil((int(fw["ground"]) + int(fw["stockpile"]) + int(fw["other"])) / 6.0))
 	var errors := Items.check_invariants(Sim.world)
 	var ok := all_stumps(marked) and felled_events == 3 and total_logs >= 6 and errors.is_empty()
 	check("mark_and_fell", ok,

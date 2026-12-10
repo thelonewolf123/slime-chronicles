@@ -199,10 +199,16 @@ func _drought_field(seed_value: int, watering: bool) -> int:
 
 func check_drought() -> void:
 	var dry := _drought_field(82, false)
+	events.clear()
 	step_days(2.4, 0)
 	var wilted_health := avg(dry, "health")
 	step_days(2.4, 0)
+	# Count the deaths as they happen: busy farmers re-till and re-sow a
+	# withered tile soon after, so the field may already be green again.
 	var dead := int(states(dry).get("dead", 0))
+	for e in events:
+		if str(e.get("type", "")) == "tile_died" and int(e.get("field", 0)) == dry and str(e.get("why", "")) == "withered":
+			dead += 1
 	var wet := _drought_field(82, true)
 	step_days(2.4, 0)
 	var watered_health := avg(wet, "health")

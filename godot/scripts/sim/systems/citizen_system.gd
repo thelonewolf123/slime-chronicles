@@ -17,6 +17,11 @@ const SOCIAL_DIST := 2.0
 const STOCKPILE_RADIUS := 4.0
 
 
+const PARTY_FOLLOW := 2.5   ## how close party members keep to Ethan
+const NAP_REST := 35.0     ## below this rest a daytime nap starts to win
+const WORK_BASE := 0.35    ## a waiting job's pull before purpose and village need
+const ADULT_AGE := 14
+
 func _init() -> void:
 	id = "citizens"
 	cadence = DT
@@ -34,7 +39,7 @@ static func present(world: SimWorld) -> Array[int]:
 	return out
 
 
-## The id of the citizen with def key (e.g. "maeve"), or 0 when absent.
+## The id of the citizen with def key (e.g. "mira"), or 0 when absent.
 static func by_key(world: SimWorld, key: String) -> int:
 	var citizens := world.store("citizens")
 	for id in citizens:
@@ -71,15 +76,31 @@ static func ensure_containers(world: SimWorld, record: Dictionary, id: int) -> v
 ## (and saved); movement follows its waypoints, falling back to straight-line
 ## walking when it is empty.
 static func walk_to(world: SimWorld, record: Dictionary, pos: Vector3) -> void:
-	var target := _qv(pos)
+	var from_pos := Items.vec(record.get("pos", []))
+	var target := _qv(ConstructionSystem.clear_spot(world, pos, from_pos, true))
 	record["target"] = Items.arr(target)
 	var from := Items.vec(record.get("pos", []))
-	record["path"] = SimNav.shared().find_path(from, target)
+	record["path"] = around_fires(world, from, SimNav.shared().find_path(from, target), target)
 
 
 func register_commands(registry: CommandRegistry) -> void:
 	registry.register("found_settlement", _validate_found_settlement, _apply_found_settlement)
 	registry.register("set_need", _validate_set_need, _apply_set_need)
+	registry.register("citizen_hold", _validate_hold, _apply_hold)
+
+
+## Story moments (someone calling Ethan over, a conversation) hold a villager
+## in place for a few ticks; the presentation refreshes the hold while it lasts.
+func _validate_hold(world: SimWorld, cmd: SimCommand) -> String:
+	var citizens := world.store("citizens")
+	if not citizens.has(int(cmd.args.get("citizen", 0))):
+		return "no such citizen"
+	return ""
+
+
+func _apply_hold(world: SimWorld, cmd: SimCommand) -> void:
+	var record: Dictionary = world.store("citizens")[int(cmd.args.get("citizen", 0))]
+	record["hold_until"] = world.clock.tick + clampi(int(cmd.args.get("ticks", 30)), 1, 600)
 
 
 func _validate_found_settlement(world: SimWorld, cmd: SimCommand) -> String:
@@ -223,6 +244,11 @@ func tick(world: SimWorld) -> void:
 		ensure_containers(world, record, id)
 		_update_needs(record, world, tpd, tph)
 		if _update_mood_health(record, world, id, tpd, tph):
+			continue
+		if world.clock.tick < int(record.get("hold_until", 0)):
+			continue   # talking with Ethan: needs tick on, feet and plans wait
+		if VillageSystem.in_party(world, id):
+			_party_tick(record, world, id, tph)
 			continue
 		var job_id := int(record.get("job", 0))
 		if job_id != 0:
@@ -503,19 +529,35 @@ func _decide(record: Dictionary, world: SimWorld, citizens: Dictionary, id: int,
 		eat_score = (100.0 - food) / 100.0 * 1.6
 
 	var sleep_score := 0.0
-	if hour >= 21.0 or hour < 6.0:
+	if hour >= 21.0 or hour < 5.5:   # early risers are up from 5:30 (_wake_tick)
 		sleep_score = 1.5
 	else:
-		sleep_score = (100.0 - rest) / 100.0 * 0.9
+		# Daytime naps only when genuinely worn out.
+		sleep_score = clampf((NAP_REST - rest) / NAP_REST, 0.0, 1.0) * 1.1
 
 	var social_score := 0.0
 	if hour >= 7.0 and hour <= 20.0:
 		if not _social_partners(world, citizens, id).is_empty():
 			social_score = (100.0 - social) / 100.0 * (0.6 + warmth * 0.6)
 
+	# Work pulls hardest when there is real work waiting and the village is in
+	# need (its most urgent need adds weight); children play instead.
 	var work_score := 0.0
-	if hour >= 7.0 and hour <= 19.0:
-		work_score = (100.0 - purpose) / 100.0 * (0.5 + diligence * 0.6)
+	var waiting_job := 0
+	var adult := int((Defs.citizens.get(str(record.get("key", "")), {}) as Dictionary).get("age", 30)) >= ADULT_AGE
+	if hour >= 7.0 and hour <= 19.0 and adult:
+		var drive := (100.0 - purpose) / 100.0 * (0.5 + diligence * 0.6)
+		waiting_job = JobSystem.best_job(world, id)
+		if waiting_job != 0:
+			work_score = WORK_BASE + drive * 0.7 + _village_push(world) * (0.5 + diligence * 0.5)
+		else:
+			work_score = drive * 0.4
+	elif hour >= 7.0 and hour <= 19.0:
+		# Children don't work, but they do turn up for their own lessons.
+		var mine := JobSystem.best_job(world, id)
+		if mine != 0 and int((world.store("jobs")[mine] as Dictionary).get("reserved_for", 0)) == id:
+			waiting_job = mine
+			work_score = WORK_BASE + 0.4
 
 	var wander_score := 0.15
 
@@ -543,8 +585,7 @@ func _decide(record: Dictionary, world: SimWorld, citizens: Dictionary, id: int,
 			record["eat_at"] = stockpile
 			var eat_centre := _stockpile_pos(world, stockpile)
 			var offset := Vector3(sin(float(id)) * 0.6, 0.0, cos(float(id)) * 0.6)
-			record["target"] = Items.arr(_qv(Vector3(eat_centre.x + offset.x, eat_centre.y, eat_centre.z + offset.z)))
-			record["path"] = []
+			_aim(world, record, Vector3(eat_centre.x + offset.x, eat_centre.y, eat_centre.z + offset.z))
 			_set_activity(world, record, id, "eat")
 			record["until"] = now + int(ceil(0.5 * tph))
 		"sleep":
@@ -555,12 +596,13 @@ func _decide(record: Dictionary, world: SimWorld, citizens: Dictionary, id: int,
 				record["bed"] = 0
 				var sleep_centre := settlement_pos(world)
 				var angle := _spot_angle(str(record.get("key", "")))
-				record["target"] = Items.arr(_qv(Vector3(
-					sleep_centre.x + cos(angle) * SLEEP_RADIUS, sleep_centre.y, sleep_centre.z + sin(angle) * SLEEP_RADIUS)))
-			record["path"] = []
+				_aim(world, record, Vector3(
+					sleep_centre.x + cos(angle) * SLEEP_RADIUS, sleep_centre.y, sleep_centre.z + sin(angle) * SLEEP_RADIUS))
+			if bed != 0:
+				record["path"] = []
 			_set_activity(world, record, id, "sleep")
-			if hour >= 21.0 or hour < 6.0:
-				record["until"] = _next_six(world)
+			if hour >= 21.0 or hour < 5.5:
+				record["until"] = _wake_tick(world, str(record.get("key", "")))
 			else:
 				record["until"] = now + int(ceil(2.0 * tph))
 		"socialise":
@@ -570,22 +612,21 @@ func _decide(record: Dictionary, world: SimWorld, citizens: Dictionary, id: int,
 				_wander(record, world, id, tph)
 				return
 			var other: Dictionary = citizens[partner]
-			var mid := (Items.vec(record.get("pos", [])) + Items.vec(other.get("pos", []))) * 0.5
+			var mid := ConstructionSystem.clear_spot(world,
+				(Items.vec(record.get("pos", [])) + Items.vec(other.get("pos", []))) * 0.5, Items.vec(record.get("pos", [])))
 			var until := now + int(ceil(0.5 * tph))
 			record["partner"] = partner
 			other["partner"] = id
 			record["met"] = false
 			other["met"] = false
-			record["target"] = Items.arr(_qv(mid))
-			other["target"] = Items.arr(_qv(mid))
-			record["path"] = []
-			other["path"] = []
+			_aim(world, record, mid)
+			_aim(world, other, mid)
 			record["until"] = until
 			other["until"] = until
 			_set_activity(world, record, id, "socialise")
 			_set_activity(world, other, partner, "socialise")
 		"work":
-			var job_id := JobSystem.best_job(world, id)
+			var job_id := waiting_job if waiting_job != 0 else JobSystem.best_job(world, id)
 			if job_id != 0 and JobSystem.claim(world, job_id, id):
 				record["job"] = job_id
 				record["target"] = []
@@ -598,14 +639,74 @@ func _decide(record: Dictionary, world: SimWorld, citizens: Dictionary, id: int,
 					JobSystem.return_unused_tool(world, id)
 				return
 			JobSystem.return_unused_tool(world, id)
-			_go_to(record, world, id, 2.0, 12.0, "work", now + int(ceil(1.5 * tph)))
+			_relax(record, world, id, tph)
 		_:
 			JobSystem.return_unused_tool(world, id)
-			_wander(record, world, id, tph)
+			# Mostly settle somewhere sensible; only now and then stroll.
+			if world.rng("citizens").randf() < 0.3:
+				_wander(record, world, id, tph)
+			else:
+				_relax(record, world, id, tph)
+
+
+## A gathering party member: work near Ethan first, otherwise keep up with
+## him; head home at dusk or when hunger or exhaustion bite.
+func _party_tick(record: Dictionary, world: SimWorld, id: int, tph: float) -> void:
+	var needs: Dictionary = record.get("needs", {})
+	var job_id := int(record.get("job", 0))
+	var why := ""
+	if world.clock.hour() >= VillageSystem.PARTY_HOME_HOUR:
+		why = "dusk"
+	elif _critical_need(record) or float(needs.get("food", 100.0)) < 30.0 or float(needs.get("rest", 100.0)) < 20.0:
+		why = "needs"
+	if why != "":
+		if job_id != 0:
+			JobSystem.release(world, job_id, "party")
+			record["job"] = 0
+		record["target"] = []
+		record["path"] = []
+		_set_activity(world, record, id, "idle")
+		VillageSystem.leave_party(world, id, why)
+		return
+	if job_id != 0:
+		_move(record, world, id)
+		return
+	var ethan := VillageSystem.party_pos(world)
+	var near_job := JobSystem.best_job_near(world, id, ethan, VillageSystem.PARTY_RADIUS)
+	if near_job != 0 and JobSystem.claim(world, near_job, id):
+		record["job"] = near_job
+		record["target"] = []
+		record["path"] = []
+		_set_activity(world, record, id, "job")
+		return
+	# Keep up: a couple of metres off his shoulder, each member at their own angle.
+	var angle := _spot_angle(str(record.get("key", ""))) + PI
+	var spot := ethan + Vector3(cos(angle), 0.0, sin(angle)) * PARTY_FOLLOW
+	var pos := Items.vec(record.get("pos", []))
+	if _flat_dist(pos, spot) > PARTY_FOLLOW:
+		var target_arr: Array = record.get("target", [])
+		if target_arr.size() < 3 or _flat_dist(Items.vec(target_arr), spot) > PARTY_FOLLOW:
+			walk_to(world, record, spot)
+		_set_activity(world, record, id, "follow")
+		_move(record, world, id)
+	elif str(record.get("activity", "")) != "follow_wait":
+		record["target"] = []
+		record["path"] = []
+		_set_activity(world, record, id, "follow_wait")
+
+
+## How hard the village's most urgent need pushes people to work (0..0.4).
+static func _village_push(world: SimWorld) -> float:
+	var v: Dictionary = world.flags.get("village", {})
+	var top: Array = v.get("top", [])
+	if top.is_empty():
+		return 0.0
+	var need: Dictionary = (v.get("needs", {}) as Dictionary).get(top[0], {})
+	return float(need.get("u", 0.0)) * 0.4
 
 
 func _wander(record: Dictionary, world: SimWorld, id: int, tph: float) -> void:
-	_go_to(record, world, id, 1.0, 15.0, "wander", world.clock.tick + int(ceil(0.5 * tph)))
+	_go_to(record, world, id, 1.0, 15.0, "wander", world.clock.tick + int(ceil(1.0 * tph)))
 
 
 func _go_to(record: Dictionary, world: SimWorld, id: int, min_dist: float, max_dist: float, activity: String, until: int) -> void:
@@ -613,11 +714,85 @@ func _go_to(record: Dictionary, world: SimWorld, id: int, min_dist: float, max_d
 	var rng := world.rng("citizens")
 	var angle := rng.randf_range(0.0, TAU)
 	var dist := sqrt(rng.randf()) * (max_dist - min_dist) + min_dist
-	record["target"] = Items.arr(_qv(Vector3(
-		centre.x + cos(angle) * dist, centre.y, centre.z + sin(angle) * dist)))
-	record["path"] = []
+	_aim(world, record, Vector3(centre.x + cos(angle) * dist, centre.y, centre.z + sin(angle) * dist))
 	_set_activity(world, record, id, activity)
 	record["until"] = until
+
+
+## Point the citizen at pos along a nav path, kept out of buildings and fire.
+static func _aim(world: SimWorld, record: Dictionary, pos: Vector3) -> void:
+	var from_pos := Items.vec(record.get("pos", []))
+	var spot := ConstructionSystem.clear_spot(world, pos, from_pos)
+	record["target"] = Items.arr(_qv(spot))
+	record["path"] = around_fires(world, from_pos, SimNav.shared().find_path(from_pos, spot), spot)
+
+
+const FIRE_CLEAR := 1.9   ## how wide a berth a walk gives a lit hearth (m)
+
+## The nav grid knows terrain, not buildings: bend a path around any lit
+## hearth it would cut through (one detour point beside the fire).
+static func around_fires(world: SimWorld, from: Vector3, path: Array, target: Vector3) -> Array:
+	var fires: Array[Vector2] = []
+	var sites := world.store("sites")
+	for key in sites:
+		var site: Dictionary = sites[key]
+		if str(site.get("state", "")) == "complete" \
+				and bool((Defs.design(str(site.get("design", ""))).get("provides", {}) as Dictionary).get("hearth", false)):
+			var c := Items.vec(site.get("pos", []))
+			fires.append(Vector2(c.x, c.z))
+	if fires.is_empty():
+		return path
+	var pts: Array = path.duplicate()
+	if pts.is_empty():
+		pts.append([target.x, target.z])
+	var out: Array = []
+	var prev := Vector2(from.x, from.z)
+	for wp in pts:
+		var next := Vector2(float(wp[0]), float(wp[1]))
+		_detour(prev, next, fires, out, 3)
+		out.append(wp)
+		prev = next
+	return out
+
+
+## Append detour points so the leg a→b keeps FIRE_CLEAR from every fire;
+## each new leg is checked again (depth-limited).
+static func _detour(a: Vector2, b: Vector2, fires: Array[Vector2], out: Array, depth: int) -> void:
+	if depth <= 0:
+		return
+	for c in fires:
+		if b.distance_to(c) < FIRE_CLEAR * 0.9:
+			continue   # the walk ends at the fire's edge on purpose (a cook)
+		var seg := b - a
+		var t := clampf((c - a).dot(seg) / maxf(seg.length_squared(), 0.0001), 0.0, 1.0)
+		var closest := a + seg * t
+		if closest.distance_to(c) >= FIRE_CLEAR:
+			continue
+		var side := closest - c
+		if side.length_squared() < 0.0001:
+			side = Vector2(-seg.y, seg.x)
+		var d := c + side.normalized() * (FIRE_CLEAR + 0.5)
+		_detour(a, d, fires, out, depth - 1)
+		out.append([snappedf(d.x, 0.01), snappedf(d.y, 0.01)])
+		_detour(d, b, fires, out, depth - 1)
+		return
+
+
+## Idle time spent like a person: by the fire if there is one, else near their
+## own sleeping spot, for an hour or so (instead of pacing to random points).
+func _relax(record: Dictionary, world: SimWorld, id: int, tph: float) -> void:
+	var key := str(record.get("key", ""))
+	var angle := _spot_angle(key)
+	var centre := settlement_pos(world)
+	var radius := SLEEP_RADIUS * 0.6
+	var hearths := ConstructionSystem.sites_of(world, "hearth", "complete")
+	if not hearths.is_empty():
+		centre = Items.vec((world.store("sites")[hearths[0]] as Dictionary).get("pos", []))
+		radius = 2.6 + float(SimRng.hash_string(key + "|ring") % 10) * 0.1
+	var spot := Vector3(centre.x + cos(angle) * radius, centre.y, centre.z + sin(angle) * radius)
+	_aim(world, record, spot)
+	_set_activity(world, record, id, "rest")
+	record["until"] = world.clock.tick + int(ceil(world.rng("citizens").randf_range(0.8, 1.6) * tph))
 
 
 func _social_partners(world: SimWorld, citizens: Dictionary, id: int) -> Array[int]:
@@ -677,6 +852,19 @@ static func _note(record: Dictionary, tick: int, kind: String, text: String) -> 
 func _spot_angle(key: String) -> float:
 	var hashed := SimRng.hash_string(key) % 3600
 	return float(hashed) / 3600.0 * TAU
+
+
+## Morning for this citizen: everyone wakes between 5:30 and 7:00 (fixed per
+## person), so the camp stirs gradually instead of all at once.
+func _wake_tick(world: SimWorld, key: String) -> int:
+	var wake_hour := 5.5 + float(SimRng.hash_string(key + "|wake") % 90) / 60.0
+	var tpd := float(world.clock.ticks_per_day)
+	var total := world.clock.total_hours()
+	var day_start: float = floor(total / 24.0) * 24.0
+	var target: float = day_start + wake_hour
+	if target <= total:
+		target += 24.0
+	return world.clock.tick + int(ceil((target - total) / 24.0 * tpd))
 
 
 func _next_six(world: SimWorld) -> int:

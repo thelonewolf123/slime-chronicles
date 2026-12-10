@@ -11,6 +11,205 @@ Newest entries first. Every test listed here was actually run; results are copie
 
 ---
 
+## 2026-12-10: Wild finds are part of the world (infinite-stone glitch)
+
+**Player report:** "pick up loose stone, go to camp, come back, it's available again — world should feel real, if I drop something it should stay, if a villager picks it up it should be gone."
+
+### Cause
+- Loose stone, deadwood and berry bushes were `Devourable` scenery made by the `Spawner`, not sim state.
+- Walking more than 120 m away freed them, and coming back re-created every node fresh.
+- Each node also respawned on a 240 s timer.
+
+### Fix (`scripts/sim/systems/forage_system.gd`, `ForageSystem`)
+- **Saved records:** each find is a record in the sim store `forage`, saved with the world:
+  - its kind, position and yield
+  - `regrow_days`: stone 0 (never), deadwood 3, berries 4, in `story.json`
+  - whether it's taken, when it regrows and who took it
+- **Seeding:** the Spawner hands its deterministic list over once (`forage_seed`, ids from 1), including for old saves. After that it only shows finds nobody has taken. A find a villager takes vanishes, and a regrown one reappears.
+- **Taking:** absorbing a find sends `forage_take`. A find can't be taken twice ("someone already took it"). The 240 s respawn timer and the `respawn` key are gone.
+- **Villagers forage:** when the village is autonomous and short of firewood or food (urgency 0.4 or more), or open sites lack stone, a `forage` job goes to the nearest untaken find within 130 m. Finds keep 50 m or more away from the village. Daytime only, at most 2 open jobs.
+- **Carrying it home:** the gatherer drops the yield marked `fetch`, so the haul scan carries it home from beyond its usual 40 m radius.
+- **NPCs blocked short of their spot** (a building's collision the sim doesn't model) stop after about 1 s without progress, within 4 m, and act from there instead of walking into the wall (`NPC.SIM_STUCK_TIME`). `test_npc_life` C accepts that, and allows walkers a 3.5 m trail.
+- **Already true, now tested:** what Ethan drops stays where he left it. Only food spoils, and anything within 40 m of camp gets hauled to the stores.
+
+### Tests
+- New `test_forage`:
+  - the world has 220 finds in the sim
+  - absorbing a stone takes it, it drops 3 stone, and walking 260 m away and back doesn't bring it back
+  - the stone is still gone 5 days later, and still taken after save and load
+  - deadwood regrows after 3 days, not after 2
+  - with the woodpile empty, a villager (Garth) walks about 100 m, gathers deadwood, and the firewood reaches the stores
+  - stone dropped far out is still there a day later
+
+---
+
+## 2026-12-10: Fast-forward, rest until morning, hints that teach then fade
+
+### Time speed (`scripts/core/time_control.gd`, `TimeControl`)
+- **Speeds:** 1×, 2×, 4× and 8×, set through `Sim.speed`, so the clock, light, villagers, crops and building all run faster together.
+- **Controls:** T on the keyboard, or Pause › Time (the controller's way, since every pad button is taken). A "▶▶ ×4" badge shows top-right.
+- **Drops back to 1× on its own:** when a dialogue opens or Ethan is hurt, or when danger is near (a live enemy within 10 m, or one hunting within 30 m). It also refuses to speed up in those cases.
+- **Doesn't block:** background subtitles and a story character waiting with a "!". Either could last as long as a quest waits, which would block fast-forward for ages.
+
+### Rest until morning
+- **Where and when:** at night (19:00 to 05:00), within 3.5 m of a lit hearth or a finished lean-to or longhouse, Interact shows "Rest until morning".
+- **How it runs:** the sim plays at 72× (`Sim.max_steps_per_frame` 14) behind a dimmed screen with a clock. A night takes about 6 s.
+- **Effects:** Ethan heals to full and refills lifeblood. He wakes at 6:00, or early when attacked, when danger nears, or on Dash / B.
+
+### Hints are a tutorial now
+- **The complaint:** "after picking up something it keeps showing press X to drop."
+- **Each hint shows for 7 s per situation** (picking up, carrying, being next to the stores). It never shows again once that action has been used 3 times (`settings.hints_seen`). Placement controls stay up while placing until 3 placements.
+- **Setting:** Controls › "Always show button hints" brings them all back.
+
+### Fix found on the way
+- **Before:** picking up a loose item a villager had claimed for hauling failed with "Item Is Reserved", even though the hint offered it.
+- **Now:** Ethan's pick-up wins and the villager's job is called off.
+
+### Tests
+- New `test_time`:
+  - T and Pause › Time cycle the speed, and ×8 runs about 80 ticks a second
+  - talking or getting hurt drops back to ×1, and time won't speed up mid-conversation
+  - no resting in the day or away from a fire
+  - a full night simulated (about 3800 ticks), waking at 6:00 healed and unlocked
+  - hints show, time out, stay hidden once learned, come back with the setting, and count real pick-ups and drops
+- `test_village` waits for the party line on the HUD.
+
+---
+
+## 2026-12-10: Villagers stop looking mindless
+
+Player report: villagers sleep, suddenly wake up and walk, stand in the fire, "a mindless idiot". Each symptom had a concrete cause:
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Vanish to sleep, pop up and walk | A sleeping NPC hid its model; everyone woke at exactly 6:00 | Lie down with the model's own `Sleep` animation. Each villager wakes at a fixed time between 5:30 and 7:00 (`_wake_tick`), and the night window now ends at 5:30. |
+| Stand in the fire | Cooking jobs walked to the hearth's centre; nav paths ignore buildings | `ConstructionSystem.clear_spot` keeps walk targets out of fires (job walks) and out of all buildings (idle, sleep, eat, chat spots). `CitizenSystem.around_fires` bends paths around a lit hearth. |
+| Walk, stop, walk | The sim moves people in one-second steps, and the body jogged to each step then stopped | NPCs and generic bodies chase a point about 1.4 m ahead along the sim path, at a speed that tracks the gap (`NPC.sim_chase_point`), so walking is continuous. |
+| Pacing about at random | Idle choice re-walked to a random point every half hour; "work" with no job was mimed at a random spot | New `rest`: settle by the fire (or near their own sleeping spot) for 0.8 to 1.6 h. Strolls are 30% of idle choices and last an hour. |
+| Same pose for everything | Story NPCs played Interact/PickUp/Punch, which the villager model doesn't have | Use the model's `Work`, `Eat`, `Talk` and `Sleep` clips. |
+| Cook can't reach a hearth once kept out of it | Crafting needed 1.5 m from the workshop centre; the hearth edge is further | `JobSystem._work_reach` adds the fire clearance, and `_walk_to` compares against the cleared spot so the walk isn't re-planned every tick. |
+| Walk through the fire to chat | The chat walk set a straight line, skipping the fire routing | Both partners use `_aim`. `around_fires` re-checks each detour leg (`_detour`). |
+| Called over at midnight | A request's "!" (and the hold it places) kept the asker up all night | Request cues only show from 7:00 to 20:00. |
+
+### Tests
+- `test_npc_life` section F simulates a night and a day with a lit hearth:
+  - nobody inside or walking through the fire
+  - wake-ups spread over at least 30 minutes, none before 5:30
+  - almost no afternoon naps
+  - wandering under 25% of idle time (measured: 8%)
+- `test_timber` logistics now measures the time to store 6 logs instead of a one-day count (near 2430 ticks against far 4740). Busy villagers finish every tree with either pile, so the old count came out about 7 against 8.
+- `test_pad` waits up to about 1 s for the pick-up hint, since items appear on the sim's next step. It was flaky with a fixed 10 frames.
+
+---
+
+## 2026-12-10: NPC AI: one cast, a village that plans, requests, a gathering party, trust-gated ideas (village plan steps 2–5)
+
+### One cast: the story characters are the villagers
+- **Before:** the camp had two groups of people.
+  - The story NPCs (Mira, Ben, Elsie, Old Tom, Clara, Nina) followed fixed timetables and only pretended to work.
+  - The colony sim's 11 citizens did the real work, but under the old story's names.
+- **Renaming:** `citizens.json` now uses the God's Heir cast, keeping each old role's skills and temperament:
+  - mira, ben, elsie, tom, clara and nina (age 8, a child)
+  - garth (digger), ivy, wen (healer), rowan (watch) and hana (cook)
+  - `concepts.json`, the tests and a few strings were updated; "Wren" and "the Germ" became Ethan and "the little slime".
+- **NPC nodes follow the sim:** once the camp exists, an `NPC` node with a matching citizen walks to that citizen's sim position and acts out its activity (`NPC._process_village`).
+  - Activities: working at the job, eating, sleeping in bed, socialising facing a partner, following Ethan.
+  - It runs to catch up and jumps only when unseen.
+  - `CitizenWorldView` no longer draws a duplicate generic body for these six.
+- **Holds:** story moments (the "!" cue, talking, a line on screen) pause the villager in the sim with the new `citizen_hold` command, so nobody walks off mid-conversation.
+- **Fall guard:** NPCs can no longer drop under the terrain (Ben fell to y −7453 once).
+
+### Better villager decisions (`CitizenSystem._decide`)
+- **Work:** waiting jobs pull villagers in (`WORK_BASE` 0.35, plus purpose, plus the village's most urgent need, scaled by diligence). Before, an idle camp with a full "purpose" meter ignored the board.
+- **Naps:** daytime naps only happen when rest drops below 35.
+- **Children:** they play instead of working, but still attend their own lessons.
+
+### The council: the village builds on its own (`VillageSystem._council`, hourly, 7:00 to 18:00)
+- **Wood:** short of wood for open sites or fuel, it marks the nearest standing trees (and an outcrop when a site needs stone).
+- **Shelter:** short of beds, it stakes a lean-to (or a Great Hall).
+- **Fields:** with nothing planted and seed in store, it lays out an 8×8 m grain field.
+- **Sawpit:** once Ethan's sawpit idea is mastered, it builds one itself, so logs become planks.
+- **Story buildings:** designs the story will still ask Ethan to build stay his (`village_policy.reserved`, set by `Story._village_policy`).
+- **Autonomy:** the council is off in bare sim tests and switched on by the story.
+- **On screen:** plans appear as toasts and in the journal ("Working on by themselves").
+
+### Requests: the village brings its problems to Ethan
+- **Who asks:** the most urgent need (0.5 or more), at most once every 36 h each, is voiced by the person who cares most: Ben for firewood, Elsie for fields, Clara for shelter, Mira for food.
+- **Asking:** that person shows the "!" and calls Ethan over, and the HUD shows "Village · Ben wants a word with you". Talking to them plays the ask, the request becomes active, and the HUD tracks progress.
+- **Outcome:** when the need eases they thank him with +8 trust. An active request left unsolved for 48 h costs 2. Story scenes always take priority over a request cue.
+- **Code:** `scripts/story/village_requests.gd`.
+
+### Gathering party
+- **Joining:** from Accepted, talking to an adult villager offers "Come gather with me". Party size by trust: 1 at Accepted, 3 at Trusted, 4 at Kin.
+- **Behaviour:** members follow Ethan and take work within 25 m of him first, felling what he marks and carrying what he drops, such as firewood from absorbed deadwood, back to the stores. Haul jobs now also cover items near the party.
+- **Going home:** at 19:00, when hungry or worn out, or when sent home.
+- **On screen:** the HUD lists the party.
+- **Fix:** dialogue choices now reach `Events.choice_made`; they were only emitted on the dialogue box itself.
+
+### Big ideas need trust
+- Irrigation needs Trusted and the lift-wheel needs Kin before a villager will hear the pitch (`concepts.json` `village_trust`). The sawpit stays open to everyone.
+
+### Tests
+- New `test_npc_life`:
+  - the cast are villagers, with no duplicate bodies
+  - NPCs stand where the sim has them
+  - five adults work the board
+  - a cue holds a villager, and releasing it lets them go
+- `test_village` grew:
+  - the council marks trees, stakes a shelter and lays out a field, but not the storehouse kept for Ethan
+  - Ben's firewood request: ask, "!", HUD, accept, solve, +8
+  - the party: join through the dialogue choice, the size cap, following 70 m out, carrying firewood home, going home at dusk
+  - irrigation gated until Trusted
+- **Adjusted for busier villagers:**
+  - Drought: deaths are counted as events, because farmers now re-sow withered tiles quickly.
+  - Forestry: logs split into firewood count as felled timber.
+  - Distance: the logistics test runs one day instead of two, now that work starts on day one.
+  - Irrigation: the pipeline test starts with a Trusted village.
+
+---
+
+## 2026-12-10: Village trust and needs (village plan, step 1 of 5)
+
+The plan: Ethan helps the village with its problems and slowly earns its trust. Trust unlocks help (gathering helpers, then bigger ideas). The village also grows on its own: Ethan speeds it up and brings knowledge from his world, such as irrigation.
+- **No outside AI library:** LimboAI, Beehave and the GOAP addons give each scene node its own brain. The colony sim keeps citizens as plain-data records on fixed ticks, saved and replayed exactly, so the village's planning is written in-house on top of the existing needs, job board, construction, farms and knowledge systems.
+
+### `VillageSystem` (`scripts/sim/systems/village_system.gd`)
+- **Record:** lives in `flags.village`, created once the camp is founded. Trust starts at 15.
+- **Tiers:**
+  - **Wary** (0)
+  - **Accepted** (25): one gathering helper
+  - **Trusted** (50): a party of three and bigger ideas
+  - **Kin** (75): asked about plans
+
+  The unlocks are only described so far; they arrive in steps 4 and 5.
+- **Trust sources:**
+  - Finishing a quest for the camp: +6, or the quest's own `trust` value.
+  - Storing items in the stockpile: +0.5 each, capped at +3 a day.
+  - An idea accepted: +2. An idea mastered: +5. An idea refused: −1.
+  - `Game.earn_trust(delta, reason, kind)` and the `village_trust` command are open to any other source.
+- **Needs**, read every in-game hour and ranked at dawn:
+  - food: days in the stores
+  - firewood: against 2 a head
+  - shelter: beds against people
+  - fields: unplanted or dry
+- **Events:** `village_trust`, `village_tier` and `village_dawn`.
+
+### On screen
+- Toasts for trust changes of 1 or more and for tier changes.
+- A VILLAGE trust row in the stores panel.
+- A **Village** section in the journal: a trust bar, the current tier and what the next one brings, and what the village needs, most urgent first. The empty "Organs" section (unused in this story) is now hidden, so the journal fits at 720p.
+
+### Tests
+- New `test_village`: the wary start, needs reading and ranking, food easing when the stores fill, tier up and down with toasts, the hauling cap, quest trust, the journal section, and trust surviving save and Continue.
+
+### Next steps
+2. Village problems become requests that villagers bring to Ethan.
+3. The village plans and stakes its own buildings, fields and gathering.
+4. Gathering party: helpers follow Ethan, with party size set by trust.
+5. Big ideas need trust, and the council favours what Ethan has taught.
+
+---
+
 ## 2026-12-10: Controller-only play, hidden stores panel, carry hints
 
 ### Whole game on a gamepad

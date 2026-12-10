@@ -137,6 +137,31 @@ static func jobs_of(world: SimWorld, kind: String) -> Array[int]:
 
 
 ## The best open job for the citizen, or 0 when none can be claimed.
+## Like best_job, but only jobs within radius of pos (a gathering party works
+## where Ethan is).
+static func best_job_near(world: SimWorld, citizen_id: int, pos: Vector3, radius: float) -> int:
+	var best := 0
+	var best_dist := radius
+	var jobs := world.store("jobs")
+	var keys: Array = jobs.keys()
+	keys.sort()
+	for key in keys:
+		var job: Dictionary = jobs[key]
+		if str(job.get("status", "open")) != "open" or not _reserved_ok(job, citizen_id):
+			continue
+		var tool_kind := str(job.get("tool", ""))
+		if tool_kind != "" and not _tool_available(world, citizen_id, tool_kind) and not _bare_hands_ok(world, job):
+			continue
+		var item := int(job.get("item", 0))
+		if item != 0 and not _item_reservable(world, item):
+			continue
+		var d := _flat_dist(pos, Items.vec(job.get("pos", [])))
+		if d < best_dist:
+			best_dist = d
+			best = int(key)
+	return best
+
+
 static func best_job(world: SimWorld, citizen_id: int) -> int:
 	var citizens := world.store("citizens")
 	if not citizens.has(citizen_id):
@@ -387,7 +412,11 @@ func _scan_hauls(world: SimWorld) -> void:
 		if referenced.has(item_id):
 			continue
 		var pos := Items.vec(item.get("pos", []))
-		if _flat_dist(pos, centre) > SCAN_RADIUS:
+		# Items near a gathering party count too: the party carries them home.
+		var near_party := not VillageSystem.party(world).is_empty() \
+			and _flat_dist(pos, VillageSystem.party_pos(world)) <= VillageSystem.PARTY_RADIUS
+		# Foraged out in the wild (ForageSystem): fetch it from any distance.
+		if _flat_dist(pos, centre) > SCAN_RADIUS and not near_party and not bool(item.get("fetch", false)):
 			continue
 		var def_id := str(item.get("def", ""))
 		var dest := _nearest_stockpile(world, pos, def_id)
@@ -653,7 +682,7 @@ func _craft_to_site(world: SimWorld, job_id: int, job: Dictionary, citizen_id: i
 		release(world, job_id, "target_invalid")
 		return
 	var site := _workshop_pos(world, int(job.get("target", 0)))
-	if _flat_dist(Items.vec(record.get("pos", [])), site) > SITE_REACH:
+	if _flat_dist(Items.vec(record.get("pos", [])), site) > _work_reach(world, site, record):
 		_walk_to(world, record, site)
 		return
 	job["stage"] = "work"
@@ -669,7 +698,7 @@ func _craft_work(world: SimWorld, job_id: int, job: Dictionary, citizen_id: int,
 		return
 	var recipe: Dictionary = Defs.recipes.get(recipe_id, {})
 	var site := _workshop_pos(world, workshop_id)
-	if _flat_dist(Items.vec(record.get("pos", [])), site) > SITE_REACH:
+	if _flat_dist(Items.vec(record.get("pos", [])), site) > _work_reach(world, site, record) + 0.2:
 		job["stage"] = "to_site"
 		return
 	# Inputs can only vanish through outside interference; drop the job so the
@@ -1546,9 +1575,19 @@ static func _award_xp(world: SimWorld, citizen_id: int, skill: String, work: flo
 
 # --- geometry ----------------------------------------------------------------
 
+## How close a citizen must be to work at site: SITE_REACH, plus the distance
+## walk_to keeps them back from a fire (they tend a hearth from its edge).
+static func _work_reach(world: SimWorld, site: Vector3, record: Dictionary) -> float:
+	var spot := ConstructionSystem.clear_spot(world, site, Items.vec(record.get("pos", [])), true)
+	return SITE_REACH + _flat_dist(site, spot)
+
+
 static func _walk_to(world: SimWorld, record: Dictionary, pos: Vector3) -> void:
 	var target_arr: Array = record.get("target", [])
-	if target_arr.size() >= 3 and _flat_dist(Items.vec(target_arr), pos) <= WALK_TARGET_SLACK:
+	# Compare against where walk_to would really send them (outside a fire),
+	# or a cook re-plans the walk every tick and never arrives.
+	var spot := ConstructionSystem.clear_spot(world, pos, Items.vec(record.get("pos", [])), true)
+	if target_arr.size() >= 3 and _flat_dist(Items.vec(target_arr), spot) <= WALK_TARGET_SLACK:
 		return
 	CitizenSystem.walk_to(world, record, pos)
 
