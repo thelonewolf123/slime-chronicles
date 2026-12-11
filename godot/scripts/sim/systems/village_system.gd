@@ -305,7 +305,12 @@ func _council(world: SimWorld, v: Dictionary) -> void:
 	var firewood_u := float((n.get("firewood", {}) as Dictionary).get("u", 0.0))
 	if firewood_u >= 0.5:
 		wood_needed += 4
-	if wood < wood_needed and _marked_trees(world) < MARK_BATCH:
+	# Logs are their own need: planks can't become a frame, and the sawpit
+	# turns a log into six planks.
+	var logs := int(totals.get("log", 0)) + _logs_lying(world)
+	var plank_short := maxi(0, ConstructionSystem.still_needed(world, "plank") - int(totals.get("plank", 0)))
+	var logs_needed := ConstructionSystem.still_needed(world, "log") + int(ceil(plank_short / 6.0))
+	if (wood < wood_needed or logs < logs_needed) and _marked_trees(world) < MARK_BATCH:
 		var marked := _mark_trees(world, MARK_BATCH)
 		if marked > 0:
 			_plan(world, v, "wood", "Marked %d trees for felling" % marked)
@@ -407,7 +412,37 @@ func _mark_trees(world: SimWorld, count: int) -> int:
 		var cmd := SimCommand.new("mark_tree", {"tree": int(o[1]), "marked": true}, 0)
 		if Sim.validate(cmd) == "" and Sim.execute(cmd) == "":
 			done += 1
+	if done >= count:
+		return done
+	# The camp's own trees are gone (stumps stay): reach into the forest.
+	var wild: Array = []
+	var claimed := {}
+	for key in trees:
+		claimed[int((trees[key] as Dictionary).get("prop", -1))] = true
+	for prop in NatureSystem.props_near(centre, COUNCIL_REACH):
+		if not claimed.has(prop):
+			wild.append([CitizenSystem._flat_dist(centre, NatureSystem.prop_tree(prop).pos), prop])
+	wild.sort()
+	for o in wild:
+		if done >= count:
+			break
+		var cmd := SimCommand.new("mark_wild_tree", {"prop": int(o[1]), "marked": true}, 0)
+		if Sim.validate(cmd) == "" and Sim.execute(cmd) == "":
+			done += 1
 	return done
+
+
+## Logs felled but not yet hauled in, around the camp (they're coming).
+static func _logs_lying(world: SimWorld) -> int:
+	var centre := CitizenSystem.settlement_pos(world)
+	var items := world.store("items")
+	var n := 0
+	for key in items:
+		var r: Dictionary = items[key]
+		if str(r.get("def", "")) == "log" and str(r.get("loc", "")) == "ground" \
+				and CitizenSystem._flat_dist(centre, Items.vec(r.get("pos", []))) <= COUNCIL_REACH:
+			n += int(r.get("count", 1))
+	return n
 
 
 func _mark_outcrop(world: SimWorld) -> bool:

@@ -132,11 +132,28 @@ func _keep_workshops_supplied(world: SimWorld) -> void:
 		var target := int(order.get("target", 0))
 		var inputs: Dictionary = recipe.get("inputs", {})
 		var missing := _missing_inputs(world, input, inputs)
+		if not _spare_inputs(world, input, inputs):
+			continue
 		if ordered < target and not missing.is_empty() and not _has_job(world, "supply", workshop_id):
 			_post_supply(world, workshop_id, workshop, missing)
 		if ordered < target and missing.is_empty() and not _has_job(world, "craft", workshop_id) \
 				and _can_work(world, recipe):
 			_post_craft(world, workshop_id, Items.vec(workshop.get("pos", [])), recipe)
+
+
+## False when crafting would eat stock a building site still needs (the
+## sawpit leaves the logs for a hall's frame alone). Inputs already in the
+## workshop are committed and don't count.
+static func _spare_inputs(world: SimWorld, input: int, inputs: Dictionary) -> bool:
+	for key in inputs:
+		var def_id := str(key)
+		var need := int(inputs[key]) - Items.total_in(world, input, def_id)
+		if need <= 0:
+			continue
+		var reserved := ConstructionSystem.still_needed(world, def_id)
+		if reserved > 0 and Items.stockpile_total(world, def_id) - need < reserved:
+			return false
+	return true
 
 
 ## Workshops with several recipes (the hearth) switch to one whose missing

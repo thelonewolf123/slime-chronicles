@@ -89,6 +89,28 @@ static func site_needs(world: SimWorld, site_id: int) -> Dictionary:
 	return out
 
 
+## How much of def_id unfinished sites still need, over all their remaining
+## stages (less what has been delivered to the current one): stock the village
+## sets aside rather than spending elsewhere (the sawpit won't saw these logs).
+static func still_needed(world: SimWorld, def_id: String) -> int:
+	var total := 0
+	var sites := world.store("sites")
+	var keys: Array = sites.keys()
+	keys.sort()
+	for key in keys:
+		var site: Dictionary = sites[key]
+		if str(site.get("state", "")) == "complete":
+			continue
+		var stages: Array = Defs.design(str(site.get("design", ""))).get("stages", [])
+		var stage := int(site.get("stage", 0))
+		for i in range(maxi(stage, 0), stages.size()):
+			var need := int(((stages[i] as Dictionary).get("materials", {}) as Dictionary).get(def_id, 0))
+			if i == stage:
+				need -= Items.total_in(world, int(site.get("delivered", 0)), def_id)
+			total += maxi(0, need)
+	return total
+
+
 ## The unfinished site whose footprint contains pos (complete buildings are a
 ## fallback), or 0 when there is none.
 static func site_at(world: SimWorld, pos: Vector3) -> int:

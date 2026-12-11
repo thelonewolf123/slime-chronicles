@@ -408,7 +408,12 @@ static func fell(world: SimWorld, tree_id: int, by: int) -> int:
 	tree["felled_by"] = by
 	var pos := Items.vec(tree.get("pos", []))
 	for i in logs:
-		Items.spawn(world, "log", 1, JobSystem._spawn_spot(pos, i))
+		var ids := Items.spawn(world, "log", 1, JobSystem._spawn_spot(pos, i))
+		# Haulers fetch logs from any tree the village felled (beyond the
+		# usual 40 m scan); Ethan's own far-off logs are his to carry.
+		if by != -1 or CitizenSystem._flat_dist(pos, CitizenSystem.settlement_pos(world)) <= 70.0:
+			for item_id in ids:
+				(world.store("items")[item_id] as Dictionary)["fetch"] = true
 	world.emit("tree_felled", {"tree": tree_id, "by": by, "logs": logs})
 	return logs
 

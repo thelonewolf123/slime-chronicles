@@ -197,6 +197,7 @@ run_godot_test test_forage
 run_godot_test test_alive
 run_godot_test test_trees
 run_godot_test test_save_progress
+run_godot_test test_hall_build
 run_godot_test test_village
 run_godot_test test_npc_life
 run_godot_test test_intro

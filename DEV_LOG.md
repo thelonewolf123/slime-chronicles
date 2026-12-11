@@ -11,6 +11,23 @@ Newest entries first. Every test listed here was actually run; results are copie
 
 ---
 
+## 2026-12-12: The Great Hall stuck at the frame
+
+**Report:** "how many days will it take for the town hall to be completed? It's stuck in the frame stage."
+
+The Great Hall's five stages need 10 stone, then 6 logs (frame), then 24 + 12 + 10 planks. Simulating the chapter showed it stall at the frame forever, for three reasons:
+
+- **Logs and planks were one need.** The council compared `log + plank` against what sites lacked. With dozens of planks in the stores it stopped marking trees, even though the frame needs logs. It now also checks logs on their own: logs still needed across every remaining stage of every site, plus a sixth of any plank shortfall (the sawpit turns 1 log into 6 planks). Logs lying felled near camp count as on the way.
+- **The sawpit ate the frame's logs.** It saws until there are 60 planks. `WorkshopSystem._spare_inputs` now stops a craft from taking stock below `ConstructionSystem.still_needed` (materials for all remaining stages of unfinished sites).
+- **Felled logs beyond 40 m were never hauled.** The haul scan is 40 m from camp, but the village fells up to 70 m out. Logs from a tree the village fells, or one Ethan fells within 70 m of camp, are now flagged `fetch` and brought in from any distance.
+- **The camp trees can run out** (stumps are permanent now). The council then marks the nearest forest trees within 70 m (`mark_wild_tree`).
+
+**Result:** a fed village finishes the hall about 3 days after staking (it never finished before). Full suite 32/32. Starving villagers work much slower, so feeding the camp matters.
+
+**Test:** new `test_hall_build` checks that the hall completes within 8 days, the sawpit leaves the frame's logs alone, and no felled logs are left beyond the haul radius.
+
+---
+
 ## 2026-12-11: Progress saves on its own (Continue was loading an old save)
 
 **Report:** "townhall progress is not getting saved properly: when I close the game it was waiting for logs, when I open it again it's at the rocks stage."
