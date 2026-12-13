@@ -24,4 +24,14 @@ func _ready() -> void:
 		var a := float(i) / fade
 		loop[i] = wind[n + i] * (1.0 - a) + wind[i] * a
 	save("res://assets/audio/wind.wav", loop)
+	Audio._combat_time = 0.0
+	save("res://assets/audio/music_combat.wav", render(8.0, Audio._combat_sample))   # 4 chords x 2 s
+	Audio._rain_time = 0.0
+	var rain := render(14.0, Audio._rain_sample)
+	var rn := rain.size() - fade
+	var rloop := rain.slice(0, rn)
+	for i in fade:
+		var a := float(i) / fade
+		rloop[i] = rain[rn + i] * (1.0 - a) + rain[i] * a
+	save("res://assets/audio/rain.wav", rloop)
 	get_tree().quit()
