@@ -1219,6 +1219,7 @@ func take_hit(amount: float, element: String, from: Vector3) -> void:
 	_show_hp_bar()
 	_spawn_damage_number(dealt, is_weak, is_resist)
 	Events.sfx.emit("enemy_hit", global_position)
+	_hit_feedback(element, is_weak, _hp <= 0.0, from)
 
 	if _hp <= 0.0:
 		_die()
@@ -1247,6 +1248,26 @@ func take_hit(amount: float, element: String, from: Vector3) -> void:
 		_set_state(State.FLEE)
 	elif _state != State.STUNNED:
 		_set_state(State.HURT)
+
+
+## Flash, spark and a beat of hit-stop so a blow reads as a blow.
+## Only hits that come from Ethan's side shake his camera.
+func _hit_feedback(element: String, is_weak: bool, killing: bool, from: Vector3 = Vector3.INF) -> void:
+	var col := Juice.element_color(element)
+	Juice.hit_flash(_model, Color(1.0, 0.95, 0.9) if not is_weak else Color(1.0, 0.85, 0.35),
+		0.14 if not is_boss else 0.24)
+	var host := get_parent()
+	var chest := global_position + Vector3(0.0, model_height * 0.55, 0.0)
+	# Spray from the side that was struck, not from inside the body.
+	if from != Vector3.INF:
+		var to_hit := Vector3(from.x - chest.x, 0.0, from.z - chest.z)
+		if to_hit.length() > 0.01:
+			chest += to_hit.normalized() * model_height * 0.35
+	Juice.burst(host, chest, col, 10 if not is_weak else 16, 4.0 + model_height, 0.07 + model_height * 0.02, 0.35)
+	if killing:
+		return  # _die adds the heavier beat
+	_shake_camera(0.1 if not is_weak else 0.18)
+	Juice.hitstop(0.035 if not is_weak else 0.06)
 
 
 func _land_hit() -> void:
@@ -1581,6 +1602,7 @@ func _die() -> void:
 		if v.has_method("brain_beast_gone"):
 			v.call("brain_beast_gone", self)
 	Events.sfx.emit("enemy_die", global_position)
+	_death_feedback()
 	if is_boss:
 		Events.boss_changed.emit(null)
 
@@ -1591,6 +1613,24 @@ func _die() -> void:
 		Game.add_resources(res, global_position)
 
 	_sink_and_free()
+
+
+## A puff of the creature's colour and motes of essence rising off it.
+func _death_feedback() -> void:
+	var host := get_parent()
+	var mid := global_position + Vector3(0.0, model_height * 0.45, 0.0)
+	var tint_col := Color("#d9d2c4")
+	for key in ["Main", "Body", "Skin"]:
+		var v := str(tint.get(key, ""))
+		if v.contains("#"):
+			tint_col = Color(v.substr(v.find("#")))
+			break
+	# Lighten the body colour so the burst reads against grass and shadow.
+	Juice.burst(host, mid, tint_col.lightened(0.35), 22 if not is_boss else 60, 5.5 + model_height, 0.16 + model_height * 0.03, 0.6)
+	Juice.burst(host, mid, Color("#9ff3df"), 16 if not is_boss else 40, 2.2, 0.1, 1.6, 1.0, 1.2)
+	Juice.dust_ring(host, global_position, 0.6 if not is_boss else 1.0)
+	_shake_camera(0.28 if not is_boss else 0.7)
+	Juice.hitstop(0.07 if not is_boss else 0.16, 0.04)
 
 
 func _sink_and_free() -> void:

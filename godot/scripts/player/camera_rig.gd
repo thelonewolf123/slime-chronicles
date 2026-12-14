@@ -161,7 +161,10 @@ func right_flat() -> Vector3:
 
 
 ## Kick the view; strength is in metres of camera offset (decays quickly).
+## Respects the "Camera shake" setting.
 func shake(strength: float) -> void:
+	if not bool(Game.state.get("settings", {}).get("shake", true)):
+		return
 	_shake = maxf(_shake, strength)
 
 

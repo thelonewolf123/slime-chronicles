@@ -201,6 +201,7 @@ run_godot_test test_hall_build
 run_godot_test test_village
 run_godot_test test_npc_life
 run_godot_test test_intro
+run_godot_test test_immersion
 
 if [ "$QUICK" -eq 1 ]; then
   printf 'SKIP test_combat (--quick)\n'
